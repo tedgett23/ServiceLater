@@ -625,7 +625,7 @@ their incident is put on hold (`notify-requester-on-hold`) and when it is resolv
 (`notify-requester-resolved`). An operator rewords a template or changes who is told in `local/`, like any other
 definition.
 
-**Comments and @mentions (2026-11-24, `00025_comment_notifications`).** A person's comment, in the app or by replying
+**Comments and @mentions (2026-11-24, `00007_records`, `00009_notifications`).** A person's comment, in the app or by replying
 to a notification email, is an event: after rules `on: [comment]` run in the comment's transaction (only after rules:
 before a comment there is nothing to set) and read the comment as `comment` (`id`, `body`, `internal`, `author_id`,
 `mentions`, the ids of the people it mentions; empty for other events). Comments that apps write (rules, workflows,
@@ -1113,7 +1113,7 @@ Agreed with the user 2026-11-18, alongside scripts (§6.7). Each runs in the ste
   `dedupe_header` (default `Idempotency-Key`) gets the first call's run back with 200 and starts nothing (a partial
   unique index, so two at once cannot both start one). Answers: 202 `{run_id}`, 200 for a repeat, 401 bad or missing
   proof or no secret, 400 not JSON, 413 too large, 404 no such webhook, 429 past the `webhook_per_minute` rate limit (default
-  300 a minute per webhook, refused ones count; Admin → Rate limits). Every call is logged without its body in `workflow_webhook_deliveries` (`00018_webhooks`,
+  300 a minute per webhook, refused ones count; Admin → Rate limits). Every call is logged without its body in `workflow_webhook_deliveries` (`00008_workflows`,
   written as the system, read with `workflows:read_all` via `GET /workflows/{app}/{name}/deliveries`, kept 30 days).
   Edited in the builder's workflow panel (`WebhookSettings.svelte`: auth, secret, headers, the address to copy,
   whether the secret is set, the latest calls).

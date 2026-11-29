@@ -1,4 +1,4 @@
--- SLA clocks (task_slas, migration 00025). A save reads and writes them as the person saving; the SLA timer as the
+-- SLA clocks (task_slas, 00011_freezes_slas). A save reads and writes them as the person saving; the SLA timer as the
 -- system.
 
 -- name: ListTaskSLAs :many

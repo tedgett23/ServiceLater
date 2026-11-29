@@ -392,7 +392,23 @@ $$;
 CREATE TRIGGER comments_notify AFTER INSERT ON task_comments
     FOR EACH ROW EXECUTE FUNCTION comments_notify();
 
+-- Who a comment mentions. Written with the comment, by its author, in the same save; the save path has already
+-- checked that each person may read the comment (the record, and internal notes only to comments:internal). Seen
+-- when the comment is.
+CREATE TABLE task_comment_mentions (
+    comment_id uuid NOT NULL REFERENCES task_comments (id) ON DELETE CASCADE,
+    user_id    uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    PRIMARY KEY (comment_id, user_id)
+);
+CREATE INDEX task_comment_mentions_user_idx ON task_comment_mentions (user_id);
+ALTER TABLE task_comment_mentions ENABLE ROW LEVEL SECURITY;
+CREATE POLICY comment_mentions_select ON task_comment_mentions FOR SELECT TO servicelater_app
+    USING (EXISTS (SELECT 1 FROM task_comments c WHERE c.id = comment_id));
+CREATE POLICY comment_mentions_insert ON task_comment_mentions FOR INSERT TO servicelater_app
+    WITH CHECK (EXISTS (SELECT 1 FROM task_comments c WHERE c.id = comment_id AND c.author_id = app_current_user_id()));
+
 -- +goose Down
+DROP TABLE task_comment_mentions;
 DROP TABLE task_comments;
 DROP FUNCTION comments_notify();
 DROP TABLE requests;

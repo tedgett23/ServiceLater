@@ -43,9 +43,18 @@ CREATE INDEX tasks_title_words_idx ON tasks USING gin (to_tsvector('english'::re
 -- fields (an app type's own fields, a problem's root cause and workaround, a serial number). Only text values count:
 -- numbers, dates and yes/no answers say nothing to search for.
 
+-- The two functions behind the indexes on that text live in a schema of their own, searchfn, which every role may use.
+-- Postgres inlines a SQL function in an index expression while planning any query on the table, as whoever runs it,
+-- and the query role (00017_query) may not use the public schema. A SET search_path clause would stop the inlining,
+-- but costs a settings save and restore on every call: about twice the work for every save of a ticket and every row
+-- of a restore or import. searchfn holds only pure text functions (they read no table and reveal nothing), so the
+-- public schema stays closed to the query role. TestEveryQueryViewCanBeRead fails if a query view cannot be read.
+CREATE SCHEMA searchfn;
+GRANT USAGE ON SCHEMA searchfn TO PUBLIC;
+
 -- The text values of a record's extra fields, in field-name order. IMMUTABLE so it can be indexed.
 -- +goose StatementBegin
-CREATE FUNCTION app_fields_text(p_fields jsonb) RETURNS text
+CREATE FUNCTION searchfn.app_fields_text(p_fields jsonb) RETURNS text
     LANGUAGE sql IMMUTABLE PARALLEL SAFE
     AS $$
     SELECT coalesce(string_agg(value #>> '{}', ' ' ORDER BY key), '')
@@ -56,26 +65,22 @@ $$;
 
 -- Everything but the title, as words: what a search for words finds in long text.
 -- +goose StatementBegin
-CREATE FUNCTION app_record_words(p_description text, p_fields jsonb) RETURNS tsvector
+CREATE FUNCTION searchfn.app_record_words(p_description text, p_fields jsonb) RETURNS tsvector
     LANGUAGE sql IMMUTABLE PARALLEL SAFE
     -- Schema-qualified: Postgres 17 builds and maintains indexes with a search path of pg_catalog only.
-    -- The SET clause keeps Postgres from inlining it: it inlines a SQL function in an index expression while planning
-    -- any query on the table, as whoever runs it, and the query role (00017_query) may not use the public schema, so
-    -- every query over tasks failed with "permission denied for schema public". TestEveryQueryViewCanBeRead finds any
-    -- other function like it.
-    SET search_path = pg_catalog
-    AS $$ SELECT to_tsvector('english'::regconfig, coalesce(p_description, '') || ' ' || public.app_fields_text(p_fields)) $$;
+    AS $$ SELECT to_tsvector('english'::regconfig, coalesce(p_description, '') || ' ' || searchfn.app_fields_text(p_fields)) $$;
 -- +goose StatementEnd
 
 -- Words in descriptions and fields; parts of field values ("4412" in SN-4412), typos included.
-CREATE INDEX tasks_text_words_idx ON tasks USING gin (app_record_words(description, fields));
-CREATE INDEX tasks_fields_trgm_idx ON tasks USING gin (app_fields_text(fields) gin_trgm_ops);
+CREATE INDEX tasks_text_words_idx ON tasks USING gin (searchfn.app_record_words(description, fields));
+CREATE INDEX tasks_fields_trgm_idx ON tasks USING gin (searchfn.app_fields_text(fields) gin_trgm_ops);
 
 -- +goose Down
 DROP INDEX tasks_fields_trgm_idx;
 DROP INDEX tasks_text_words_idx;
-DROP FUNCTION app_record_words(text, jsonb);
-DROP FUNCTION app_fields_text(jsonb);
+DROP FUNCTION searchfn.app_record_words(text, jsonb);
+DROP FUNCTION searchfn.app_fields_text(jsonb);
+DROP SCHEMA searchfn;
 DROP INDEX tasks_title_words_idx;
 DROP FUNCTION app_any_word_query(text);
 DROP FUNCTION app_match_score(text, text);

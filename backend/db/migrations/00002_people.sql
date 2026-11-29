@@ -99,6 +99,21 @@ CREATE UNLOGGED TABLE rate_limits (
 ALTER TABLE rate_limits ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON rate_limits FROM servicelater_app;
 
+-- Rate limits (settings limits.*, Admin → Rate limits; internal/ratelimit). Each api server counts API requests in
+-- memory, so a request costs no database work, and once a second adds what it counted here and reads back the totals
+-- every server has counted: the limit is shared by all of them, give or take a second. Counts are per caller and
+-- per minute. Unlogged (lost on a crash, which only forgets a minute's counts); system only; windows older than five
+-- minutes are removed by the servers that write them.
+CREATE UNLOGGED TABLE rate_counts (
+    key          text NOT NULL,
+    window_start timestamptz NOT NULL,
+    count        int NOT NULL,
+    PRIMARY KEY (key, window_start)
+);
+CREATE INDEX rate_counts_window_idx ON rate_counts (window_start);
+ALTER TABLE rate_counts ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON rate_counts FROM servicelater_app;
+
 -- An admin setting someone's password, or cutting off a deactivated person's sessions, goes through these, in the
 -- same transaction as the rest of the change. A service account never gets a password.
 -- +goose StatementBegin
@@ -237,6 +252,7 @@ DROP TABLE business_calendars;
 DROP FUNCTION app_seed_business_calendars();
 DROP FUNCTION app_revoke_sessions(uuid);
 DROP FUNCTION app_set_password(uuid, text);
+DROP TABLE rate_counts;
 DROP TABLE rate_limits;
 DROP TABLE sessions;
 DROP TABLE user_credentials;

@@ -1,4 +1,4 @@
--- Snapshots and restores (00021_backups, internal/backup). Written as the system; read by instance:backup holders.
+-- Snapshots and restores (00018_backup_clone, internal/backup). Written as the system; read by instance:backup holders.
 
 -- name: InsertSnapshot :one
 INSERT INTO snapshots (kind, destination, include_attachments, scheduled_for, requested_by, requested_by_name)

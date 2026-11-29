@@ -45,14 +45,18 @@ CREATE TABLE api_keys (
     created_at   timestamptz NOT NULL DEFAULT now(),
     expires_at   timestamptz,
     last_used_at timestamptz,
-    revoked_at   timestamptz
+    revoked_at   timestamptz,
+    -- The key's own limit, for an integration that needs more (or less) than the setting for keys (Admin → Rate
+    -- limits): requests a minute, 0 for no limit, NULL to follow the setting.
+    rate_limit   int CHECK (rate_limit IS NULL OR rate_limit = 0 OR rate_limit BETWEEN 10 AND 1000000)
 );
 CREATE INDEX api_keys_user_idx ON api_keys (user_id);
 ALTER TABLE api_keys ENABLE ROW LEVEL SECURITY;
 
 -- Those who manage people read everything about keys but the hash; all writes go through the functions below.
 REVOKE ALL ON api_keys FROM servicelater_app;
-GRANT SELECT (id, user_id, name, prefix, scopes, created_by, created_at, expires_at, last_used_at, revoked_at)
+GRANT SELECT (id, user_id, name, prefix, scopes, created_by, created_at, expires_at, last_used_at, revoked_at,
+    rate_limit)
     ON api_keys TO servicelater_app;
 CREATE POLICY api_keys_select ON api_keys FOR SELECT TO servicelater_app USING (app_can('users:manage'));
 
@@ -153,6 +157,24 @@ $$;
 REVOKE ALL ON FUNCTION app_create_api_key(uuid, text, text, bytea, text[], timestamptz) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION app_create_api_key(uuid, text, text, bytea, text[], timestamptz) TO servicelater_app;
 
+-- Setting a key's limit: by those who manage people, like making and revoking keys. False if there is no such key on
+-- that account.
+-- +goose StatementBegin
+CREATE FUNCTION app_set_api_key_rate_limit(p_user uuid, p_id uuid, p_limit int) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
+    AS $$
+BEGIN
+    IF NOT app_can('users:manage') THEN
+        RAISE EXCEPTION 'changing an API key needs the users:manage permission' USING ERRCODE = '42501';
+    END IF;
+    UPDATE api_keys SET rate_limit = p_limit WHERE id = p_id AND user_id = p_user;
+    RETURN FOUND;
+END
+$$;
+-- +goose StatementEnd
+REVOKE ALL ON FUNCTION app_set_api_key_rate_limit(uuid, uuid, int) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION app_set_api_key_rate_limit(uuid, uuid, int) TO servicelater_app;
+
 -- Single sign-on with OpenID Connect (docs/auth.md): Okta, Microsoft Entra ID, Google Workspace, Keycloak and the
 -- like. Each provider is a row; its client secret is a secret (sso.<id>.client_secret), never a column. Those who
 -- change settings manage them; the sign-in flow reads them as the system, before anyone is known.
@@ -209,6 +231,7 @@ CREATE POLICY user_identities_select ON user_identities FOR SELECT TO servicelat
 DROP TABLE user_identities;
 DROP TABLE sso_group_maps;
 DROP TABLE sso_providers;
+DROP FUNCTION app_set_api_key_rate_limit(uuid, uuid, int);
 DROP FUNCTION app_revoke_api_key(uuid, uuid);
 DROP FUNCTION app_create_api_key(uuid, text, text, bytea, text[], timestamptz);
 DROP FUNCTION app_can_cover(text);

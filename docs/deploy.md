@@ -161,9 +161,11 @@ pgBackRest's own documentation covers encryption, retention and S3 in full. Test
 
 **Migrations were consolidated on 2026-11-18** (before any real deployment): the 56 files that grew with the code
 became 16, one per area (`backend/db/migrations/00001_foundation.sql` to `00016_sign_in.sql`), building the same
-schema. A database made by the old files cannot be upgraded by the new ones: create it again (`DROP DATABASE ... WITH
-(FORCE)`, `CREATE DATABASE ... OWNER servicelater`) and let the server migrate it. From here on migrations are
-additive again.
+schema. They were consolidated again for the end of the MVP on 2026-11-25: the 26 files by then became 18
+(`00001_foundation.sql` to `00018_backup_clone.sql`), each area's later additions folded into its file, building the
+same schema as before (compared with `pg_dump --schema-only`). A database made by older files, a v0.2.0 one included,
+cannot be upgraded by the new ones: create it again (`DROP DATABASE ... WITH (FORCE)`, `CREATE DATABASE ... OWNER
+servicelater`) and let the server migrate it. From here on migrations are additive again.
 
 Podman notes: it needs fully qualified image names (`docker.io/library/postgres:17`, as the Compose files now say);
 podman-compose ignores `--scale`, does not wait for health checks (the server's wait covers that), and leaves

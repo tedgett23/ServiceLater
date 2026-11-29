@@ -1,4 +1,4 @@
--- Clone profiles and packages (00022_clones, internal/clone, internal/backup). Profiles are read and written by
+-- Clone profiles and packages (00018_backup_clone, internal/clone, internal/backup). Profiles are read and written by
 -- instance:clone holders under RLS; packages are written as the system, and their sealed passphrase is only ever read
 -- by the worker (ClaimClonePackage).
 
@@ -122,7 +122,7 @@ INSERT INTO clone_keep_people (user_id) VALUES ($1) ON CONFLICT DO NOTHING;
 -- name: RemoveCloneKeepPerson :execrows
 DELETE FROM clone_keep_people WHERE user_id = $1;
 
--- ---- the scheduled pull (00024_clone_pull) ----
+-- ---- the scheduled pull (00018_backup_clone) ----
 
 -- name: InsertClonePull :one
 -- A pull from the source, waiting for the worker to fetch it (one at a time: a second is not added).
