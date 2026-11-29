@@ -308,7 +308,7 @@ const listTaskSLAs = `-- name: ListTaskSLAs :many
 SELECT id, task_id, app, sla, definition, checksum, stage, target_ms, elapsed_ms, running_since, due_at, breached_at, warnings_sent, next_alert_at, problem, calendar, started_at, stopped_at, updated_at FROM task_slas WHERE task_id = $1 AND stage <> 'cancelled' ORDER BY started_at, sla
 `
 
-// SLA clocks (task_slas, migration 00025). A save reads and writes them as the person saving; the SLA timer as the
+// SLA clocks (task_slas, 00011_freezes_slas). A save reads and writes them as the person saving; the SLA timer as the
 // system.
 // A record's clocks, for its page: the ones still in force, in the order they started.
 func (q *Queries) ListTaskSLAs(ctx context.Context, taskID uuid.UUID) ([]TaskSla, error) {

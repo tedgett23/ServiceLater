@@ -317,7 +317,7 @@ type InsertSnapshotParams struct {
 	RequestedByName    string             `json:"requested_by_name"`
 }
 
-// Snapshots and restores (00021_backups, internal/backup). Written as the system; read by instance:backup holders.
+// Snapshots and restores (00018_backup_clone, internal/backup). Written as the system; read by instance:backup holders.
 func (q *Queries) InsertSnapshot(ctx context.Context, arg InsertSnapshotParams) (Snapshot, error) {
 	row := q.db.QueryRow(ctx, insertSnapshot,
 		arg.Kind,

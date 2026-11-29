@@ -704,7 +704,7 @@ type InsertClonePullParams struct {
 	RequestedByName string             `json:"requested_by_name"`
 }
 
-// ---- the scheduled pull (00024_clone_pull) ----
+// ---- the scheduled pull (00018_backup_clone) ----
 // A pull from the source, waiting for the worker to fetch it (one at a time: a second is not added).
 func (q *Queries) InsertClonePull(ctx context.Context, arg InsertClonePullParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, insertClonePull,
@@ -933,7 +933,7 @@ const listCloneProfiles = `-- name: ListCloneProfiles :many
 SELECT name, description, config, created_at, updated_at FROM clone_profiles ORDER BY name
 `
 
-// Clone profiles and packages (00022_clones, internal/clone, internal/backup). Profiles are read and written by
+// Clone profiles and packages (00018_backup_clone, internal/clone, internal/backup). Profiles are read and written by
 // instance:clone holders under RLS; packages are written as the system, and their sealed passphrase is only ever read
 // by the worker (ClaimClonePackage).
 func (q *Queries) ListCloneProfiles(ctx context.Context) ([]CloneProfile, error) {

@@ -48,7 +48,7 @@ are built on. A or B is disaster recovery and is recommended alongside it for pr
   a daily for D days and a weekly for W weeks. The worker role runs them in a loop of its own (`internal/backup`,
   every 5 s), not as jobs: a restore empties the job queue, and either can outlast a job's lease. Claims are SKIP
   LOCKED; each running one says it is alive every 15 s, and one silent for a minute failed. The record of snapshots
-  and restores (`snapshots`, `snapshot_restores`, `00021_backups`) is in no snapshot and emptied by no restore.
+  and restores (`snapshots`, `snapshot_restores`, `00018_backup_clone`) is in no snapshot and emptied by no restore.
 - **Restore**: into this instance or a new, empty one. Refused when the snapshot's goose version is newer than the
   binary's; an older one is migrated up after loading. Runs in maintenance mode (below), in one transaction:
   truncate, load, set sequences, re-enable triggers. Everyone signs in again.
@@ -214,12 +214,12 @@ them; a studio edit that no longer compiles is set aside and reported, never los
   type's form fields, evaluated per record (`records.Load`), so they cost one load per record of that type.
 - Packages are made by the backups loop on the worker (`internal/backup/clones.go`), kept in the snapshots folder
   (`.slclone`) or S3 under `<prefix>clones/`, listed with their report, downloaded and deleted by hand
-  (`00022_clones`: `clone_profiles`, `clone_packages`, which like `snapshots` is in no snapshot and emptied by no
+  (`00018_backup_clone`: `clone_profiles`, `clone_packages`, which like `snapshots` is in no snapshot and emptied by no
   restore). API `/api/v1/clones` (`instance:clone`), web Admin → Clones, CLI `servicelater clone package|verify`.
 
 ### What is built (step 3)
 
-Admin → Clone in (`instance:clone`, `internal/clone/load.go`, `internal/api/clone_in.go`, `00023_clone_loads`):
+Admin → Clone in (`instance:clone`, `internal/clone/load.go`, `internal/api/clone_in.go`, `00018_backup_clone`):
 upload a package (kept in the snapshots folder or under `<prefix>clones/`; only its header is read), preview it with
 the passphrase (`clone.Inspect`: the package's people, groups and roles read into temporary tables of a rolled-back
 transaction, every table's checksum verified), then apply it (the confirmation is the instance's name; the worker
@@ -250,7 +250,7 @@ bundled apps). Where it differs from the design above:
 ### What is built (step 4)
 
 As designed under "Scheduled pull" above, with pull keys of a profile instead of `instance:export` API keys (said
-there). `00024_clone_pull` (`clone_pull_keys`, `clone_pulls`; `clone_loads` gains `origin`, `pull_key_id`,
+there). `00018_backup_clone` (`clone_pull_keys`, `clone_pulls`; `clone_loads` has `origin`, `pull_key_id`,
 `scheduled_for`, `apply_when_pulled` and the status `pulling`), `internal/clone/pull.go` (keys, the client),
 `internal/backup/pull.go` (serving, fetching, the schedule in the backups loop), `internal/api/clone_pull.go` and the
 Source section of Admin → Clone in.
