@@ -5054,6 +5054,20 @@
         ],
         "type": "object"
       },
+      "MCP": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "public_comments": {
+            "type": "boolean"
+          },
+          "read_only": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "MadePullKey": {
         "description": "A new pull key, with the key itself.",
         "properties": {
@@ -5158,6 +5172,72 @@
           "names",
           "phones",
           "text"
+        ],
+        "type": "object"
+      },
+      "McpSettings": {
+        "description": "The MCP server's settings, with what it offers.",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "path": {
+            "description": "Where the server answers, on this instance's address.",
+            "type": "string"
+          },
+          "public_comments": {
+            "type": "boolean"
+          },
+          "read_only": {
+            "type": "boolean"
+          },
+          "tools": {
+            "description": "Every tool the server has; a key is offered those its permissions allow.",
+            "items": {
+              "$ref": "#/components/schemas/McpTool"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "enabled",
+          "path",
+          "public_comments",
+          "read_only",
+          "tools"
+        ],
+        "type": "object"
+      },
+      "McpTool": {
+        "description": "A tool as the admin page lists it.",
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "permissions": {
+            "description": "Those of which a key needs one to be offered the tool (none: any key).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "read_only": {
+            "description": "Tools change nothing; only they are offered while read_only is on.",
+            "type": "boolean"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "description",
+          "name",
+          "permissions",
+          "read_only",
+          "title"
         ],
         "type": "object"
       },
@@ -6186,6 +6266,148 @@
           "label",
           "name",
           "permissions"
+        ],
+        "type": "object"
+      },
+      "RuleDef": {
+        "description": "A rule for editing.",
+        "properties": {
+          "app": {
+            "type": "string"
+          },
+          "app_permissions": {
+            "description": "What the app may do: an async rule, or an after rule with run_as: app, acts as the app.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "edited": {
+            "description": "Says it was changed here (it has a studio layer).",
+            "type": "boolean"
+          },
+          "edited_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "edited_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "layers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "on": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "order": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "override": {
+            "description": "What the studio layer keeps for it, when it was edited here.",
+            "type": "string"
+          },
+          "path": {
+            "description": "The file in the app that defines it (rules/notify-group.yaml).",
+            "type": "string"
+          },
+          "record_type": {
+            "type": "string"
+          },
+          "shipped": {
+            "type": "boolean"
+          },
+          "shipped_yaml": {
+            "description": "The rule as the layers below the studio layer make it (what the app ships, with local files); empty for a rule made here.",
+            "type": "string"
+          },
+          "timing": {
+            "description": "Before, after or async.",
+            "type": "string"
+          },
+          "when": {
+            "description": "The condition, empty when the rule always applies.",
+            "type": "string"
+          },
+          "yaml": {
+            "description": "The rule as installed: every layer merged. Send it back changed to PUT.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "app",
+          "app_permissions",
+          "edited",
+          "layers",
+          "name",
+          "on",
+          "order",
+          "path",
+          "record_type",
+          "shipped",
+          "timing",
+          "yaml"
+        ],
+        "type": "object"
+      },
+      "RuleSummary": {
+        "description": "One installed rule as a list shows it.",
+        "properties": {
+          "app": {
+            "type": "string"
+          },
+          "edited": {
+            "description": "Says it was changed here (it has a studio layer).",
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "on": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "order": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "record_type": {
+            "type": "string"
+          },
+          "timing": {
+            "description": "Before, after or async.",
+            "type": "string"
+          },
+          "when": {
+            "description": "The condition, empty when the rule always applies.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "app",
+          "edited",
+          "name",
+          "on",
+          "order",
+          "record_type",
+          "timing"
         ],
         "type": "object"
       },
@@ -23990,6 +24212,624 @@
         ]
       }
     },
+    "/api/v1/rules": {
+      "get": {
+        "description": "(workflows:read_all or rules:edit): every installed app's rules (or one app's), by app and name.\n\nRequires the `workflows:read_all` or `rules:edit` permission.",
+        "operationId": "listRuleDefs",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "app",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "$ref": "#/components/schemas/RuleSummary"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List rule defs",
+        "tags": [
+          "rules"
+        ],
+        "x-permissions": [
+          "workflows:read_all",
+          "rules:edit"
+        ]
+      }
+    },
+    "/api/v1/rules/{app}/{name}": {
+      "get": {
+        "description": "(workflows:read_all or rules:edit): a rule as YAML, as installed and as the app ships it, with what was changed here.\n\nRequires the `workflows:read_all` or `rules:edit` permission.",
+        "operationId": "getRuleDef",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "app",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleDef"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get rule def",
+        "tags": [
+          "rules"
+        ],
+        "x-permissions": [
+          "workflows:read_all",
+          "rules:edit"
+        ]
+      },
+      "put": {
+        "description": "(rules:edit) with {\"yaml\"}: save a rule into the app's studio layer (creating it if the app has none of that name) and reinstall the app with it at once. It is checked as an install checks it; every problem is listed (422 with problems) and nothing changes. Over a rule the app ships, only what differs is kept, so the app's later changes to the rest still arrive. A new or changed script action needs scripts:edit as well.\n\nRequires the `rules:edit` permission.",
+        "operationId": "putRuleDef",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "app",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleDef"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Put rule def",
+        "tags": [
+          "rules"
+        ],
+        "x-permissions": [
+          "rules:edit"
+        ]
+      }
+    },
+    "/api/v1/rules/{app}/{name}/check": {
+      "post": {
+        "description": "(rules:edit) with {\"yaml\"}: compile the app with the rule as written and change nothing. 200 with ok when it would save; 422 with every problem when it would not.\n\nRequires the `rules:edit` permission.",
+        "operationId": "checkRuleDef",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "app",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Check rule def",
+        "tags": [
+          "rules"
+        ],
+        "x-permissions": [
+          "rules:edit"
+        ]
+      }
+    },
+    "/api/v1/rules/{app}/{name}/edits": {
+      "delete": {
+        "description": "(rules:edit): undo the edits made here: a rule the app ships goes back to the app's version (200 with it); one made here is removed (204).\n\nRequires the `rules:edit` permission.",
+        "operationId": "resetRuleDef",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "app",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleDef"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Reset rule def",
+        "tags": [
+          "rules"
+        ],
+        "x-permissions": [
+          "rules:edit"
+        ]
+      }
+    },
     "/api/v1/scripts": {
       "get": {
         "description": "(workflows:read_all or workflows:edit): every installed app's script files, without their source.\n\nRequires the `workflows:read_all` or `workflows:edit` permission.",
@@ -26476,6 +27316,220 @@
           }
         ],
         "summary": "Put limits",
+        "tags": [
+          "settings"
+        ],
+        "x-permissions": [
+          "settings:manage"
+        ]
+      }
+    },
+    "/api/v1/settings/mcp": {
+      "get": {
+        "description": "(settings:manage): whether AI agents may reach this instance over MCP at /mcp, what they may do there, and the tools it has.\n\nRequires the `settings:manage` permission.",
+        "operationId": "getMCPSettings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpSettings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get MCP settings",
+        "tags": [
+          "settings"
+        ],
+        "x-permissions": [
+          "settings:manage"
+        ]
+      },
+      "put": {
+        "description": "(settings:manage) with {\"enabled\", \"read_only\", \"public_comments\"}: turn the MCP server on or off; read_only offers only tools that change nothing; public_comments lets agents write comments the requester sees (off: internal notes only).\n\nRequires the `settings:manage` permission.",
+        "operationId": "putMCPSettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MCP"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpSettings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Put MCP settings",
         "tags": [
           "settings"
         ],
@@ -34515,6 +35569,9 @@
     },
     {
       "name": "roles"
+    },
+    {
+      "name": "rules"
     },
     {
       "name": "scripts"

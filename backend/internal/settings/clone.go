@@ -53,6 +53,7 @@ var Switched = []struct{ Name, Label, Page string }{
 	{SMSPrefix + "enabled", "SMS", "/admin/messaging"},
 	{TeamsPrefix + "enabled", "Teams posts", "/admin/messaging"},
 	{InboundPrefix + "enabled", "Incoming email", "/admin/incoming"},
+	{MCPPrefix + "enabled", "MCP server for AI agents", "/admin/mcp"},
 }
 
 // SettingsReader is what reads stored settings by prefix (dbgen.Queries.GetSystemSettings, as the system).

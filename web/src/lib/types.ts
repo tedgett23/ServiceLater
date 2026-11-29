@@ -336,6 +336,7 @@ export const P = {
 	catalogManage: 'catalog:manage',
 	formsManage: 'forms:manage',
 	scriptsEdit: 'scripts:edit',
+	rulesEdit: 'rules:edit',
 	slasManage: 'slas:manage',
 	reportsRead: 'reports:read',
 	queryRun: 'query:run',

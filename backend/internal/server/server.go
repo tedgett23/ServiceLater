@@ -223,7 +223,7 @@ func Run(ctx context.Context, cfg config.Config) error {
 	return nil
 }
 
-// handler routes /api, /ws and /healthz to the API (local or upstream) and everything else to the SPA.
+// handler routes /api, /ws, /mcp and /healthz to the API (local or upstream) and everything else to the SPA.
 func handler(cfg config.Config, deps api.Deps) (http.Handler, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
@@ -242,6 +242,7 @@ func handler(cfg config.Config, deps api.Deps) (http.Handler, error) {
 	if apiH != nil {
 		mux.Handle("/api/", apiH)
 		mux.Handle("/ws/", apiH)
+		mux.Handle("/mcp", apiH)
 	}
 	if cfg.Has(config.RoleWeb) {
 		mux.Handle("/", webui.Handler())

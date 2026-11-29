@@ -133,3 +133,7 @@ func parseManifest(data []byte, p *Problems) *Manifest {
 	}
 	return &m
 }
+
+// ValidName reports whether s may name an app or a definition: lower case letters, digits and dashes, starting with
+// a letter, 2 to 63 characters.
+func ValidName(s string) bool { return nameRE.MatchString(s) }

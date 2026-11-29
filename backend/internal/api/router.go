@@ -89,6 +89,8 @@ type handlers struct {
 	instance    *instance.Watcher
 	tokens      *auth.Tokens
 	backups     *backup.Service
+	// router is the whole API, which MCP tool calls are dispatched through (mcp.go).
+	router http.Handler
 }
 
 // lifecycleFor is the status flow for a ticket type: the type's own, else the `task` default, else the built-in one.
@@ -140,6 +142,7 @@ func NewRouter(d Deps) http.Handler {
 		keys: d.Keys, sender: d.Sender, files: d.Files, signer: d.Signer, sso: d.SSO,
 		smsSender: d.SMS, teamsPoster: d.Teams, openMailbox: d.OpenMailbox, query: d.Query, limits: d.Limits, instance: d.Instance, backups: d.Backups, tokens: d.Tokens}
 	r := chi.NewRouter()
+	h.router = r
 	r.Use(middleware.RequestID, middleware.Recoverer, finishWrites)
 
 	r.Route("/api/v1", func(r chi.Router) {
@@ -421,6 +424,17 @@ func NewRouter(d Deps) http.Handler {
 				r.With(auth.RequirePermission(authz.ScriptsEdit)).Put("/{app}/{file}", h.putScriptFile)
 				r.With(auth.RequirePermission(authz.ScriptsEdit)).Delete("/{app}/{file}/edits", h.resetScriptFile)
 			})
+			// The rule editor: rules read by whoever may read workflows, changed with rules:edit.
+			r.Route("/rules", func(r chi.Router) {
+				r.With(auth.RequirePermission(authz.WorkflowsReadAll, authz.RulesEdit)).Get("/", h.listRuleDefs)
+				r.With(auth.RequirePermission(authz.WorkflowsReadAll, authz.RulesEdit)).Get("/{app}/{name}", h.getRuleDef)
+				r.With(auth.RequirePermission(authz.RulesEdit)).Post("/{app}/{name}/check", h.checkRuleDef)
+				r.With(auth.RequirePermission(authz.RulesEdit)).Put("/{app}/{name}", h.putRuleDef)
+				r.With(auth.RequirePermission(authz.RulesEdit)).Delete("/{app}/{name}/edits", h.resetRuleDef)
+			})
+			// The MCP server's settings.
+			r.With(auth.RequirePermission(authz.SettingsManage)).Get("/settings/mcp", h.getMCPSettings)
+			r.With(auth.RequirePermission(authz.SettingsManage)).Put("/settings/mcp", h.putMCPSettings)
 			// The form editor: forms:manage.
 			r.With(auth.RequirePermission(authz.FormsManage)).Get("/forms", h.listFormDefs)
 			r.With(auth.RequirePermission(authz.FormsManage)).Get("/forms/{type}/definition", h.getFormDef)
@@ -464,6 +478,13 @@ func NewRouter(d Deps) http.Handler {
 			})
 		})
 	})
+
+	// The MCP server for AI agents (docs/mcp.md): only with an API key, only while an admin has it on. Its tool calls
+	// come back through the routes above, so they are limited and checked like any request; /mcp itself is not
+	// counted again. Stateless, it answers GET and DELETE with 405.
+	r.With(h.mcpGate, sameOrigin, d.Tokens.Authenticate, h.perms.Load, h.maintenance).Post("/mcp", h.serveMCP)
+	r.With(h.mcpGate, sameOrigin, d.Tokens.Authenticate, h.perms.Load, h.maintenance).Get("/mcp", h.serveMCP)
+	r.With(h.mcpGate, sameOrigin, d.Tokens.Authenticate, h.perms.Load, h.maintenance).Delete("/mcp", h.serveMCP)
 
 	if d.Hub != nil {
 		r.With(d.Tokens.Authenticate, h.perms.Load).Get("/ws/v1/subscribe", func(w http.ResponseWriter, req *http.Request) {

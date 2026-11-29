@@ -40,6 +40,14 @@ SA=$(req -X POST $B/api/v1/service-accounts -d '{"name":"Release smoke","role":"
 KEY=$(req -X POST $B/api/v1/users/$SA/api-keys -d '{"name":"smoke"}' | grep -o '"key":"[^"]*"' | cut -d'"' -f4)
 check "an API key works" "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $KEY" $B/api/v1/tickets)" 200
 check "the API reference" "$(curl -s -o /dev/null -w '%{http_code}' $B/api/v1/openapi.json)" 200
+# MCP for AI agents: off until turned on, then the key lists its tools and reads the incident through them (the
+# web role must route /mcp to the api).
+MCP() { curl -sS -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' "$@" $B/mcp; }
+check "MCP is off by default" "$(MCP -o /dev/null -w '%{http_code}' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')" 404
+req -o /dev/null -X PUT $B/api/v1/settings/mcp -d '{"enabled":true}'
+check "MCP lists tools" "$(MCP -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | grep -o '"name":"get_record"')" '"name":"get_record"'
+check "MCP reads a record" "$(MCP -d "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"get_record\",\"arguments\":{\"record\":\"$REF\"}}}" | grep -c "$REF")" 1
+req -o /dev/null -X PUT $B/api/v1/settings/mcp -d '{"enabled":false}'
 # A snapshot: the worker takes it into the snapshots volume (which must be writable by the server's user), and the
 # api serves it back. It needs SL_SECRETS_KEY, which the release check sets.
 SNAP=$(req -X POST $B/api/v1/backups | grep -o '"id":"[^"]*"' | head -1 | cut -d'"' -f4)
