@@ -494,16 +494,16 @@ from a connection of their own: an aborted save rolls its transaction back, and 
 | Action | before | after | async |
 |---|---|---|---|
 | `abort` (message) | yes | yes | no |
-| `set` (field, value) on the record | yes | no | no |
-| `comment.add` | no | yes, in the transaction | yes (built) |
-| `record.update` (field, value) on the triggering record | no | no | yes (built) |
-| `linked.update` (linked, set, status, body) on the open records linked to it | no | no | yes (built, §9.7) |
-| `record.create` | no | yes, in the transaction | yes |
-| `record.delete` | no | yes, in the transaction | yes |
-| `workflow.start` | no | yes (queued) | yes |
-| `notify` (template, to) — in-app built (§6.5) | no | yes, in the transaction | yes |
-| `notify.email` / `notify.sms` / `notify.slack` | no | yes (queued) | yes |
-| `http.request` | no | no | yes |
+| `set` (field, value) on the record being saved | yes | no | no |
+| `comment.add` (body, internal) | no | yes, in the transaction | yes |
+| `notify` (template, to; §6.5) | no | yes, in the transaction | yes |
+| `workflow.start` (workflow) | no | yes (queued) | yes |
+| `record.update` (field, value) on the triggering record | no | no | yes |
+| `linked.update` (linked, set, status, body) on the open records linked to it (§9.7) | no | no | yes |
+| `script` (Starlark, §6.7) | yes, on the record being saved | no | yes |
+
+All of these are built. Creating and deleting other records and calling other systems are workflow steps
+(`record.create`, `http.request`, §7.8), not rule actions: a rule starts a workflow for them.
 
 ### 6.3 Limits
 
@@ -525,14 +525,16 @@ fixed depth. A rule also cannot re-trigger on a change made by its own app (the 
 
 ### 6.4 What is built
 
-Before and after rules run on create, update and status transitions (`delete` and `async` are rejected at install for
-now). The engine is `internal/rules`; it does no database work, so the API applies its result inside the save.
+Before, after and async rules run on create, update (status transitions included) and, for after rules, `comment`
+(a person adding a comment; §6.5). `delete` is rejected at install for now. The engine is `internal/rules`; it does
+no database work, so the API applies its result inside the save.
 
-- **Actions today:** `abort`, `set` (title, description, priority, assignee_id, assignment_group, resolution) and
-  `comment.add`. `assignment_group` takes a group's *name* (an app cannot know the ids of the install it lands in);
-  a name that matches no group fails the save. Anything
-  else is rejected at install with the list of what exists. `set` values are checked at install (a literal's type and
-  range, an expression's result type) and again at save time, with the checks a request goes through.
+- **Actions:** every action in §6.2. `set` and `record.update` change title, description, priority, assignee_id,
+  assignment_group, resolution (incidents), risk and impact (changes), and a form's extra fields as `fields.<name>`
+  (§8.1). `assignment_group` takes a group's *name* (an app cannot know the ids of the install it lands in); a name
+  that matches no group fails the save. Anything else is rejected at install with the list of what exists. Values are
+  checked at install (a literal's type and range, an expression's result type) and again at save time, with the
+  checks a request goes through. Each action may have its own `when`.
 - **Order:** the `task` rules first, then the type's own; within each by `order`, then app, then rule name. `set`
   changes are visible to later rules and actions. A rule sees the ticket as it *would be*; on a status transition that
   is the ticket after the move, as a guard sees it.
@@ -542,8 +544,8 @@ now). The engine is `internal/rules`; it does no database work, so the API appli
 - **Actor:** rules act as the person who saved, under RLS. A rule that does something that person may not (a requester's
   create being auto-assigned, an internal note on their own ticket) fails the save. An after rule can say `run_as: app`
   to act as its app instead (§11.1), and async rules always do.
-- **Async rules:** `timing: async` rules may only `comment.add` for now (`abort` and `set` are rejected at install:
-  the save has already happened). A save queues them in its own transaction, after its after rules, so a save that
+- **Async rules:** `timing: async` rules comment, notify, start workflows, update their record and linked records,
+  and run scripts (`abort` and `set` are rejected at install: the save has already happened). A save queues them in its own transaction, after its after rules, so a save that
   rolls back queues nothing. The job carries ids only (app, rule, record, event, actor). Filters that cannot be
   evaluated at the save queue nothing and are recorded as failed; the save is never blocked. `on_error: skip` is
   rejected for async rules, because a failing run is retried with backoff and then dead-lettered. A ticket that is
@@ -841,6 +843,45 @@ to looping and record editing**; HTTP is the dedicated `http.request` step, neve
   builder save that adds or changes a script needs both. CodeMirror 6 (loaded only where a script is edited),
   completion of the built-ins and record fields, mistakes marked as typed (`POST /scripts/check`), and a test run
   against a record (`POST /scripts/test`: runs as the person, lists what it would change, changes nothing).
+
+### 6.8 Editing rules (built)
+
+Rules are edited in the browser like workflows (§7.7), into the app's studio layer, so a change survives upgrades and
+can be undone. **Rules** in the navigation lists every installed rule by app, for anyone who holds
+`workflows:read_all` or `rules:edit`; `rules:edit` (admins; `00019_rules_edit`) changes them, and a new or changed
+`script` action needs `scripts:edit` as well (§6.7). New rule asks for the record type, the app (its templates and
+workflows are what the rule can name; an async rule acts as it) and a name.
+
+The editor (`/rules/{app}/{name}`) has two tabs on one rule:
+
+- **Form** (`RuleForm.svelte`): record type, timing, events, the condition (Always, Simple from the record's fields,
+  or an expression, as in the form editor), what happens if it cannot be worked out, order, acting as the app, and the
+  actions as cards in order, each with its own condition. Values are fixed (typed by the field) or an expression. The
+  card for each action offers what it can use: settable fields and the form's extra fields, the app's templates and
+  recipients, its workflows, the links and the linked type's statuses, the Starlark editor. Lookups are kept as they
+  are and edited in the YAML tab.
+- **YAML**: the rule file as an author would write it, and, for a shipped rule, the app's own version to compare.
+
+The page checks the rule as it changes (the same compile a save makes, changing nothing) and lists the problems; a
+save that would not compile changes nothing. "Undo the changes made here" puts the app's version back, or removes a
+rule made here.
+
+API (`internal/api/rule_editor.go`):
+
+- `GET /rules`: every installed rule (app, name, record type, timing, events, condition, edited or not).
+- `GET /rules/{app}`: an app's rules and what they can use (record types, actions by timing from
+  `apps.RuleActions`, settable fields, the app's templates and workflows, recipients, links).
+- `GET /rules/{app}/{name}`: the rule as structure (`rule`) and as YAML (every layer merged), the YAML below the
+  studio layer (what the app ships), and the studio override.
+- `POST /rules/{app}/{name}/check` and `PUT /rules/{app}/{name}`, with `{"rule"}` or `{"yaml"}`: compile, and save.
+  Structure is written as YAML by `apps.RuleYAML` (every shipped rule round-trips, `TestRuleYAMLRoundTrips`); over a
+  shipped rule only what differs is kept (`apps.RuleOverride`); `name` is the URL's.
+- `DELETE /rules/{app}/{name}/edits`: back to the app's version.
+- `POST /rules/convert` with `{"rule"}` or `{"yaml"}`: the other form, without compiling (`apps.ParseRuleYAML`), for
+  the tabs.
+
+Tests: `internal/api/rule_editor_test.go`, `internal/apps/rule_yaml_test.go`, `web/e2e/rules.spec.ts`. AI agents can
+read and change rules through the same API over MCP (docs/mcp.md).
 
 ## 7. Workflows
 

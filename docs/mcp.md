@@ -5,10 +5,8 @@ Claude Desktop, other MCP clients, your own agents) can work records, search kno
 rules and scripts. It is part of the binary and served at **`/mcp`** over the Streamable HTTP transport. It is **off
 until an admin turns it on** under Admin → Platform → MCP.
 
-Status: phase 1 is built (service-account keys, the tools below, the admin page), and since 2026-11-29 editor tools
-for forms, catalog items and SLA hours, resources and prompts (§4), and a rule editor in the web UI (Rules). OAuth so
-people can connect their own clients as themselves is designed here and not built yet; live updates are left out for
-now (the user's call: not important yet).
+Status: built: service-account keys, the tools, resources and prompts below, and the admin page. OAuth so people
+can connect their own clients as themselves is designed here and not built yet; live updates are left out for now.
 
 ## 1. Principles
 
@@ -161,35 +159,12 @@ changing anything; the tools do the work.
 | `draft_rule` | app, goal, record_type | `rules:edit` |
 | `review_workflow` | app, name | `workflows:read_all` or `workflows:edit` |
 
-### Rules over the API, and in the web UI
+### Rules
 
-Rules had no editor before MCP. The REST API (`internal/api/rule_editor.go`) serves both MCP and the web UI:
-
-- `GET /rules`: every installed app's rules (app, name, record type, timing, events, edited or not).
-- `GET /rules/{app}`: an app's rules and what they can use (record types, actions by timing, settable fields,
-  templates, workflows, recipients, links), for the form and for `get_rule_options`.
-- `GET /rules/{app}/{name}`: the rule as structure (`rule`) and as YAML (every layer merged: what runs), the YAML below
-  the studio layer (what the app ships), and the studio override if any.
-- `POST /rules/{app}/{name}/check` with `{"yaml"}` or `{"rule"}`: compile the app with it, change nothing; the rule as
-  structure, or every problem.
-- `PUT /rules/{app}/{name}` with `{"yaml"}` or `{"rule"}`: save it into the studio layer (a minimal override over a
-  shipped rule, the whole file for a new one) and reinstall the app in one transaction. Structure is written as YAML
-  by `apps.RuleYAML` (two-space indent; every shipped rule round-trips, `TestRuleYAMLRoundTrips`).
-- `DELETE /rules/{app}/{name}/edits`: back to the app's version; a rule made here is removed.
-- `POST /rules/convert` with `{"rule"}` or `{"yaml"}`: the other form, without compiling (`apps.ParseRuleYAML`), for
-  the editor's tabs.
-
-The YAML is a rule file as in an app's `rules/` folder (docs/apps-platform.md §6). `name` must match the URL. A new or
-changed `script` action needs `scripts:edit` too.
-
-**The web UI** (the user chose a form with a YAML tab, 2026-11-29): navigation "Rules" (`workflows:read_all` or
-`rules:edit`), `/rules` (by app, and New rule: type, app, name), `/rules/[app]/[name]` (`?new=<type>` for a new one).
-The form (`lib/components/RuleForm.svelte`) draws record type, timing, events, the condition (`ConditionInput`, fields
-from `lib/conditionFields.ts`, shared with Admin → SLAs), on error, order, run as the app, and actions as cards (set and
-record.update with `ValueInput`: fixed or expression; abort; comment; notify with the app's templates and recipients;
-workflow.start; linked.update with status and fields of the linked type; script with the Starlark editor), each with
-its own condition. Lookups are kept as they are and edited in the YAML tab (`YamlEditor.svelte`, CodeMirror with
-`@codemirror/lang-yaml`), which also shows what the app ships. The page checks as you type and shows the problems.
+The rule tools use the rule editor's API, which the web UI's Rules pages use too (docs/apps-platform.md §6.8):
+`get_rule` gives a rule as YAML, `check_rule` and `save_rule` take the whole rule file, and `get_rule_options` says
+what a rule of an app can use. The YAML is a rule file as in an app's `rules/` folder (docs/apps-platform.md §6);
+`name` must match the URL, and a new or changed `script` action needs `scripts:edit` too.
 
 ## 5. Safety
 
@@ -230,14 +205,13 @@ Any client that speaks Streamable HTTP and can send a header works the same way.
   goes away (reattached as `stopWithClient` does); changes finish like any other write.
 - Tests: `internal/api/mcp_test.go` (an MCP client from the SDK against the router: off is 404, cookie refused, tools
   filtered by permission, read-only setting, internal-only comments, a workflow saved and a rule edited over MCP, RLS
-  through MCP, resources and prompts, forms/catalog/SLA tools), `internal/api/rule_editor_test.go`,
-  `internal/apps/rule_yaml_test.go`, `web/e2e/mcp.spec.ts` (the admin page and a key connecting), `web/e2e/rules.spec.ts`
-  (the rule editor; undoes its edits in finally), and `deploy/smoke.sh` (off by default, then a tool call).
-- `rules:edit` is new in `00019_rules_edit` (admins hold it; the built-in roles' seed function is replaced).
+  through MCP, resources and prompts, forms/catalog/SLA tools), `web/e2e/mcp.spec.ts` (the admin page and a key
+  connecting), and `deploy/smoke.sh` (off by default, then a tool call).
+- The rule tools need the rule editor and `rules:edit` (`00019_rules_edit`), described in docs/apps-platform.md §6.8.
 
 ## 8. Later
 
 - OAuth 2.1 for people's own clients (§3).
-- Live changes (left out 2026-11-29, the user's call). If revived: a `watch_records` tool that waits up to a minute on
+- Live changes (left out 2026-11-29: not needed yet). If revived: a `watch_records` tool that waits up to a minute on
   the realtime hub keeps the server stateless; real `resources/subscribe` needs sessions kept in Postgres.
 - A per-call audit log of MCP tool calls, if history and `last_used_at` prove not to be enough.
