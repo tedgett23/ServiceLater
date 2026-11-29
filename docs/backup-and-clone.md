@@ -26,7 +26,7 @@ Three layers, solving different problems. ServiceLater ships C and documents A a
 | B | Continuous archiving with pgBackRest (full + incremental backups and the WAL, to a folder or S3) | Restore to any second on a self-hosted database | docs/deploy.md: how to run it beside the Compose stack's Postgres |
 | C | **ServiceLater snapshots**: the binary copies every table, and optionally the attachment files, from one consistent point in time into one package | Admin → Backups: a schedule, how many to keep, a folder or S3, "Take a snapshot now", restore, download | Built in |
 
-C is the product feature: it works the same on Compose, Kubernetes or a managed database, and it is the engine clones
+C is the product feature: it works the same however ServiceLater is deployed, with a managed database too, and it is the engine clones
 are built on. A or B is disaster recovery and is recommended alongside it for production.
 
 ### Snapshots (C)

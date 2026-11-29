@@ -171,7 +171,3 @@ Podman notes: it needs fully qualified image names (`docker.io/library/postgres:
 podman-compose ignores `--scale`, does not wait for health checks (the server's wait covers that), and leaves
 `${VAR:-default}` unexpanded when VAR is not in the env file (so keep every variable of `.env.example` in `.env`); in a container
 without `/dev/net/tun`, builds need `--network=host`.
-
-## Kubernetes
-
-`deploy/helm/servicelater` is a placeholder (Chart.yaml and values.yaml, no templates). Not built or tested yet.

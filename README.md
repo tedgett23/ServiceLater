@@ -7,7 +7,7 @@ A fast, modern ITSM platform. See [ServiceLater-MVP.md](ServiceLater-MVP.md) for
 | `backend/` | Go API (Chi, pgx, sqlc, goose migrations in `backend/db/migrations`) |
 | `web/` | SvelteKit SPA (built with adapter-static, embedded in the Go binary) |
 | `apps/` | First-party apps (incident, change, CMDB, knowledge, catalog) in the §11 app format. See [docs/apps-platform.md](docs/apps-platform.md) |
-| `deploy/` | Docker Compose (AIO and split), Helm |
+| `deploy/` | Docker Compose (AIO and split) |
 | `docs/` | Design notes and decisions |
 
 ## Dev
