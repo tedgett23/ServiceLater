@@ -434,6 +434,8 @@ func NewRouter(d Deps) http.Handler {
 				r.With(auth.RequirePermission(authz.RulesEdit)).Put("/{app}/{name}", h.putRuleDef)
 				r.With(auth.RequirePermission(authz.RulesEdit)).Delete("/{app}/{name}/edits", h.resetRuleDef)
 			})
+			// Conditions tried on a record, by whoever writes them in an editor.
+			r.With(auth.RequirePermission(authz.RulesEdit, authz.FormsManage, authz.CatalogManage, authz.SLAsManage, authz.WorkflowsEdit)).Post("/conditions/test", h.testConditions)
 			// The MCP server's settings.
 			r.With(auth.RequirePermission(authz.SettingsManage)).Get("/settings/mcp", h.getMCPSettings)
 			r.With(auth.RequirePermission(authz.SettingsManage)).Put("/settings/mcp", h.putMCPSettings)

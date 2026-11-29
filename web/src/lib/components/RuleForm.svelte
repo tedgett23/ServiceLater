@@ -156,6 +156,7 @@
 		bind:expression={() => rule.when ?? '', (v) => (rule.when = v || undefined)}
 		empty="always"
 		fields={condFields}
+		changes
 		placeholder={'has(record.assignment_group_id) && !has(record.assignee_id)'}
 	/>
 
@@ -316,7 +317,7 @@
 						<p class="hint">This action is shown in the YAML tab.</p>
 					{/if}
 
-					<ConditionInput legend="Only" bind:expression={() => a.when ?? '', (v) => (a.when = v || undefined)} empty="always" fields={condFields} />
+					<ConditionInput legend="Only" bind:expression={() => a.when ?? '', (v) => (a.when = v || undefined)} empty="always" fields={condFields} changes={rule.timing !== 'async'} />
 				</li>
 			{/each}
 		</ol>

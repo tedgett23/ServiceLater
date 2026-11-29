@@ -173,7 +173,7 @@ export function previewField(f: DefField): FormField {
 export function simpleFields(fields: DefField[], except: string): SimpleField[] {
 	const out: SimpleField[] = [];
 	for (const f of fields) {
-		if (f.name === except || !f.type || !['choice', 'boolean', 'text', 'number'].includes(f.type)) continue;
+		if (f.name === except || !f.type || !['choice', 'boolean', 'text', 'number', 'date', 'datetime'].includes(f.type)) continue;
 		out.push({
 			name: f.name,
 			label: f.label || f.name,

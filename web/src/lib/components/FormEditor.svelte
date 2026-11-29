@@ -6,7 +6,7 @@
 	import FieldInput from '$lib/components/FieldInput.svelte';
 	import FieldSettings from '$lib/components/FieldSettings.svelte';
 	import FormGrid from '$lib/components/FormGrid.svelte';
-	import { describe, holds, parseSimple } from '$lib/conditions';
+	import { describe, holds, parse } from '$lib/conditions';
 	import { wide as wideField } from '$lib/fields';
 	import { when } from '$lib/format';
 	import {
@@ -253,8 +253,8 @@
 		const sf = formSimpleFields(form, name, statuses, removed);
 		const test = (e?: string) => {
 			if (!e) return undefined;
-			const c = parseSimple(e, sf);
-			return c ? holds(c, previewValues) : undefined; // an expression: the server works it out
+			const c = parse(e, sf);
+			return c ? holds(c, previewValues) : undefined; // an expression, or a test only the server can work out
 		};
 		const options = f?.options?.some((o) => o.when) ? f.options.filter((o) => !o.when || test(o.when) !== false).map((o) => o.value) : undefined;
 		return {

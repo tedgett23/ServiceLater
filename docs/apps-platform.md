@@ -883,6 +883,41 @@ API (`internal/api/rule_editor.go`):
 Tests: `internal/api/rule_editor_test.go`, `internal/apps/rule_yaml_test.go`, `web/e2e/rules.spec.ts`. AI agents can
 read and change rules through the same API over MCP (docs/mcp.md).
 
+
+### 6.9 The condition builder (built)
+
+Every condition people write in the browser, a rule's and each action's, a form field's (shown, required, read-only,
+checks, a choice's options), a catalog question's and an SLA's hours, uses one builder (`ConditionInput.svelte`,
+`lib/conditions.ts`; the user chose groups from mockups, 2026-11-29). Its modes are Always or Never, **Simple** and
+**Expression** (CEL by hand).
+
+- **Rows in groups.** Each row is a field, a test and a value; a group holds when **all** or **any** of its rows do,
+  and the top group may hold groups of its own (one level), which covers `(A and B) or C`. Tests by kind of field:
+  choices, statuses and groups (is, is not, any of, none of), priority (also at least and at most, 1 being the most
+  urgent), numbers (more and less than), text (contains, starts with), dates (before, on or after, within the last or
+  next N days, more than N days ago), people (is or is not the person saving), linked items (any, none, one of a
+  class), and filled in or empty for anything that may be unset. A rule's own condition, and the actions of a before
+  or after rule, can also ask what changed in the save: changed, changed to, changed from (async actions are judged
+  later, so they cannot).
+- **Saved as CEL**, in fixed shapes (`rowExpression`): an optional field is always guarded with `has()`, and a guarded
+  test is bracketed. Each shape is kept in `web/tests/condition-shapes.json`, which the web's tests write and the
+  server's compile in the rule environment (`TestTheConditionBuilderWritesCELTheServerCompiles`), so the builder
+  never writes a condition the server refuses.
+- **Read back from CEL.** An expression opens in the builder when every part of it is something the builder writes:
+  a small parser reads the CEL subset, and each part is matched by writing each candidate row and comparing the two
+  as trees, so what it shows is exactly what it would write. Conditions written by the earlier builder (unbracketed
+  guards) and `has(x) && x != v` read too. Anything else stays an expression, never rewritten.
+- **In words** underneath ("Runs when priority is High or more urgent and either assignee is nobody or …"), with
+  the CEL in a fold, and in the form editor's field list.
+- **Tried on a record**: `POST /api/v1/conditions/test` (`rules:edit`, `forms:manage`, `catalog:manage`,
+  `slas:manage` or `workflows:edit`) with a reference and expressions works them out as a save would (compiled
+  against the record's form, read as the caller under RLS, nothing changed: `old` is the record, so "changed" does
+  not hold; lookups are not counted), and the builder marks the whole and each row as holding or not.
+- The form editor's preview still works simple rows out in the browser (`holds`); what needs the person saving, the
+  time or what changed is left to the server.
+
+Tests: `web/tests/conditions.test.mjs`, `internal/expr/condition_shapes_test.go`, `internal/api/conditions_test.go`,
+`web/e2e/conditions.spec.ts`.
 ## 7. Workflows
 
 Workflows are the advanced tier: anything that waits, branches, loops, asks a person, or calls another system.
@@ -1308,9 +1343,8 @@ local file can add a field or relabel one; layout lists replace the shipped ones
   a field of the same name brings them back. The editor shows how many records hold a value
   (`CountFieldValues`, counted as the system: it protects every record); a field with values keeps its name and its
   type (text and long text may swap), which the server enforces on save.
-- *Conditions* are Always/Never, **Simple** ("Category is Hardware and Status is not Closed": extra choice, yes-or-no,
-  text and number fields, status, priority; written as guarded CEL, read back only from those exact shapes) or an
-  **Expression**. A friendlier condition builder for non-technical admins is wanted later.
+- *Conditions* are Always/Never, **Simple** (the condition builder, below) or **Expression** (CEL, checked as you type
+  through `POST /forms/{type}/definition/check`).
 - *Layout* is dragged (or moved with the arrow buttons) between sections and columns; each section is Automatic, 2 or
   3 columns. A preview beside renders the same `FormGrid` and works out simple conditions as it is filled in.
 - *Checking.* `POST /forms/{type}/definition/check` compiles the app with the draft without saving, as the editor

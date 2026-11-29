@@ -3166,6 +3166,61 @@
         },
         "type": "object"
       },
+      "ConditionResult": {
+        "description": "One expression worked out.",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "value": {
+            "description": "Whether it held; absent when it could not be worked out (Error says why).",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "ConditionTest": {
+        "properties": {
+          "reference": {
+            "type": "string"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/ConditionResult"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "reference",
+          "results",
+          "title"
+        ],
+        "type": "object"
+      },
+      "ConditionTestRequest": {
+        "description": "A condition (and its parts) to work out against a record.",
+        "properties": {
+          "expressions": {
+            "description": "CEL conditions, as rules, forms and SLAs write them: usually the whole condition first, then each of its parts, so the editor can say which held.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "record": {
+            "description": "The record's reference (INC42) or id.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "Connection": {
         "properties": {
           "app": {
@@ -18424,6 +18479,123 @@
         ],
         "x-permissions": [
           "cmdb:read"
+        ]
+      }
+    },
+    "/api/v1/conditions/test": {
+      "post": {
+        "description": "(rules:edit, forms:manage, catalog:manage, slas:manage or workflows:edit) with {\"record\", \"expressions\"}: work conditions out against a record as they would be on a save of it, by the caller: compiled against its type's form, read as the caller (under RLS), with nothing changed, so old is the record as it is and a test of whether something changed is false. Lookups are not counted here: an expression that reads one fails.\n\nRequires the `rules:edit` or `forms:manage` or `catalog:manage` or `slas:manage` or `workflows:edit` permission.",
+        "operationId": "testConditions",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConditionTestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConditionTest"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Test conditions",
+        "tags": [
+          "conditions"
+        ],
+        "x-permissions": [
+          "rules:edit",
+          "forms:manage",
+          "catalog:manage",
+          "slas:manage",
+          "workflows:edit"
         ]
       }
     },
@@ -36103,6 +36275,9 @@
     },
     {
       "name": "cmdb"
+    },
+    {
+      "name": "conditions"
     },
     {
       "name": "connections"

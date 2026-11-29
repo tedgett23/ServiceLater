@@ -196,7 +196,7 @@ export function forSave(form: EditForm, removed: Set<string>, core: Set<string>)
 export function formSimpleFields(form: EditForm, except: string, statuses: { id: string; label: string }[], removed: Set<string>): SimpleField[] {
 	const out: SimpleField[] = [];
 	for (const f of form.fields) {
-		if (f.name === except || removed.has(f.name) || !f.type || !['choice', 'boolean', 'text', 'number'].includes(f.type)) continue;
+		if (f.name === except || removed.has(f.name) || !f.type || !['choice', 'boolean', 'text', 'number', 'date', 'datetime'].includes(f.type)) continue;
 		out.push({
 			name: f.name,
 			label: f.label || f.name,

@@ -27,7 +27,7 @@ test('an admin builds the Task form, and records follow it', async ({ browser })
 		settings = page.getByRole('region', { name: /^Settings for/ });
 		await settings.getByLabel('Label').fill('Hardware asset tag');
 		await settings.getByRole('group', { name: 'Shown: how' }).getByRole('button', { name: 'Simple' }).click();
-		await expect(settings.locator('code')).toHaveText('has(record.fields.category) && record.fields.category == "Hardware"');
+		await expect(settings.locator('code')).toHaveText('(has(record.fields.category) && record.fields.category == "Hardware")');
 
 		// A date, then the section in two columns under a heading.
 		await section.getByLabel('Add a field to section 1').selectOption('+new');

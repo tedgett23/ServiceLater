@@ -57,6 +57,8 @@ test('an admin edits a shipped rule and builds a new one in the form', async ({ 
 		expect(other.priority).toBe(4);
 
 		// A problem is shown as it is typed, and blocks nothing until saved.
+		// The saved condition is one the builder writes, so it opens in the builder now.
+		await page.getByRole('group', { name: 'Runs: how' }).getByRole('button', { name: 'Expression' }).click();
 		await page.getByLabel('Runs when').fill('record.no_such_field');
 		await expect(page.getByRole('status')).toContainText('problem');
 		await expect(page.getByRole('list', { name: 'Problems' })).toContainText('no_such_field');

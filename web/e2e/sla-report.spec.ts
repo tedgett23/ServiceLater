@@ -65,7 +65,7 @@ test.describe('SLA reporting and hours', () => {
 			await resolve.getByRole('group', { name: 'Rule 1: how' }).getByRole('button', { name: 'Simple' }).click();
 			await resolve.getByRole('combobox', { name: 'Rule 1: field 1' }).selectOption({ label: 'Assignment group' });
 			await resolve.getByRole('combobox', { name: 'Rule 1: value 1' }).selectOption({ label: always.name });
-			await expect(resolve.locator('code.cel')).toHaveText(`has(record.assignment_group) && record.assignment_group == "${always.name}"`);
+			await expect(resolve.locator('code.cel')).toHaveText(`(has(record.assignment_group) && record.assignment_group == "${always.name}")`);
 			await resolve.getByRole('combobox', { name: 'Rule 1: hours' }).selectOption('24x7');
 			await resolve.getByRole('button', { name: 'Save' }).click();
 			await expect(resolve.getByText('Changed here')).toBeVisible();
