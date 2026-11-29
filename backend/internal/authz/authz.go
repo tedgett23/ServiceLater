@@ -27,6 +27,7 @@ const (
 	CatalogManage    = "catalog:manage"    // change, add and reset service catalog items in the editor
 	FormsManage      = "forms:manage"      // change record types' forms in the form editor
 	ScriptsEdit      = "scripts:edit"      // change scripts in workflows and rules, and test-run them
+	RulesEdit        = "rules:edit"        // change, add and reset apps' rules (the rule editor, MCP)
 	SLAsManage       = "slas:manage"       // choose which hours each SLA counts
 	ReportsRead      = "reports:read"      // read reports (the SLA report)
 	QueryRun         = "query:run"         // run read-only SQL queries over the query views
@@ -128,6 +129,7 @@ var Catalog = []Permission{
 	{CatalogManage, "Change, add and reset service catalog items, and see every item"},
 	{FormsManage, "Change record types' forms: their fields, conditions and layout"},
 	{ScriptsEdit, "Change the Starlark scripts in workflow steps and rules, and test-run them"},
+	{RulesEdit, "Change, add and reset apps' rules: what happens when records are saved"},
 	{SLAsManage, "Choose which hours each SLA counts, by priority, team or any condition"},
 	{ReportsRead, "Read reports: how records met their SLAs"},
 	{QueryRun, "Run read-only SQL queries over what they may see, and keep a history of them"},
