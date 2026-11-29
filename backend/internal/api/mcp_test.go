@@ -263,3 +263,101 @@ func TestAnAgentEditsAutomationOverMCP(t *testing.T) {
 func decodeJSON(text string, v any) error { return json.Unmarshal([]byte(text), v) }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+// Agents get reference material as resources (read as the key, like tools) and ready-made tasks as prompts, each
+// offered only to keys that may use it.
+func TestMCPResourcesAndPrompts(t *testing.T) {
+	h, _, admin, srv := setupMCP(t)
+	expect(t, admin.do(h, "PUT", "/api/v1/settings/mcp", `{"enabled":true}`), 200, "turning it on")
+	ctx := context.Background()
+	agent := mcpClient(t, srv, serviceKey(t, h, admin, "Triage", "agent"))
+	builder := mcpClient(t, srv, serviceKey(t, h, admin, "Builder", "admin"))
+
+	res, err := agent.ListResources(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var uris []string
+	for _, r := range res.Resources {
+		uris = append(uris, r.URI)
+	}
+	if !slices.Contains(uris, "servicelater://guides/automation") || slices.Contains(uris, "servicelater://query/schema") {
+		t.Errorf("an agent's resources: %v", uris)
+	}
+	guide, err := agent.ReadResource(ctx, &mcp.ReadResourceParams{URI: "servicelater://guides/automation"})
+	if err != nil || !strings.Contains(guide.Contents[0].Text, "linked.update") {
+		t.Fatalf("the guide: %v %+v", err, guide)
+	}
+	life, err := agent.ReadResource(ctx, &mcp.ReadResourceParams{URI: "servicelater://lifecycles/incident"})
+	if err != nil || !strings.Contains(life.Contents[0].Text, `"states"`) {
+		t.Fatalf("a lifecycle by template: %v %+v", err, life)
+	}
+	if _, err := agent.ReadResource(ctx, &mcp.ReadResourceParams{URI: "servicelater://forms/no-such-type"}); err == nil {
+		t.Error("a form for a type that does not exist")
+	}
+	if _, err := builder.ReadResource(ctx, &mcp.ReadResourceParams{URI: "servicelater://query/schema"}); err != nil {
+		t.Errorf("the query schema for a key that may query: %v", err)
+	}
+
+	prompts, err := agent.ListPrompts(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, p := range prompts.Prompts {
+		names = append(names, p.Name)
+	}
+	if !slices.Contains(names, "triage_queue") || !slices.Contains(names, "summarize_record") || slices.Contains(names, "draft_rule") {
+		t.Errorf("an agent's prompts: %v", names)
+	}
+	got, err := builder.GetPrompt(ctx, &mcp.GetPromptParams{Name: "draft_rule", Arguments: map[string]string{"app": "incident-management", "goal": "page the on-call for P1s"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := got.Messages[0].Content.(*mcp.TextContent).Text; !strings.Contains(text, "page the on-call for P1s") || !strings.Contains(text, "get_rule_options for incident-management") {
+		t.Errorf("the prompt: %s", text)
+	}
+	if _, err := builder.GetPrompt(ctx, &mcp.GetPromptParams{Name: "draft_rule", Arguments: map[string]string{"app": "x"}}); err == nil {
+		t.Error("a prompt without a required argument")
+	}
+}
+
+// Forms, catalog items and SLA hours are edited over MCP through their editors' APIs.
+func TestMCPEditsFormsCatalogAndSLAHours(t *testing.T) {
+	h, _, admin, srv := setupMCP(t)
+	expect(t, admin.do(h, "PUT", "/api/v1/settings/mcp", `{"enabled":true}`), 200, "turning it on")
+	builder := mcpClient(t, srv, serviceKey(t, h, admin, "Builder", "admin"))
+	if names := toolNames(t, mcpClient(t, srv, serviceKey(t, h, admin, "Triage", "agent"))); slices.Contains(names, "save_form") || slices.Contains(names, "set_sla_hours") {
+		t.Errorf("an agent may not edit forms or SLAs: %v", names)
+	}
+
+	text, isErr := callTool(t, builder, "get_form_definition", map[string]any{"type": "incident"})
+	if isErr {
+		t.Fatal(text)
+	}
+	var def struct {
+		Form map[string]any `json:"form"`
+	}
+	if err := decodeJSON(text, &def); err != nil {
+		t.Fatal(err)
+	}
+	if text, isErr = callTool(t, builder, "check_form", map[string]any{"type": "incident", "form": def.Form}); isErr || !strings.Contains(text, `"problems":[]`) {
+		t.Errorf("checking the form as it is: %s", text)
+	}
+	if text, isErr = callTool(t, builder, "list_catalog_items", nil); isErr || !strings.Contains(text, `"name"`) {
+		t.Errorf("the catalog: %s", text)
+	}
+
+	text, isErr = callTool(t, builder, "list_slas", nil)
+	if isErr || !strings.Contains(text, `"name":"respond"`) {
+		t.Fatalf("the SLAs: %s", text)
+	}
+	text, isErr = callTool(t, builder, "set_sla_hours", map[string]any{"app": "incident-management", "name": "respond",
+		"calendar": []any{map[string]any{"when": "record.priority == 1", "use": "24x7"}, map[string]any{"use": "business-hours"}}})
+	if isErr || !strings.Contains(text, "24x7") {
+		t.Fatalf("setting the hours: %s", text)
+	}
+	if text, isErr = callTool(t, builder, "reset_sla_hours", map[string]any{"app": "incident-management", "name": "respond"}); isErr {
+		t.Errorf("undoing it: %s", text)
+	}
+}

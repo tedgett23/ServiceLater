@@ -53,6 +53,7 @@
 				icon: 'workflows',
 				show: can(session.user, P.workflowsReadAll) || can(session.user, P.workflowsEdit)
 			},
+			{ href: '/rules', label: 'Rules', icon: 'rules', show: can(session.user, P.workflowsReadAll) || can(session.user, P.rulesEdit) },
 			{ href: '/runs', label: 'Runs', icon: 'runs', show: can(session.user, P.workflowsReadAll) },
 			{ href: '/admin', label: 'Admin', icon: 'admin', show: canAdmin(session.user) },
 			{

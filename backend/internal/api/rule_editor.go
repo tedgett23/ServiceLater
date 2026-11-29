@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -41,7 +42,9 @@ type ruleSummaryDTO struct {
 // ruleDefDTO is a rule for editing.
 type ruleDefDTO struct {
 	ruleSummaryDTO
-	// YAML is the rule as installed: every layer merged. Send it back changed to PUT.
+	// Rule is the rule as installed, as structure: what the editor's form edits. Send it back changed to PUT as rule.
+	Rule *apps.Rule `json:"rule"`
+	// YAML is the rule as installed: every layer merged. Send it back changed to PUT as yaml.
 	YAML string `json:"yaml"`
 	// ShippedYAML is the rule as the layers below the studio layer make it (what the app ships, with local files);
 	// empty for a rule made here.
@@ -58,10 +61,23 @@ type ruleDefDTO struct {
 	AppPermissions []string `json:"app_permissions"`
 }
 
-// ruleSaveRequest is a rule as YAML.
+// ruleSaveRequest is a rule, as YAML or as structure (one of the two).
 type ruleSaveRequest struct {
 	// YAML is the whole rule file. name may be left out (it is the URL's); kind, if given, must be rule.
 	YAML string `json:"yaml"`
+	// Rule is the rule as structure, as GET gives it (the editor's form); its name is the URL's.
+	Rule *apps.Rule `json:"rule"`
+}
+
+// editableRule is a compiled rule as the editor shows it: without what the install worked out (the script files it
+// loads, its fields' types).
+func editableRule(r *apps.Rule) *apps.Rule {
+	if r == nil {
+		return nil
+	}
+	c := *r
+	c.Modules, c.Fields = nil, nil
+	return &c
 }
 
 func ruleSummary(app string, r *apps.Rule, edited bool) ruleSummaryDTO {
@@ -112,7 +128,7 @@ func (s *studioApp) rule(name string) (apps.Definition, bool) {
 
 func (h *handlers) toRuleDef(ctx context.Context, s *studioApp, d apps.Definition) (ruleDefDTO, error) {
 	app := s.compiled.Manifest.Name
-	out := ruleDefDTO{ruleSummaryDTO: ruleSummary(app, d.Rule, slices.Contains(d.Layers, "studio")), Path: d.Path, Layers: d.Layers,
+	out := ruleDefDTO{ruleSummaryDTO: ruleSummary(app, d.Rule, slices.Contains(d.Layers, "studio")), Rule: editableRule(d.Rule), Path: d.Path, Layers: d.Layers,
 		Shipped:        slices.ContainsFunc(d.Layers, func(l string) bool { return l != "studio" }),
 		AppPermissions: append([]string{}, s.compiled.Manifest.Permissions...)}
 	content, _, err := s.bundle.Effective(d.Path)
@@ -180,7 +196,21 @@ func (h *handlers) planRuleEdit(w http.ResponseWriter, r *http.Request) (*ruleEd
 		writeError(w, http.StatusUnprocessableEntity, "a rule's name is lower case letters, digits and dashes, such as notify-group")
 		return nil, false
 	}
-	want, err := apps.RuleFileFor(name, []byte(req.YAML))
+	text := []byte(req.YAML)
+	switch {
+	case req.Rule != nil && req.YAML != "":
+		writeError(w, http.StatusUnprocessableEntity, "send the rule as yaml or as rule, not both")
+		return nil, false
+	case req.Rule != nil:
+		r := *req.Rule
+		r.Name = name
+		var err error
+		if text, err = apps.RuleYAML(&r); err != nil {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "the rule cannot be saved", "problems": []string{err.Error()}})
+			return nil, false
+		}
+	}
+	want, err := apps.RuleFileFor(name, text)
 	if err != nil {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "the rule cannot be saved", "problems": []string{err.Error()}})
 		return nil, false
@@ -269,22 +299,30 @@ func scriptsDiffer(before, after *apps.Rule) bool {
 	return !slices.Equal(scripts(before), scripts(after))
 }
 
-// POST /rules/{app}/{name}/check (rules:edit) with {"yaml"}: compile the app with the rule as written and change
-// nothing. 200 with ok when it would save; 422 with every problem when it would not.
+// POST /rules/{app}/{name}/check (rules:edit) with {"yaml"} or {"rule"}: compile the app with the rule as written and
+// change nothing. 200 with ok and the rule as structure when it would save; 422 with every problem when it would not.
 func (h *handlers) checkRuleDef(w http.ResponseWriter, r *http.Request) {
 	app, name := chi.URLParam(r, "app"), chi.URLParam(r, "name")
 	e, ok := h.planRuleEdit(w, r)
 	if !ok {
 		return
 	}
-	if _, err := h.applyRuleEdit(r, app, name, e, true); err != nil {
+	c, err := h.applyRuleEdit(r, app, name, e, true)
+	if err != nil {
 		writeStudioError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	writeJSON(w, http.StatusOK, ruleCheckDTO{OK: true, Rule: editableRule(compiledRule(c, name))})
 }
 
-// PUT /rules/{app}/{name} (rules:edit) with {"yaml"}: save a rule into the app's studio layer (creating it if the app
+// ruleCheckDTO is a rule that would save.
+type ruleCheckDTO struct {
+	OK bool `json:"ok"`
+	// Rule is the rule as it would be installed, as structure (so YAML written by hand can be shown in the form).
+	Rule *apps.Rule `json:"rule"`
+}
+
+// PUT /rules/{app}/{name} (rules:edit) with {"yaml"} or {"rule"}: save a rule into the app's studio layer (creating it if the app
 // has none of that name) and reinstall the app with it at once. It is checked as an install checks it; every problem
 // is listed (422 with problems) and nothing changes. Over a rule the app ships, only what differs is kept, so the
 // app's later changes to the rest still arrive. A new or changed script action needs scripts:edit as well.
@@ -348,5 +386,117 @@ func (h *handlers) resetRuleDef(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	default:
 		writeJSON(w, http.StatusOK, out)
+	}
+}
+
+// ruleEditorDTO is what the rule editor offers for an app's rules.
+type ruleEditorDTO struct {
+	App string `json:"app"`
+	// Rules are the app's rules.
+	Rules []ruleSummaryDTO `json:"rules"`
+	// RecordTypes are the types a rule may be for: task (every type) and each type in use.
+	RecordTypes []string `json:"record_types"`
+	// Actions are the kinds of action, with the timings each is allowed at.
+	Actions []apps.RuleAction `json:"actions"`
+	// Settable are the record's own fields set and record.update may set, with their type and, when only one record
+	// type has the field, that type. A form's extra fields are set as fields.<name>.
+	Settable []settableFieldDTO `json:"settable"`
+	// Templates are the app's notification templates (notify names one).
+	Templates []templateDTO `json:"templates"`
+	// Workflows are the app's workflows (workflow.start names one).
+	Workflows []string `json:"workflows"`
+	// Recipients are who notify can name; mentioned only in a rule on comments. An =expression gives user ids.
+	Recipients []string `json:"recipients"`
+	// Linked are the links linked.update follows: from records of type from, to records of type type.
+	Linked []linkedDTO `json:"linked"`
+	// AppPermissions are what the app may do (async rules, and after rules with run_as: app, act as the app).
+	AppPermissions []string `json:"app_permissions"`
+}
+
+type settableFieldDTO struct {
+	Field string `json:"field"`
+	Type  string `json:"type"`
+	// Only is the one record type that has the field; empty when every type has it.
+	Only   string   `json:"only,omitempty"`
+	Values []string `json:"values,omitempty"`
+}
+
+type templateDTO struct {
+	Name  string `json:"name"`
+	Title string `json:"title"`
+}
+
+type linkedDTO struct {
+	Name string `json:"name"`
+	From string `json:"from"`
+	Type string `json:"type"`
+}
+
+// GET /rules/{app} (workflows:read_all or rules:edit): an app's rules and what its rules can use: record types,
+// actions by timing, settable fields, the app's templates and workflows, recipients and links.
+func (h *handlers) getRuleEditor(w http.ResponseWriter, r *http.Request) {
+	app := chi.URLParam(r, "app")
+	s, err := h.loadStudioApp(r.Context(), app)
+	if err != nil {
+		writeStudioError(w, err)
+		return
+	}
+	out := ruleEditorDTO{App: app, Rules: []ruleSummaryDTO{}, RecordTypes: append([]string{"task"}, h.apps.RecordTypes()...), Actions: apps.RuleActions,
+		Settable: []settableFieldDTO{}, Templates: []templateDTO{}, Workflows: []string{}, Recipients: append(append([]string{}, apps.Recipients...), apps.RecipientMentioned),
+		Linked: []linkedDTO{}, AppPermissions: append([]string{}, s.compiled.Manifest.Permissions...)}
+	for _, d := range s.compiled.Definitions {
+		switch {
+		case d.Rule != nil:
+			out.Rules = append(out.Rules, ruleSummary(app, d.Rule, slices.Contains(d.Layers, "studio")))
+		case d.Notification != nil:
+			out.Templates = append(out.Templates, templateDTO{Name: d.Notification.Name, Title: d.Notification.Title})
+		case d.Workflow != nil:
+			out.Workflows = append(out.Workflows, d.Workflow.Name)
+		}
+	}
+	for _, f := range slices.Sorted(maps.Keys(apps.SettableFields)) {
+		out.Settable = append(out.Settable, settableFieldDTO{Field: f, Type: apps.SettableFields[f], Only: apps.FieldOwners[f], Values: apps.FieldValues[f]})
+	}
+	for _, n := range slices.Sorted(maps.Keys(apps.LinkedRecords)) {
+		l := apps.LinkedRecords[n]
+		out.Linked = append(out.Linked, linkedDTO{Name: n, From: l.From, Type: l.Type})
+	}
+	slices.SortFunc(out.Rules, func(a, b ruleSummaryDTO) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(out.Templates, func(a, b templateDTO) int { return strings.Compare(a.Name, b.Name) })
+	slices.Sort(out.Workflows)
+	writeJSON(w, http.StatusOK, out)
+}
+
+// ruleConvertRequest is a rule to write the other way: as structure, or as YAML.
+type ruleConvertRequest struct {
+	Rule *apps.Rule `json:"rule"`
+	YAML string     `json:"yaml"`
+}
+
+// POST /rules/convert (workflows:read_all or rules:edit) with {"rule"} or {"yaml"}: the same rule the other way, for
+// the editor's YAML and Form tabs. Nothing is checked or compiled: a rule that does not compile still converts; YAML
+// that is not a rule file's shape is 422.
+func (h *handlers) convertRule(w http.ResponseWriter, r *http.Request) {
+	var req ruleConvertRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	switch {
+	case req.Rule != nil && req.YAML != "":
+		writeError(w, http.StatusUnprocessableEntity, "send rule or yaml, not both")
+	case req.Rule != nil:
+		data, err := apps.RuleYAML(req.Rule)
+		if err != nil {
+			writeError(w, http.StatusUnprocessableEntity, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, ruleConvertRequest{YAML: string(data)})
+	default:
+		rule, err := apps.ParseRuleYAML([]byte(req.YAML))
+		if err != nil {
+			writeError(w, http.StatusUnprocessableEntity, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, ruleConvertRequest{Rule: rule})
 	}
 }

@@ -223,18 +223,9 @@ type actionFile struct {
 	Script   string            `yaml:"script"`
 }
 
-func parseRule(file string, data []byte, forms formSet, scripts map[string]string, p *Problems) *Rule {
-	var f ruleFile
-	if err := decodeStrict(data, &f); err != nil {
-		p.add(file, "%v", err)
-		return nil
-	}
-	if f.Kind != "rule" {
-		p.add(file, "kind must be rule in this folder, got %q", f.Kind)
-		return nil
-	}
-	r := &Rule{Name: f.Name, RecordType: f.RecordType, Timing: f.Timing, On: f.On, Order: defaultOrder, When: f.When, OnError: f.OnError, RunAs: f.RunAs, Lookups: f.Lookups,
-		Fields: forms.fieldsUsed(f.RecordType, data)}
+// rule is the file's rule, defaults filled in, not yet checked.
+func (f ruleFile) rule() *Rule {
+	r := &Rule{Name: f.Name, RecordType: f.RecordType, Timing: f.Timing, On: f.On, Order: defaultOrder, When: f.When, OnError: f.OnError, RunAs: f.RunAs, Lookups: f.Lookups}
 	if f.Order != nil {
 		r.Order = *f.Order
 	}
@@ -245,6 +236,34 @@ func parseRule(file string, data []byte, forms formSet, scripts map[string]strin
 		r.Run = append(r.Run, Action{Action: a.Action, When: a.When, Field: a.Field, Value: a.Value, Message: a.Message, Body: a.Body, Internal: a.Internal, Workflow: a.Workflow, Template: a.Template, To: a.To,
 			Linked: a.Linked, Status: a.Status, Set: a.Set, Script: strings.TrimRight(a.Script, "\n")})
 	}
+	return r
+}
+
+// ParseRuleYAML reads a rule file's structure without checking or compiling it (the rule editor switching from YAML
+// to its form): only YAML that is not a rule file's shape is an error.
+func ParseRuleYAML(data []byte) (*Rule, error) {
+	var f ruleFile
+	if err := decodeStrict(data, &f); err != nil {
+		return nil, err
+	}
+	if f.Kind != "" && f.Kind != "rule" {
+		return nil, fmt.Errorf("kind must be rule, got %q", f.Kind)
+	}
+	return f.rule(), nil
+}
+
+func parseRule(file string, data []byte, forms formSet, scripts map[string]string, p *Problems) *Rule {
+	var f ruleFile
+	if err := decodeStrict(data, &f); err != nil {
+		p.add(file, "%v", err)
+		return nil
+	}
+	if f.Kind != "rule" {
+		p.add(file, "kind must be rule in this folder, got %q", f.Kind)
+		return nil
+	}
+	r := f.rule()
+	r.Fields = forms.fieldsUsed(f.RecordType, data)
 	var sources []string
 	for _, a := range r.Run {
 		sources = append(sources, a.Script)

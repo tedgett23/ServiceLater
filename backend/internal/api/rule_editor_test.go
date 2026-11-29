@@ -137,3 +137,72 @@ func jsonString(t *testing.T, v any) string {
 	}
 	return string(raw)
 }
+
+// The editor's form works on rules as structure: GET gives it, check gives back YAML written by hand as structure,
+// and PUT takes it; GET /rules/{app} says what a rule of the app can use.
+func TestTheRuleEditorFormWorksOnStructure(t *testing.T) {
+	h, pool, _ := setupApps(t)
+	admin := newActor(t, h, pool, "boss@x.test", "admin")
+
+	ed := decodeBody[struct {
+		Rules     []ruleDefBody `json:"rules"`
+		Templates []struct {
+			Name string `json:"name"`
+		} `json:"templates"`
+		Actions []struct {
+			Name    string   `json:"name"`
+			Timings []string `json:"timings"`
+		} `json:"actions"`
+		RecordTypes []string `json:"record_types"`
+		Recipients  []string `json:"recipients"`
+	}](t, admin.do(h, "GET", "/api/v1/rules/core-itsm", ""))
+	if len(ed.Rules) == 0 || len(ed.Templates) == 0 || len(ed.Actions) != 8 || ed.RecordTypes[0] != "task" || !strings.Contains(strings.Join(ed.Recipients, ","), "mentioned") {
+		t.Fatalf("the editor: %+v", ed)
+	}
+
+	got := decodeBody[struct {
+		Rule map[string]any `json:"rule"`
+	}](t, admin.do(h, "GET", notifyGroupPath, ""))
+	if got.Rule["timing"] != "after" || got.Rule["modules"] != nil {
+		t.Fatalf("the rule as structure: %+v", got.Rule)
+	}
+	got.Rule["on_error"] = "block"
+	w := admin.do(h, "PUT", notifyGroupPath, jsonString(t, map[string]any{"rule": got.Rule}))
+	expect(t, w, 200, "saving the structure")
+	if saved := decodeBody[ruleDefBody](t, w); strings.TrimSpace(saved.Override) != "on_error: null" {
+		t.Errorf("only the change is kept: %q", saved.Override)
+	}
+	refusal(t, admin.do(h, "PUT", notifyGroupPath, jsonString(t, map[string]any{"rule": got.Rule, "yaml": "x: 1"})), 422, "not both", "both at once")
+
+	checked := decodeBody[struct {
+		OK   bool           `json:"ok"`
+		Rule map[string]any `json:"rule"`
+	}](t, admin.do(h, "POST", "/api/v1/rules/core-itsm/new-one/check", jsonString(t, map[string]string{"yaml": "record_type: incident\ntiming: before\non: [create]\nrun:\n  - action: set\n    field: priority\n    value: 2\n"})))
+	if !checked.OK || checked.Rule["name"] != "new-one" || checked.Rule["timing"] != "before" {
+		t.Errorf("a check of YAML: %+v", checked)
+	}
+}
+
+// The editor's tabs convert a rule both ways without compiling it: a rule that does not compile still converts, YAML
+// that is not a rule file's shape does not.
+func TestARuleConvertsBetweenFormAndYAML(t *testing.T) {
+	h, pool, _ := setupApps(t)
+	admin := newActor(t, h, pool, "boss@x.test", "admin")
+	src := "kind: rule\nname: x-rule\nrecord_type: incident\ntiming: before\non: [create]\nwhen: record.no_such_field\nrun:\n  - action: set\n    field: priority\n    value: 2\n"
+	w := admin.do(h, "POST", "/api/v1/rules/convert", jsonString(t, map[string]string{"yaml": src}))
+	expect(t, w, 200, "YAML to structure, though it does not compile")
+	got := decodeBody[struct {
+		Rule map[string]any `json:"rule"`
+	}](t, w)
+	if got.Rule["when"] != "record.no_such_field" || got.Rule["order"] != float64(100) {
+		t.Fatalf("the structure: %+v", got.Rule)
+	}
+	w = admin.do(h, "POST", "/api/v1/rules/convert", jsonString(t, map[string]any{"rule": got.Rule}))
+	expect(t, w, 200, "and back")
+	if back := decodeBody[struct {
+		YAML string `json:"yaml"`
+	}](t, w); back.YAML != src {
+		t.Errorf("the YAML:\n%s\nwant\n%s", back.YAML, src)
+	}
+	refusal(t, admin.do(h, "POST", "/api/v1/rules/convert", jsonString(t, map[string]string{"yaml": "colour: red\n"})), 422, "colour", "YAML that is not a rule")
+}

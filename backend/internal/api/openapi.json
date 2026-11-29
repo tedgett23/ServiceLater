@@ -71,6 +71,87 @@
         },
         "type": "object"
       },
+      "Action": {
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "body": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Value"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "field": {
+            "type": "string"
+          },
+          "internal": {
+            "type": "boolean"
+          },
+          "linked": {
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Value"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "script": {
+            "type": "string"
+          },
+          "set": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Value"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object"
+          },
+          "status": {
+            "type": "string"
+          },
+          "template": {
+            "type": "string"
+          },
+          "to": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Value"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "when": {
+            "type": "string"
+          },
+          "workflow": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "Affected": {
         "description": "An item trouble reaches.",
         "properties": {
@@ -4840,6 +4921,25 @@
         ],
         "type": "object"
       },
+      "Linked": {
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "name",
+          "type"
+        ],
+        "type": "object"
+      },
       "LoadPreview": {
         "properties": {
           "apps": {
@@ -5052,6 +5152,30 @@
           "studio_kept",
           "switched_off"
         ],
+        "type": "object"
+      },
+      "Lookup": {
+        "properties": {
+          "count": {
+            "type": "string"
+          },
+          "where": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Value"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            "type": "object"
+          }
+        },
         "type": "object"
       },
       "MCP": {
@@ -6269,6 +6393,135 @@
         ],
         "type": "object"
       },
+      "Rule": {
+        "properties": {
+          "fields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "lookups": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Lookup"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object"
+          },
+          "modules": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "name": {
+            "type": "string"
+          },
+          "on": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "on_error": {
+            "type": "string"
+          },
+          "order": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "record_type": {
+            "type": "string"
+          },
+          "run": {
+            "items": {
+              "$ref": "#/components/schemas/Action"
+            },
+            "type": "array"
+          },
+          "run_as": {
+            "type": "string"
+          },
+          "timing": {
+            "type": "string"
+          },
+          "when": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "RuleAction": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "timings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "label",
+          "name",
+          "timings"
+        ],
+        "type": "object"
+      },
+      "RuleCheck": {
+        "description": "A rule that would save.",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Rule"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The rule as it would be installed, as structure (so YAML written by hand can be shown in the form)."
+          }
+        },
+        "required": [
+          "ok",
+          "rule"
+        ],
+        "type": "object"
+      },
+      "RuleConvertRequest": {
+        "description": "A rule to write the other way: as structure, or as YAML.",
+        "properties": {
+          "rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Rule"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "yaml": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "RuleDef": {
         "description": "A rule for editing.",
         "properties": {
@@ -6329,6 +6582,17 @@
           "record_type": {
             "type": "string"
           },
+          "rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Rule"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The rule as installed, as structure: what the editor's form edits. Send it back changed to PUT as rule."
+          },
           "shipped": {
             "type": "boolean"
           },
@@ -6345,7 +6609,7 @@
             "type": "string"
           },
           "yaml": {
-            "description": "The rule as installed: every layer merged. Send it back changed to PUT.",
+            "description": "The rule as installed: every layer merged. Send it back changed to PUT as yaml.",
             "type": "string"
           }
         },
@@ -6359,9 +6623,94 @@
           "order",
           "path",
           "record_type",
+          "rule",
           "shipped",
           "timing",
           "yaml"
+        ],
+        "type": "object"
+      },
+      "RuleEditor": {
+        "description": "What the rule editor offers for an app's rules.",
+        "properties": {
+          "actions": {
+            "description": "The kinds of action, with the timings each is allowed at.",
+            "items": {
+              "$ref": "#/components/schemas/RuleAction"
+            },
+            "type": "array"
+          },
+          "app": {
+            "type": "string"
+          },
+          "app_permissions": {
+            "description": "What the app may do (async rules, and after rules with run_as: app, act as the app).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "linked": {
+            "description": "The links linked.update follows: from records of type from, to records of type type.",
+            "items": {
+              "$ref": "#/components/schemas/Linked"
+            },
+            "type": "array"
+          },
+          "recipients": {
+            "description": "Who notify can name; mentioned only in a rule on comments. An =expression gives user ids.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "record_types": {
+            "description": "The types a rule may be for: task (every type) and each type in use.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rules": {
+            "description": "The app's rules.",
+            "items": {
+              "$ref": "#/components/schemas/RuleSummary"
+            },
+            "type": "array"
+          },
+          "settable": {
+            "description": "The record's own fields set and record.update may set, with their type and, when only one record type has the field, that type. A form's extra fields are set as fields.\u003cname\u003e.",
+            "items": {
+              "$ref": "#/components/schemas/SettableField"
+            },
+            "type": "array"
+          },
+          "templates": {
+            "description": "The app's notification templates (notify names one).",
+            "items": {
+              "$ref": "#/components/schemas/Template"
+            },
+            "type": "array"
+          },
+          "workflows": {
+            "description": "The app's workflows (workflow.start names one).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "actions",
+          "app",
+          "app_permissions",
+          "linked",
+          "recipients",
+          "record_types",
+          "rules",
+          "settable",
+          "templates",
+          "workflows"
         ],
         "type": "object"
       },
@@ -7131,6 +7480,31 @@
           "content",
           "path",
           "reason"
+        ],
+        "type": "object"
+      },
+      "SettableField": {
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "only": {
+            "description": "The one record type that has the field; empty when every type has it.",
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "values": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "field",
+          "type"
         ],
         "type": "object"
       },
@@ -8359,6 +8733,21 @@
           "enabled",
           "groups",
           "key_configured"
+        ],
+        "type": "object"
+      },
+      "Template": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "title"
         ],
         "type": "object"
       },
@@ -24336,6 +24725,204 @@
         ]
       }
     },
+    "/api/v1/rules/convert": {
+      "post": {
+        "description": "(workflows:read_all or rules:edit) with {\"rule\"} or {\"yaml\"}: the same rule the other way, for the editor's YAML and Form tabs. Nothing is checked or compiled: a rule that does not compile still converts; YAML that is not a rule file's shape is 422.\n\nRequires the `workflows:read_all` or `rules:edit` permission.",
+        "operationId": "convertRule",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleConvertRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleConvertRequest"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Convert rule",
+        "tags": [
+          "rules"
+        ],
+        "x-permissions": [
+          "workflows:read_all",
+          "rules:edit"
+        ]
+      }
+    },
+    "/api/v1/rules/{app}": {
+      "get": {
+        "description": "(workflows:read_all or rules:edit): an app's rules and what its rules can use: record types, actions by timing, settable fields, the app's templates and workflows, recipients and links.\n\nRequires the `workflows:read_all` or `rules:edit` permission.",
+        "operationId": "getRuleEditor",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "app",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleEditor"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get rule editor",
+        "tags": [
+          "rules"
+        ],
+        "x-permissions": [
+          "workflows:read_all",
+          "rules:edit"
+        ]
+      }
+    },
     "/api/v1/rules/{app}/{name}": {
       "get": {
         "description": "(workflows:read_all or rules:edit): a rule as YAML, as installed and as the app ships it, with what was changed here.\n\nRequires the `workflows:read_all` or `rules:edit` permission.",
@@ -24458,7 +25045,7 @@
         ]
       },
       "put": {
-        "description": "(rules:edit) with {\"yaml\"}: save a rule into the app's studio layer (creating it if the app has none of that name) and reinstall the app with it at once. It is checked as an install checks it; every problem is listed (422 with problems) and nothing changes. Over a rule the app ships, only what differs is kept, so the app's later changes to the rest still arrive. A new or changed script action needs scripts:edit as well.\n\nRequires the `rules:edit` permission.",
+        "description": "(rules:edit) with {\"yaml\"} or {\"rule\"}: save a rule into the app's studio layer (creating it if the app has none of that name) and reinstall the app with it at once. It is checked as an install checks it; every problem is listed (422 with problems) and nothing changes. Over a rule the app ships, only what differs is kept, so the app's later changes to the rest still arrive. A new or changed script action needs scripts:edit as well.\n\nRequires the `rules:edit` permission.",
         "operationId": "putRuleDef",
         "parameters": [
           {
@@ -24579,7 +25166,7 @@
     },
     "/api/v1/rules/{app}/{name}/check": {
       "post": {
-        "description": "(rules:edit) with {\"yaml\"}: compile the app with the rule as written and change nothing. 200 with ok when it would save; 422 with every problem when it would not.\n\nRequires the `rules:edit` permission.",
+        "description": "(rules:edit) with {\"yaml\"} or {\"rule\"}: compile the app with the rule as written and change nothing. 200 with ok and the rule as structure when it would save; 422 with every problem when it would not.\n\nRequires the `rules:edit` permission.",
         "operationId": "checkRuleDef",
         "parameters": [
           {
@@ -24604,15 +25191,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "ok": {
-                      "type": "boolean"
-                    }
-                  },
-                  "required": [
-                    "ok"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/RuleCheck"
                 }
               }
             },

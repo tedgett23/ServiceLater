@@ -427,6 +427,8 @@ func NewRouter(d Deps) http.Handler {
 			// The rule editor: rules read by whoever may read workflows, changed with rules:edit.
 			r.Route("/rules", func(r chi.Router) {
 				r.With(auth.RequirePermission(authz.WorkflowsReadAll, authz.RulesEdit)).Get("/", h.listRuleDefs)
+				r.With(auth.RequirePermission(authz.WorkflowsReadAll, authz.RulesEdit)).Post("/convert", h.convertRule)
+				r.With(auth.RequirePermission(authz.WorkflowsReadAll, authz.RulesEdit)).Get("/{app}", h.getRuleEditor)
 				r.With(auth.RequirePermission(authz.WorkflowsReadAll, authz.RulesEdit)).Get("/{app}/{name}", h.getRuleDef)
 				r.With(auth.RequirePermission(authz.RulesEdit)).Post("/{app}/{name}/check", h.checkRuleDef)
 				r.With(auth.RequirePermission(authz.RulesEdit)).Put("/{app}/{name}", h.putRuleDef)

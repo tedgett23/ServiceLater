@@ -1,9 +1,8 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { api } from '$lib/api';
-	import type { SimpleField } from '$lib/conditions';
+	import { recordConditionFields } from '$lib/conditionFields';
 	import SlaHoursEditor from '$lib/components/SlaHoursEditor.svelte';
-	import { priorityLabel } from '$lib/format';
 	import { forms } from '$lib/forms.svelte';
 	import { lifecycle } from '$lib/lifecycle.svelte';
 	import type { BusinessCalendar, Group, SlaDef } from '$lib/types';
@@ -33,20 +32,7 @@
 		}
 	});
 
-	/** What a condition can test on a type's records: priority, status, assignment group, and its form's fields. */
-	function fieldsFor(type: string): SimpleField[] {
-		const out: SimpleField[] = [
-			{ name: 'priority', label: 'Priority', type: 'priority', options: Object.entries(priorityLabel).map(([value, label]) => ({ value, label })) },
-			{ name: 'assignment_group', label: 'Assignment group', type: 'group', options: groups.map((g) => ({ value: g.name, label: g.name })) }
-		];
-		const states = lifecycle.byType[type]?.states ?? [];
-		if (states.length) out.push({ name: 'status', label: 'Status', type: 'status', options: states.map((s) => ({ value: s.id, label: s.label })) });
-		for (const f of forms.of(type)?.fields ?? []) {
-			if (f.core || !['choice', 'boolean', 'text', 'number'].includes(f.type)) continue;
-			out.push({ name: f.name, label: f.label, type: f.type as SimpleField['type'], options: f.type === 'choice' ? f.options : undefined });
-		}
-		return out;
-	}
+	const fieldsFor = (type: string) => recordConditionFields(type, groups);
 </script>
 
 <svelte:head><title>SLAs – ServiceLater</title></svelte:head>
