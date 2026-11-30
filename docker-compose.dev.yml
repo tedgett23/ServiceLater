@@ -7,6 +7,9 @@ services:
       POSTGRES_PASSWORD: servicelater
       POSTGRES_DB: servicelater
     ports: ["5432:5432"]
-    volumes: [pgdata:/var/lib/postgresql/data]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Creates servicelater_test (what `make test` uses) the first time the volume is made.
+      - ./deploy/dev/init-test-db.sql:/docker-entrypoint-initdb.d/init-test-db.sql:ro
 volumes:
   pgdata:

@@ -1,10 +1,15 @@
-.PHONY: e2e lint check apps-validate sync-apps dev-db dev-backend dev-web build test sqlc openapi pack-apps image release-check
+.PHONY: e2e lint check apps-validate sync-apps dev-db dev-backend dev-web build test sqlc openapi pack-apps image release-check release-check-split dev-test-db
 
 # The source revision stamped into the binary (servicelater version).
 COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null)
 
 dev-db:
 	docker compose -f docker-compose.dev.yml up -d db
+
+# Creates the scratch database `make test` needs in a dev Postgres whose volume predates it (a new volume gets it from
+# deploy/dev/init-test-db.sql). Safe to repeat.
+dev-test-db:
+	docker compose -f docker-compose.dev.yml exec -T db psql -U servicelater -d servicelater -v ON_ERROR_STOP=1 < deploy/dev/init-test-db.sql
 
 # Dev-only secret and admin; never reuse these outside a laptop.
 dev-backend:
@@ -66,3 +71,7 @@ image:
 # COMPOSE=podman-compose with CONTAINER=podman.
 release-check: image
 	COMPOSE="$(COMPOSE)" ./deploy/release-check.sh
+
+# The same check against the split-role stack: web, api and worker as separate containers.
+release-check-split: image
+	COMPOSE="$(COMPOSE)" TOPOLOGY=split ./deploy/release-check.sh
