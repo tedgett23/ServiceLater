@@ -172,8 +172,19 @@ func (s Set) Any(ps ...string) bool { return slices.ContainsFunc(ps, s.Has) }
 // CanRecord reports whether the set allows verb on records of this type, by name or for every type. It mirrors
 // app_can_record in SQL.
 func (s Set) CanRecord(verb, recordType string) bool {
-	return s.Has(Record(verb, recordType)) || s.Has(Record(verb, AllTypes))
+	return s.Has(Record(verb, recordType)) || (s.Has(Record(verb, AllTypes)) && !s.Has(Private(recordType)))
 }
+
+// PrivatePrefix starts a marker in a person's permissions: !private:<type> says records:<verb>:* does not cover that
+// type for them (a custom app's record type its admins keep to some roles; app_permissions_of adds the markers).
+const PrivatePrefix = "!private:"
+
+// Private is the marker for a type the wildcard does not cover.
+func Private(recordType string) string { return PrivatePrefix + recordType }
+
+// IsMarker reports whether a permission is a marker rather than something a person may do (lists of what someone may
+// do leave them out).
+func IsMarker(perm string) bool { return strings.HasPrefix(perm, "!") }
 
 // CanRecordAny reports whether the set allows verb on records of at least one type.
 func (s Set) CanRecordAny(verb string) bool {
@@ -208,7 +219,7 @@ func Narrow(perms Set, scopes []string) Set {
 		switch {
 		case perms.Has(s):
 			add(s)
-		case isRecord && typ != AllTypes && perms.Has(Record(verb, AllTypes)):
+		case isRecord && typ != AllTypes && perms.Has(Record(verb, AllTypes)) && !perms.Has(Private(typ)):
 			add(s)
 		case isRecord && typ == AllTypes:
 			for _, p := range perms {
@@ -216,6 +227,12 @@ func Narrow(perms Set, scopes []string) Set {
 					add(p)
 				}
 			}
+		}
+	}
+	// What a wildcard does not cover stays not covered, however the key is narrowed.
+	for _, p := range perms {
+		if strings.HasPrefix(p, PrivatePrefix) {
+			add(p)
 		}
 	}
 	slices.Sort(out)

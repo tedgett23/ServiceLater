@@ -1838,7 +1838,7 @@ What the link does is app content, decided with the user: **resolving a problem 
 note** (`rules/resolve-linked-incidents.yaml`: the fix as each resolution, a comment, the Resolve move) and marking a
 known error comments the workaround on them (`rules/share-workaround.yaml`), both through `linked.update` (§6.4).
 
-### 9.6 App sections in the navigation (built 2026-11-29, but for private types)
+### 9.6 App sections in the navigation (built 2026-11-29)
 
 Decided with the user on 2026-11-17 from three mockups (accordion, icon rail with a panel, app switcher): **the
 accordion**. Not built: build it only when asked. Two things are wanted, on top of row-level security: custom apps
@@ -1945,8 +1945,20 @@ queue is `/tickets?app=<app>`; a record opened from it stays in the section. The
 section (`startNew`). Shipped: Incidents (alert), Problems (bug, Known errors), Changes (arrows, Calendar), Requests
 (box, Request something), Knowledge (book, Articles, New article), CMDB (network, Items, Import, New item).
 
-**Not built yet: private types.** The rule above (Keeping custom apps apart) that keeps a custom app's records from every agent is designed and
-waits on the user.
+**Private custom types (built 2026-11-30; the user's call: per app, never one switch for all).** A custom app's record
+types (`task_types.owner_app` set) are seen through the wildcard `records:<verb>:*` only by people holding a role the
+app's admins chose, admins until they choose; or, when they say so, by everyone holding the wildcard. Grants that name
+a type (an app's own roles usually do) always count, and requesters always see their own. Admin → Apps, on each custom
+app that defines types: "Who sees its records": *Only these roles* (a role picker) or *Everyone whose role works every
+record type*; `GET|PUT /api/v1/apps/{name}/record-access` (changing it needs `roles:manage`, as restricting a group
+does). Stored in `app_record_access` (`00020_private_types`; no foreign key, so the choice outlives an uninstall).
+
+How it is enforced, once: `app_permissions_of` adds a marker `!private:<type>` for each such type the wildcard does not
+cover for the person (`app_roles_of`: base role, direct and group grants). Every check of the wildcard honours it:
+`app_can_record`, `app_user_can_record`, `app_can_cover` (no key stronger than its maker), `app_narrow_permissions` and
+`authz.Narrow` (markers survive narrowing), the `query.records` view, `authz.Set.CanRecord` in Go (so the API, the
+realtime hub and notifications), and the web's `canRecord`. Tests: `TestACustomAppsRecordsArePrivate`,
+`TestNarrowingMatchesTheDatabase`, e2e `record-types.spec.ts` (opens Things to agents through the page).
 
 **Work when it is built:** the section list from the registry (apps, their types, labels, order, icon) served with
 what the caller may use; per-section queue filtering by type and per-section counts; the accordion and the New button

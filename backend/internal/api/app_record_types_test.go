@@ -8,9 +8,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/servicelater/servicelater/backend/internal/apps"
+	"github.com/servicelater/servicelater/backend/internal/db"
 )
 
 // tylerDir is the sample app that defines its own record type (Things, TYL1). It is for tests only.
@@ -41,9 +43,18 @@ func installBundle(t *testing.T, pool *pgxpool.Pool, reg *apps.Registry, b *apps
 	return reg.Load(context.Background())
 }
 
+// installTyler installs the sample app with its records open to everyone who works every record type, as the tests
+// of record types expect (a custom app's types are private until an admin says so: TestACustomAppsRecordsArePrivate).
 func installTyler(t *testing.T, pool *pgxpool.Pool, reg *apps.Registry) {
 	t.Helper()
 	if err := installBundle(t, pool, reg, tylerBundle(t)); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.WithSystem(context.Background(), pool, func(tx pgx.Tx) error {
+		_, err := tx.Exec(context.Background(), `INSERT INTO app_record_access (app_name, visibility, roles) VALUES ('tyler', 'everyone', '{}')
+			ON CONFLICT (app_name) DO UPDATE SET visibility = 'everyone', roles = '{}'`)
+		return err
+	}); err != nil {
 		t.Fatal(err)
 	}
 }

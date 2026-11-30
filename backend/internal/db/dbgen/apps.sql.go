@@ -146,6 +146,24 @@ func (q *Queries) GetAppOverride(ctx context.Context, arg GetAppOverrideParams) 
 	return i, err
 }
 
+const getAppRecordAccess = `-- name: GetAppRecordAccess :one
+SELECT app_name, visibility, roles, updated_by, updated_at FROM app_record_access WHERE app_name = $1
+`
+
+// Who sees an app's own record types through the wildcard (no row: only admins).
+func (q *Queries) GetAppRecordAccess(ctx context.Context, appName string) (AppRecordAccess, error) {
+	row := q.db.QueryRow(ctx, getAppRecordAccess, appName)
+	var i AppRecordAccess
+	err := row.Scan(
+		&i.AppName,
+		&i.Visibility,
+		&i.Roles,
+		&i.UpdatedBy,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const insertAppFile = `-- name: InsertAppFile :exec
 INSERT INTO app_files (app_name, path, content) VALUES ($1, $2, $3)
 `
@@ -315,6 +333,37 @@ func (q *Queries) ListAppOverrides(ctx context.Context, appName string) ([]ListA
 	return items, nil
 }
 
+const listAppOwnTypes = `-- name: ListAppOwnTypes :many
+SELECT type, label, plural FROM task_types WHERE owner_app = $1 AND retired_at IS NULL ORDER BY type
+`
+
+type ListAppOwnTypesRow struct {
+	Type   string `json:"type"`
+	Label  string `json:"label"`
+	Plural string `json:"plural"`
+}
+
+// The record types an app defines that are still in use.
+func (q *Queries) ListAppOwnTypes(ctx context.Context, ownerApp pgtype.Text) ([]ListAppOwnTypesRow, error) {
+	rows, err := q.db.Query(ctx, listAppOwnTypes, ownerApp)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAppOwnTypesRow
+	for rows.Next() {
+		var i ListAppOwnTypesRow
+		if err := rows.Scan(&i.Type, &i.Label, &i.Plural); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listApps = `-- name: ListApps :many
 SELECT name, version, manifest, installed_by, installed_at, updated_at FROM apps ORDER BY name
 `
@@ -453,6 +502,30 @@ func (q *Queries) RenameTaskStatus(ctx context.Context, arg RenameTaskStatusPara
 	return result.RowsAffected(), nil
 }
 
+const roleNames = `-- name: RoleNames :many
+SELECT name FROM roles ORDER BY name
+`
+
+func (q *Queries) RoleNames(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, roleNames)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		items = append(items, name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const syncTaskCategory = `-- name: SyncTaskCategory :execrows
 UPDATE tasks SET state_category = $3 WHERE type = ANY($1::text[]) AND status = $2 AND state_category <> $3
 `
@@ -514,5 +587,23 @@ func (q *Queries) UpsertAppOverride(ctx context.Context, arg UpsertAppOverridePa
 		arg.Content,
 		arg.UpdatedBy,
 	)
+	return err
+}
+
+const upsertAppRecordAccess = `-- name: UpsertAppRecordAccess :exec
+INSERT INTO app_record_access (app_name, visibility, roles, updated_by, updated_at)
+VALUES ($1, $2, $3, app_current_user_id(), now())
+ON CONFLICT (app_name) DO UPDATE SET visibility = EXCLUDED.visibility, roles = EXCLUDED.roles,
+    updated_by = EXCLUDED.updated_by, updated_at = now()
+`
+
+type UpsertAppRecordAccessParams struct {
+	AppName    string   `json:"app_name"`
+	Visibility string   `json:"visibility"`
+	Roles      []string `json:"roles"`
+}
+
+func (q *Queries) UpsertAppRecordAccess(ctx context.Context, arg UpsertAppRecordAccessParams) error {
+	_, err := q.db.Exec(ctx, upsertAppRecordAccess, arg.AppName, arg.Visibility, arg.Roles)
 	return err
 }

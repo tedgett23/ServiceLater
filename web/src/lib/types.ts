@@ -351,9 +351,12 @@ export const can = (u: User | null | undefined, perm: string) => !!u?.permission
 /** A record verb: what records:<verb>:<type> allows on records of that type. */
 export type Verb = 'read' | 'create' | 'update' | 'delete';
 
-/** Whether someone may do verb to records of a type, by name or for every type (records:update:*). */
+/**
+ * Whether someone may do verb to records of a type, by name or for every type (records:update:*): every type but a
+ * custom app's that its admins keep to some roles (the server marks those !private:<type>).
+ */
 export const canRecord = (u: User | null | undefined, verb: Verb, type: string) =>
-	can(u, `records:${verb}:${type}`) || can(u, `records:${verb}:*`);
+	can(u, `records:${verb}:${type}`) || (can(u, `records:${verb}:*`) && !can(u, `!private:${type}`));
 
 /** Whether someone may do verb to records of at least one type: reading any is what makes someone staff in the UI. */
 export const canRecordAny = (u: User | null | undefined, verb: Verb) =>

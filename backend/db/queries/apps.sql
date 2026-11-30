@@ -77,3 +77,20 @@ DELETE FROM app_overrides WHERE app_name = $1 AND path = $2;
 -- name: ListAllAppOverrides :many
 -- Every app's studio layer, for export (system only).
 SELECT app_name, path, content FROM app_overrides ORDER BY app_name, path;
+
+-- name: GetAppRecordAccess :one
+-- Who sees an app's own record types through the wildcard (no row: only admins).
+SELECT * FROM app_record_access WHERE app_name = $1;
+
+-- name: UpsertAppRecordAccess :exec
+INSERT INTO app_record_access (app_name, visibility, roles, updated_by, updated_at)
+VALUES ($1, $2, $3, app_current_user_id(), now())
+ON CONFLICT (app_name) DO UPDATE SET visibility = EXCLUDED.visibility, roles = EXCLUDED.roles,
+    updated_by = EXCLUDED.updated_by, updated_at = now();
+
+-- name: ListAppOwnTypes :many
+-- The record types an app defines that are still in use.
+SELECT type, label, plural FROM task_types WHERE owner_app = $1 AND retired_at IS NULL ORDER BY type;
+
+-- name: RoleNames :many
+SELECT name FROM roles ORDER BY name;

@@ -6,6 +6,7 @@
 	import { session } from '$lib/session.svelte';
 	import { can, P } from '$lib/types';
 	import { ui } from '$lib/ui.svelte';
+	import AppAccess from '$lib/components/AppAccess.svelte';
 
 	type App = {
 		name: string;
@@ -222,6 +223,7 @@
 							<div class="perms">{#each a.permissions as perm (perm)}<code class="perm">{perm}</code>{/each}</div>
 						{/if}
 						{#if !a.first_party}
+							<AppAccess app={a.name} />
 							{#if removing === a.name}
 								<form
 									class="remove"

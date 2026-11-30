@@ -18,6 +18,16 @@ test.describe('record types from apps', () => {
 
 	test('an app adds a type that is filed and shown by its own reference, then retired with the app', async ({ browser }) => {
 		installApp(TYLER);
+		// A custom app's records are private until an admin lets someone see them: let agents.
+		const admin = await as(browser, 'admin');
+		await admin.page.goto('/admin/apps');
+		const access = admin.page.getByRole('form', { name: "Who sees tyler's records" });
+		await expect(access.getByRole('radio', { name: 'Only these roles' })).toBeChecked();
+		await expect(access.getByRole('checkbox', { name: 'Admin', exact: true })).toBeChecked();
+		await access.getByRole('checkbox', { name: 'Agent', exact: true }).check();
+		await access.getByRole('button', { name: 'Save' }).click();
+		await expect(access.getByRole('button', { name: 'Save' })).toBeDisabled();
+
 		const { context, page } = await as(browser, 'agent');
 		const title = `Desk lamp ${uid()}`;
 

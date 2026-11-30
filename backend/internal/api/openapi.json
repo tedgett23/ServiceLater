@@ -504,6 +504,68 @@
         ],
         "type": "object"
       },
+      "AppAccess": {
+        "description": "Who sees an app's records.",
+        "properties": {
+          "app": {
+            "type": "string"
+          },
+          "roles": {
+            "description": "The roles that see them when Visibility is roles. People granted a permission that names a type see it whatever this says.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "set": {
+            "description": "Says an admin chose this; false while the default (admins only) applies.",
+            "type": "boolean"
+          },
+          "types": {
+            "description": "The record types the app defines (the setting is about them); empty for an app that defines none.",
+            "items": {
+              "$ref": "#/components/schemas/SectionType"
+            },
+            "type": "array"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "visibility": {
+            "description": "Roles (only Roles see its records through records:\u003cverb\u003e:*) or everyone (whoever holds it does).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "app",
+          "roles",
+          "set",
+          "types",
+          "visibility"
+        ],
+        "type": "object"
+      },
+      "AppAccessRequest": {
+        "description": "Says who sees an app's records.",
+        "properties": {
+          "roles": {
+            "description": "The roles that see them when Visibility is roles (at least one; admin is usually among them).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "visibility": {
+            "description": "Roles or everyone.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "AppAt": {
         "properties": {
           "name": {
@@ -11133,6 +11195,240 @@
           }
         ],
         "summary": "Uninstall app",
+        "tags": [
+          "apps"
+        ],
+        "x-permissions": [
+          "apps:manage"
+        ]
+      }
+    },
+    "/api/v1/apps/{name}/record-access": {
+      "get": {
+        "description": "(apps:manage): who sees the records of the types an app defines.\n\nRequires the `apps:manage` permission.",
+        "operationId": "getAppAccess",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppAccess"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get app access",
+        "tags": [
+          "apps"
+        ],
+        "x-permissions": [
+          "apps:manage"
+        ]
+      },
+      "put": {
+        "description": "(apps:manage and roles:manage) with {\"visibility\", \"roles\"}: choose who sees the records of the types an app defines through records:\u003cverb\u003e:* — only people holding one of the roles, or everyone who holds it. It changes who sees records, so it needs roles:manage, as restricting a group does; it applies at once.\n\nRequires the `apps:manage` permission.",
+        "operationId": "putAppAccess",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppAccessRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppAccess"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Put app access",
         "tags": [
           "apps"
         ],

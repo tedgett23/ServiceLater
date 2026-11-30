@@ -235,6 +235,8 @@ func NewRouter(d Deps) http.Handler {
 				r.Post("/plan", h.planApp)
 				r.Post("/install", h.installApp)
 				r.Delete("/{name}", h.uninstallApp)
+				r.Get("/{name}/record-access", h.getAppAccess)
+				r.Put("/{name}/record-access", h.putAppAccess)
 			})
 
 			r.Route("/tickets", func(r chi.Router) {
