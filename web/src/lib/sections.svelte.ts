@@ -1,5 +1,7 @@
 import { goto } from '$app/navigation';
 import { api } from './api';
+import { fetchCounts } from './counts';
+import { Latest } from './latest';
 import type { Filter } from './queue.svelte';
 import { ui } from './ui.svelte';
 
@@ -29,6 +31,7 @@ class Sections {
 	queueApp = $state<string | null>(null);
 	/** Counts of a section's views when its queue is not the one showing (GET /tickets/counts?type=…). */
 	counts = $state<Record<string, Partial<Record<Filter, number>>>>({});
+	private countTickets = new Latest();
 	private loading: Promise<void> | null = null;
 
 	ensure(): Promise<void> {
@@ -65,8 +68,10 @@ class Sections {
 
 	async loadCounts(s: Section) {
 		if (!s.types.length) return;
+		const ticket = this.countTickets.take(s.app);
 		try {
-			this.counts[s.app] = await api<Partial<Record<Filter, number>>>(`/api/v1/tickets/counts?type=${s.types.map((t) => t.type).join(',')}`);
+			const counts = await fetchCounts(s.types.map((t) => t.type));
+			if (this.countTickets.holds(s.app, ticket)) this.counts[s.app] = counts;
 		} catch {
 			/* a convenience */
 		}

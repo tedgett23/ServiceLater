@@ -1,4 +1,6 @@
 import { api } from './api';
+import { fetchCounts } from './counts';
+import { Latest } from './latest';
 import type { Ticket, TicketPage, User } from './types';
 import { canRecordAny } from './types';
 
@@ -47,6 +49,7 @@ class Queue {
 	private types: string[] = [];
 	private started = false;
 	private generation = 0;
+	private countTickets = new Latest();
 
 	/** Pick the starting filter once per session: agents start on their own work, everyone else on open tickets. */
 	start(user: User) {
@@ -116,9 +119,11 @@ class Queue {
 
 	/** The numbers beside the views. They follow the list: fetched whenever it loads or refreshes. */
 	async loadCounts() {
+		// Only the newest request for the queue's current section may set the numbers.
+		const ticket = this.countTickets.take('queue');
 		try {
-			const t = this.types.length ? `?type=${this.types.join(',')}` : '';
-			this.counts = await api<Partial<Record<Filter, number>>>(`/api/v1/tickets/counts${t}`);
+			const counts = await fetchCounts(this.types);
+			if (this.countTickets.holds('queue', ticket)) this.counts = counts;
 		} catch {
 			/* keep the last numbers: they are a convenience, not the list */
 		}
