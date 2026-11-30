@@ -139,58 +139,73 @@ func Install(ctx context.Context, pool *pgxpool.Pool, c *Compiled, opts InstallO
 func InstallAll(ctx context.Context, pool *pgxpool.Pool, apps []*Compiled, opts InstallOptions) ([]*Plan, error) {
 	var plans []*Plan
 	err := db.WithSystem(ctx, pool, func(tx pgx.Tx) error {
-		plans = plans[:0]
-		// One install at a time, across every instance.
-		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtext('servicelater.apps'))"); err != nil {
+		if err := lockInstalls(ctx, tx); err != nil {
 			return err
 		}
-		q := dbgen.New(tx)
-		for _, c := range apps {
-			plan, err := buildPlan(ctx, q, c)
-			if err != nil {
-				return fmt.Errorf("installing %s: %w", c.Manifest.Name, err)
-			}
-			plans = append(plans, plan)
-			if opts.NoDowngrade && plan.FromVersion != "" {
-				from, err1 := ParseVersion(plan.FromVersion)
-				to, err2 := ParseVersion(plan.ToVersion)
-				if err1 == nil && err2 == nil && to.Compare(from) < 0 {
-					return fmt.Errorf("%s %s is older than the installed %s: install a newer version, or roll back with the command line (servicelater app install)",
-						c.Manifest.Name, plan.ToVersion, plan.FromVersion)
-				}
-			}
-			if len(plan.NewPermissions) > 0 && !opts.ApprovePermissions && !opts.DryRun {
-				return fmt.Errorf("%s asks for permissions it does not have yet: %s. Its async rules, workflows and run_as: app rules act with them for anyone. Review them, then install again approving them (-approve-permissions)",
-					c.Manifest.Name, strings.Join(plan.NewPermissions, ", "))
-			}
-			if !plan.NoChange() {
-				if err := apply(ctx, tx, q, c, plan, opts.InstalledBy); err != nil {
-					return err
-				}
-			}
-			if !opts.DryRun {
-				// Kept every time, not only on a change, so apps installed before files were kept get theirs.
-				if err := storeFiles(ctx, q, c); err != nil {
-					return err
-				}
-				if err := storeHistoryExclusions(ctx, q, c); err != nil {
-					return err
-				}
-			}
-		}
-		if opts.DryRun {
-			return errDryRun // roll everything back
-		}
-		if opts.Also != nil {
-			return opts.Also(ctx, q)
-		}
-		return nil
+		var err error
+		plans, err = installLocked(ctx, tx, apps, opts)
+		return err
 	})
 	if errors.Is(err, errDryRun) {
 		err = nil
 	}
 	if err != nil {
 		return nil, err
+	}
+	return plans, nil
+}
+
+// lockInstalls makes the transaction the only install, across every instance, until it ends.
+func lockInstalls(ctx context.Context, tx pgx.Tx) error {
+	_, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtext('servicelater.apps'))")
+	return err
+}
+
+// installLocked is InstallAll's work, in a transaction that already holds the install lock. A dry run returns
+// errDryRun to roll the transaction back.
+func installLocked(ctx context.Context, tx pgx.Tx, apps []*Compiled, opts InstallOptions) ([]*Plan, error) {
+	var plans []*Plan
+	q := dbgen.New(tx)
+	for _, c := range apps {
+		plan, err := buildPlan(ctx, q, c)
+		if err != nil {
+			return nil, fmt.Errorf("installing %s: %w", c.Manifest.Name, err)
+		}
+		plans = append(plans, plan)
+		if opts.NoDowngrade && plan.FromVersion != "" {
+			from, err1 := ParseVersion(plan.FromVersion)
+			to, err2 := ParseVersion(plan.ToVersion)
+			if err1 == nil && err2 == nil && to.Compare(from) < 0 {
+				return nil, fmt.Errorf("%s %s is older than the installed %s: install a newer version, or roll back with the command line (servicelater app install)",
+					c.Manifest.Name, plan.ToVersion, plan.FromVersion)
+			}
+		}
+		if len(plan.NewPermissions) > 0 && !opts.ApprovePermissions && !opts.DryRun {
+			return nil, fmt.Errorf("%s asks for permissions it does not have yet: %s. Its async rules, workflows and run_as: app rules act with them for anyone. Review them, then install again approving them (-approve-permissions)",
+				c.Manifest.Name, strings.Join(plan.NewPermissions, ", "))
+		}
+		if !plan.NoChange() {
+			if err := apply(ctx, tx, q, c, plan, opts.InstalledBy); err != nil {
+				return nil, err
+			}
+		}
+		if !opts.DryRun {
+			// Kept every time, not only on a change, so apps installed before files were kept get theirs.
+			if err := storeFiles(ctx, q, c); err != nil {
+				return nil, err
+			}
+			if err := storeHistoryExclusions(ctx, q, c); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if opts.DryRun {
+		return plans, errDryRun // roll everything back
+	}
+	if opts.Also != nil {
+		if err := opts.Also(ctx, q); err != nil {
+			return nil, err
+		}
 	}
 	return plans, nil
 }

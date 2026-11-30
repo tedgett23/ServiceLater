@@ -2,6 +2,7 @@ package apps
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -118,60 +119,72 @@ type StudioUpdate struct {
 
 // UpdateStudio compiles an installed app with its studio layer changed, then installs it and records the change in
 // one transaction: an edit that does not compile (Problems) or that the install refuses changes nothing.
+//
+// The install lock is taken before the editable state is read and held until the commit, so editors saving different
+// files one after the other each build on what the one before saved, and neither edit is lost.
 func UpdateStudio(ctx context.Context, pool *pgxpool.Pool, u StudioUpdate) (*Compiled, *Plan, error) {
-	var b *Bundle
-	if err := db.WithSystem(ctx, pool, func(tx pgx.Tx) error {
-		q := dbgen.New(tx)
-		var err error
-		if b, err = StoredBundle(ctx, q, u.App); err != nil {
+	var c *Compiled
+	var plan *Plan
+	err := db.WithSystem(ctx, pool, func(tx pgx.Tx) error {
+		if err := lockInstalls(ctx, tx); err != nil {
 			return err
 		}
-		b.Studio, err = LoadStudio(ctx, q, u.App)
-		return err
-	}); err != nil {
-		return nil, nil, err
-	}
-	if err := b.AttachInstanceLocal(LocalRoot()); err != nil {
-		return nil, nil, err
-	}
-	before := b.Studio
-	next := map[string][]byte{}
-	if !u.ReplaceAll {
-		for k, v := range before {
-			next[k] = v
+		q := dbgen.New(tx)
+		b, err := StoredBundle(ctx, q, u.App)
+		if err != nil {
+			return err
 		}
-	}
-	for k, v := range u.Files {
-		if v == nil {
-			delete(next, k)
-		} else {
-			next[k] = v
+		if b.Studio, err = LoadStudio(ctx, q, u.App); err != nil {
+			return err
 		}
-	}
-	b.Studio = next
-	c, err := b.Validate()
-	if err != nil {
-		return nil, nil, err
-	}
-	plan, err := Install(ctx, pool, c, InstallOptions{DryRun: u.DryRun, InstalledBy: u.InstalledBy, Also: func(ctx context.Context, q *dbgen.Queries) error {
-		for path := range before {
-			if _, keep := next[path]; !keep {
-				if _, err := q.DeleteAppOverride(ctx, dbgen.DeleteAppOverrideParams{AppName: u.App, Path: path}); err != nil {
+		if err := b.AttachInstanceLocal(LocalRoot()); err != nil {
+			return err
+		}
+		before := b.Studio
+		next := map[string][]byte{}
+		if !u.ReplaceAll {
+			for k, v := range before {
+				next[k] = v
+			}
+		}
+		for k, v := range u.Files {
+			if v == nil {
+				delete(next, k)
+			} else {
+				next[k] = v
+			}
+		}
+		b.Studio = next
+		if c, err = b.Validate(); err != nil {
+			return err
+		}
+		plans, err := installLocked(ctx, tx, []*Compiled{c}, InstallOptions{DryRun: u.DryRun, InstalledBy: u.InstalledBy, Also: func(ctx context.Context, q *dbgen.Queries) error {
+			for path := range before {
+				if _, keep := next[path]; !keep {
+					if _, err := q.DeleteAppOverride(ctx, dbgen.DeleteAppOverrideParams{AppName: u.App, Path: path}); err != nil {
+						return err
+					}
+				}
+			}
+			for path, content := range next {
+				if old, had := before[path]; had && string(old) == string(content) {
+					continue
+				}
+				if err := q.UpsertAppOverride(ctx, dbgen.UpsertAppOverrideParams{AppName: u.App, Path: path, Content: string(content),
+					UpdatedBy: u.UpdatedBy}); err != nil {
 					return err
 				}
 			}
+			return nil
+		}})
+		if len(plans) > 0 {
+			plan = plans[0]
 		}
-		for path, content := range next {
-			if old, had := before[path]; had && string(old) == string(content) {
-				continue
-			}
-			if err := q.UpsertAppOverride(ctx, dbgen.UpsertAppOverrideParams{AppName: u.App, Path: path, Content: string(content),
-				UpdatedBy: u.UpdatedBy}); err != nil {
-				return err
-			}
-		}
-		return nil
-	}})
+		return err
+	})
+	if errors.Is(err, errDryRun) {
+		err = nil
+	}
 	if err != nil {
 		return nil, nil, err
 	}
