@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { api } from '$lib/api';
 	import { groups } from '$lib/groups.svelte';
+	import { copyText } from '$lib/clipboard';
 	import { ui } from '$lib/ui.svelte';
 
 	/** A single sign-on provider as the API gives it. */
@@ -114,12 +115,7 @@
 	}
 
 	async function copy(text: string) {
-		try {
-			await navigator.clipboard.writeText(text);
-			ui.announce = 'Copied';
-		} catch {
-			/* selectable as well */
-		}
+		ui.announce = (await copyText(text)) ? 'Copied' : 'Could not copy: select the text and copy it yourself';
 	}
 </script>
 

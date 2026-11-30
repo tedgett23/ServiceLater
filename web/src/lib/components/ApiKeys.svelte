@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { api } from '$lib/api';
 	import type { ApiKey } from '$lib/types';
+	import { copyText } from '$lib/clipboard';
 	import { ui } from '$lib/ui.svelte';
 
 	/**
@@ -72,12 +73,11 @@
 
 	async function copy() {
 		if (!made) return;
-		try {
-			await navigator.clipboard.writeText(made.key);
+		if (await copyText(made.key)) {
 			copied = true;
 			ui.announce = 'Key copied';
-		} catch {
-			/* the key is selectable text as well */
+		} else {
+			ui.announce = 'Could not copy: select the text and copy it yourself';
 		}
 	}
 

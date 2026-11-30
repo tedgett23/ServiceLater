@@ -2,6 +2,7 @@
 	import { api } from '$lib/api';
 	import { when } from '$lib/format';
 	import { realtime } from '$lib/realtime.svelte';
+	import { copyText } from '$lib/clipboard';
 	import { ui } from '$lib/ui.svelte';
 	import type { Webhook, WebhookDelivery, WorkflowDef } from './workflow';
 
@@ -64,12 +65,11 @@
 	}
 
 	async function copy() {
-		try {
-			await navigator.clipboard.writeText(url);
+		if (await copyText(url)) {
 			copied = true;
 			ui.announce = 'Address copied';
-		} catch {
-			/* the address is selectable text as well */
+		} else {
+			ui.announce = 'Could not copy: select the text and copy it yourself';
 		}
 	}
 

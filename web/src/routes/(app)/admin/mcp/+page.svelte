@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { api } from '$lib/api';
+	import { copyText } from '$lib/clipboard';
 	import { ui } from '$lib/ui.svelte';
 
 	type Settings = { enabled: boolean; read_only: boolean; public_comments: boolean };
@@ -55,12 +56,12 @@
 	}
 
 	async function copy() {
-		try {
-			await navigator.clipboard.writeText(command);
+		if (await copyText(command)) {
 			copied = true;
 			setTimeout(() => (copied = false), 2000);
-		} catch {
+		} else {
 			copied = false;
+			ui.announce = 'Could not copy: select the text and copy it yourself';
 		}
 	}
 </script>

@@ -48,6 +48,16 @@ needs. A key's last use is on its service account's page (`api_keys.last_used_at
 `Authorization: Bearer slk_…`, the same keys as the REST API (docs/auth.md). `/mcp` accepts **only** the
 `Authorization` header, never the session cookie, so a web page cannot drive it through a signed-in browser.
 
+**Getting a key** (needs `users:manage`; admins have it):
+
+1. Admin → People → **Users**, then **Add a service account** at the bottom: a name (the agent's, e.g. "Claude
+   triage"), a **Base role** and what it is for. It cannot sign in; it only calls the API with keys.
+2. Open the new account from the user list. Give it any extra **Roles** it needs, as you would a person.
+3. Under **API keys**, **New key**: a name for where it is used, an optional expiry date, and optionally **Only some
+   of what this account can do** to narrow it to chosen permissions. **Make key**.
+4. Copy the `slk_…` key at once: it is never shown again (if it is lost, revoke it and make another).
+5. Use it as the `Authorization: Bearer` header (§6; Admin → Platform → MCP shows the command with your address).
+
 What an agent may do is what its service account may do, narrowed by the key's scopes:
 
 - **A support agent:** a service account with base role `agent`, maybe narrowed with scopes such as

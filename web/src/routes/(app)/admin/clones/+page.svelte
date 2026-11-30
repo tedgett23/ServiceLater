@@ -2,6 +2,7 @@
 	import { onDestroy, onMount } from 'svelte';
 	import { api, download } from '$lib/api';
 	import { when } from '$lib/format';
+	import { copyText } from '$lib/clipboard';
 	import { ui } from '$lib/ui.svelte';
 
 	type Exclusion = { record_type: string; when: string };
@@ -344,7 +345,7 @@
 										<p>Copy the key now: it is not shown again. Enter it on the other instance, with this instance’s address.</p>
 										<code class="mono">{madeKey.key}</code>
 										<div class="row-actions">
-											<button class="btn" type="button" onclick={() => navigator.clipboard?.writeText(madeKey?.key ?? '').then(() => (ui.announce = 'Copied'))}>Copy</button>
+											<button class="btn" type="button" onclick={async () => (ui.announce = (await copyText(madeKey?.key ?? '')) ? 'Copied' : 'Could not copy: select the text and copy it yourself')}>Copy</button>
 											<button class="btn quiet-btn" type="button" onclick={() => (madeKey = null)}>Done</button>
 										</div>
 									</div>
