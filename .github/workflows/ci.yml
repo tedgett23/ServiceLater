@@ -1,0 +1,51 @@
+# Runs on every proposed change, from a clean checkout: nothing is built beforehand, so this also proves the
+# backend compiles before the first web build. The release image check (make release-check, and release-check-split)
+# stays a release step: it needs a container engine and takes minutes.
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: servicelater
+          POSTGRES_PASSWORD: servicelater
+          POSTGRES_DB: servicelater_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U servicelater -h 127.0.0.1" --health-interval 5s --health-retries 10
+    env:
+      # What `make test` defaults to. The role is the database's superuser, so it has CREATEROLE and CREATEDB, which
+      # the migrations and the migration tests need (a test skips itself without CREATEDB).
+      SL_TEST_DATABASE_URL: postgres://servicelater:servicelater@localhost:5432/servicelater_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - uses: golangci/golangci-lint-action@v8
+        with:
+          working-directory: backend
+          install-only: true
+      # Lint, Go tests, web unit tests, Svelte checks. The database tests must run: fail if they were skipped.
+      - run: make check
+      - name: Database tests were not skipped
+        run: cd backend && go test -count=1 -p 1 -run 'TestEveryTableIsResetOrRetained|TestAPanickingCallbackReleasesItsConnection|TestConcurrentStudioSaves' -v ./internal/dbtest ./internal/db ./internal/apps | tee /tmp/db-tests.log; ! grep -q -- '--- SKIP' /tmp/db-tests.log
+      - run: make apps-validate
+      - run: npx playwright install --with-deps chromium
+        working-directory: web
+      - run: make e2e
