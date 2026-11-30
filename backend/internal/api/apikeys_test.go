@@ -172,6 +172,10 @@ func TestNarrowingMatchesTheDatabase(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
+		// The same permissions, not the same order: SQL sorts by the database's collation, and en_US.utf8 (the
+		// postgres image's, so CI's) ignores the "!" of !private:<type>, while Go and a C-collated database do not.
+		// Order means nothing to the checks (app.permissions is matched by position, not order).
+		slices.Sort(fromSQL)
 		if got := authz.Narrow(perms, scopes); !slices.Equal([]string(got), fromSQL) {
 			t.Errorf("%v: Go %v, SQL %v", scopes, got, fromSQL)
 		}
