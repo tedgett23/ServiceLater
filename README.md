@@ -1,6 +1,6 @@
 # ServiceLater
 
-A fast, modern ITSM platform. See [ServiceLater-MVP.md](ServiceLater-MVP.md) for the architecture.
+A fast, modern ITSM platform. See [docs/](docs/README.md) for the design notes and [docs/apps-platform.md](docs/apps-platform.md) for the platform's architecture.
 
 | Path | Contents |
 |---|---|
@@ -13,9 +13,9 @@ A fast, modern ITSM platform. See [ServiceLater-MVP.md](ServiceLater-MVP.md) for
 ## Dev
 
     make dev-db        # Postgres (skip if you already have one)
-    make install-apps  # once per database: the first-party apps (incident lifecycle and so on)
-    make dev-backend   # :8080
+    make dev-backend   # :8080; installs the first-party apps at startup
     make dev-web
+    make sync-apps     # optional: reapply the bundled apps and apps-local/ without restarting the backend
     make check         # lint + tests
 
 ## Running modes
@@ -43,7 +43,7 @@ Endpoints: `POST /api/v1/auth/login`, `/refresh`, `/logout`, `GET /api/v1/auth/m
 
 ## API
 
-The reference is generated from the Go source, never written by hand: every running server serves it at `/docs/api` (readable without signing in) and as OpenAPI 3.1 at `/api/v1/openapi.json`. The generator (`internal/openapi`, run with `make openapi`) reads the routes, the roles they require, each handler's doc comment, and the request and response types; `make test` fails if the committed document is out of date or misses a route the router serves.
+The reference is generated from the Go source, never written by hand: every running server serves it at `/docs/api` (readable without signing in) and as OpenAPI 3.2 at `/api/v1/openapi.json`. The generator (`internal/openapi`, run with `make openapi`) reads the routes, the roles they require, each handler's doc comment, and the request and response types; `make test` fails if the committed document is out of date or misses a route the router serves.
 
 Everything is under `/api/v1`, cookie-authenticated, and scoped by Postgres RLS (end users see only their own tickets; agents and admins see all). A record you may not see answers 404, like one that does not exist.
 
