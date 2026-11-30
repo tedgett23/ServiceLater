@@ -7,9 +7,9 @@ inside the binary and are installed and upgraded at startup; migrations run at s
 ## The image
 
 Each release is published as `ghcr.io/tedgett23/servicelater` for linux/amd64 and linux/arm64, tagged with its
-version (`0.4.0`), its minor line (`0.4`) and, for the newest release, `latest`. Pin a version in production rather
+version (`0.4.1`), its minor line (`0.4`) and, for the newest release, `latest`. Pin a version in production rather
 than following `latest`. `deploy/compose/docker-compose.ghcr.yml` runs it (below); with the other Compose files, set
-`SL_IMAGE=ghcr.io/tedgett23/servicelater:0.4.0` in `.env`.
+`SL_IMAGE=ghcr.io/tedgett23/servicelater:0.4.1` in `.env`.
 
 `.github/workflows/release.yml` publishes it when a release tag is pushed (or, for an existing tag, from the Actions
 tab: Run workflow). It checks that the tag matches `apps.PlatformVersion`, builds the image, runs the release check
