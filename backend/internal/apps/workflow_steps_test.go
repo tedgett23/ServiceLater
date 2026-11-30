@@ -88,8 +88,8 @@ func TestNewStepMistakesFailTheInstall(t *testing.T) {
 		"query type":            {stepsApp(flow("  s:\n    type: query\n    find:\n      type: freeze_window\n    next: done\n")), "is not a record type that can be found"},
 		"no template":           {stepsApp(flow("  s:\n    type: notify\n    template: nope\n    recipients: [assignee]\n    next: done\n")), `no notification template "nope"`},
 		"bad recipient":         {stepsApp(flow("  s:\n    type: notify\n    template: x\n    recipients: [everyone]\n    next: done\n")), `"everyone" is not a recipient`},
-		"bad cron":              {stepsApp(flow("  s:\n    type: end\n", "schedule:\n  cron: \"every day\"\n")), "schedule: cron"},
-		"bad zone":              {stepsApp(flow("  s:\n    type: end\n", "schedule:\n  cron: \"0 8 * * *\"\n  timezone: Mars/Olympus\n")), "is not a time zone"},
+		"bad cron":              {stepsApp(flow("  s:\n    type: set\n    vars:\n      x: 1\n    next: done\n", "schedule:\n  cron: \"every day\"\n")), "schedule: cron"},
+		"bad zone":              {stepsApp(flow("  s:\n    type: set\n    vars:\n      x: 1\n    next: done\n", "schedule:\n  cron: \"0 8 * * *\"\n  timezone: Mars/Olympus\n")), "is not a time zone"},
 		"webhook auth":          {stepsApp(flow("  s:\n    type: end\n", "webhook:\n  secret: token\n  auth: basic\n")), "webhook: auth must be token"},
 		"webhook secret":        {stepsApp(flow("  s:\n    type: wait\n    for: 1m\n    next: done\n", "webhook:\n  secret: other\n  auth: token\n")), `webhook: the app declares no secret "other"`},
 		"webhook no secret":     {stepsApp(flow("  s:\n    type: end\n", "webhook:\n  auth: token\n")), "webhook: secret is required"},
@@ -121,4 +121,71 @@ func TestHostsAreMatched(t *testing.T) {
 func mustTime(s string) time.Time {
 	out, _ := time.Parse(time.RFC3339, s)
 	return out
+}
+
+const codeForm = "kind: form\nrecord_type: incident\nfields:\n  code: { type: text, label: Code }\n  weight: { type: number, label: Weight }\n" +
+	"layout:\n  create: [title, code, weight]\n  detail:\n    - fields: [code, weight]\n"
+
+// A query on an extra field of the app's own form is checked while it compiles: the field must be there, and the
+// operator and value must suit its type. One on another app's form is left for the install (FormFieldFilters).
+func TestQueriesOnFormFieldsAreCheckedAgainstTheForm(t *testing.T) {
+	query := func(where string) string {
+		return flow("  s:\n    type: query\n    find:\n      type: incident\n      where:\n        " + where + "\n    next: done\n")
+	}
+	c, p := compile(t, stepsApp(query("fields.code: { in: =vars.codes }"), "default/forms/incident.yaml", codeForm))
+	if p != nil {
+		t.Fatal(p)
+	}
+	if len(c.FormFieldFilters) != 0 {
+		t.Errorf("its own form's fields left for the install: %+v", c.FormFieldFilters)
+	}
+	for where, want := range map[string]string{
+		"fields.nope: { eq: x }":     `the incident form (from this app) has no field "nope"`,
+		"fields.code: { gt: x }":     "code is a text field, which takes eq, ne, in",
+		"fields.weight: { gt: 2 }":   "",
+		"fields.weight: { eq: two }": "weight is a number field, which takes a number",
+		"fields.code: { eq: true }":  "takes text or a number",
+	} {
+		_, p := compile(t, stepsApp(query(where), "default/forms/incident.yaml", codeForm))
+		switch {
+		case want == "" && p != nil:
+			t.Errorf("%s: %v", where, p)
+		case want != "" && (p == nil || !strings.Contains(p.Error(), want)):
+			t.Errorf("%s: got %v, want %q", where, p, want)
+		}
+	}
+	// Without the form, the install checks it; the query keeps the filter, and lists the field for its result.
+	c, p = compile(t, stepsApp(query("fields.servicenow_number: { eq: INC1 }")))
+	if p != nil {
+		t.Fatal(p)
+	}
+	if len(c.FormFieldFilters) != 1 || c.FormFieldFilters[0].Field != "fields.servicenow_number" || c.FormFieldFilters[0].Literal != "INC1" {
+		t.Errorf("left for the install: %+v", c.FormFieldFilters)
+	}
+	for _, d := range c.Definitions {
+		if d.Workflow != nil && d.Workflow.Name == "main" {
+			if got := d.Workflow.Step("s").Find.FormFields(); len(got) != 1 || got[0] != "servicenow_number" {
+				t.Errorf("FormFields: %v", got)
+			}
+		}
+	}
+}
+
+// A schedule's overlap is written back out, so the builder keeps it.
+func TestAScheduleKeepsItsOverlap(t *testing.T) {
+	c, p := compile(t, stepsApp(flow("  s:\n    type: set\n    vars:\n      x: 1\n    next: done\n", "schedule:\n  cron: \"0 * * * *\"\n  overlap: allow\n")))
+	if p != nil {
+		t.Fatal(p)
+	}
+	for _, d := range c.Definitions {
+		if d.Workflow != nil && d.Workflow.Name == "main" {
+			data, err := WorkflowYAML(d.Workflow, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(data), "overlap: allow") || d.Workflow.Schedule.SkipsOverlap() {
+				t.Errorf("overlap lost:\n%s", data)
+			}
+		}
+	}
 }

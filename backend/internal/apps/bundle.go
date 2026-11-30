@@ -93,6 +93,9 @@ type Compiled struct {
 	// ForeignTypes are record types the app names that are neither core nor its own: its dependencies must define
 	// them, which only the install can check.
 	ForeignTypes []string
+	// FormFieldFilters are filters on extra fields of record types whose form another app provides, which the
+	// install checks against the form installed (checkFormFields).
+	FormFieldFilters []FormFieldFilter
 }
 
 // definition folders: what each holds, and whether this version can install it.
@@ -427,6 +430,7 @@ func (b *Bundle) Compile() (*Compiled, error) {
 	checkClasses(defs, &p)
 	checkCatalogWorkflows(defs, &p)
 	foreign := checkRecordTypes(m, defs, &p)
+	fieldFilters := checkFormFieldFilters(defs, forms, &p)
 	if err := p.orNil(); err != nil || m == nil {
 		return nil, p
 	}
@@ -441,7 +445,7 @@ func (b *Bundle) Compile() (*Compiled, error) {
 			studio[path] = string(content)
 		}
 	}
-	return &Compiled{Manifest: *m, Definitions: defs, Files: own, ForeignTypes: foreign, studio: studio}, nil
+	return &Compiled{Manifest: *m, Definitions: defs, Files: own, ForeignTypes: foreign, FormFieldFilters: fieldFilters, studio: studio}, nil
 }
 
 // checkDefinitionFile reports whether a file in a layer is a definition this version can install.

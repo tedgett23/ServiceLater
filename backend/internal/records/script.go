@@ -58,6 +58,42 @@ func (r scriptReader) Children(ctx context.Context, parentID string, open bool) 
 	return out, nil
 }
 
+func (r scriptReader) Person(ctx context.Context, email string) (*expr.User, error) {
+	email = strings.TrimSpace(email)
+	if email == "" {
+		return nil, nil
+	}
+	rows, err := r.q.FindPersonByEmail(ctx, email)
+	if err != nil || len(rows) != 1 {
+		return nil, err // none, ambiguous, or no users:read
+	}
+	u := rows[0]
+	return &expr.User{ID: u.ID.String(), Name: u.Name, Email: u.Email, Role: u.Role}, nil
+}
+
+func (r scriptReader) Group(ctx context.Context, name string) (*expr.Group, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil, nil
+	}
+	g, err := r.q.GetGroupByName(ctx, name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &expr.Group{ID: g.ID.String(), Name: g.Name, Restricted: g.Restricted}, nil
+}
+
+func (r scriptReader) InGroup(ctx context.Context, name, userID string) (bool, error) {
+	id, err := uuid.Parse(userID)
+	if err != nil {
+		return false, nil
+	}
+	return r.q.IsMemberOfGroupNamed(ctx, dbgen.IsMemberOfGroupNamedParams{Name: strings.TrimSpace(name), UserID: id})
+}
+
 func (r scriptReader) Get(ctx context.Context, ref string) (*expr.Record, error) {
 	id, err := r.resolve(ctx, ref)
 	if err != nil || id == uuid.Nil {

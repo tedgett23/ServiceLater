@@ -1049,6 +1049,7 @@ type WorkflowExecution struct {
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
 	FinishedAt    pgtype.Timestamptz `json:"finished_at"`
+	ScheduledFor  pgtype.Timestamptz `json:"scheduled_for"`
 }
 
 type WorkflowSchedule struct {

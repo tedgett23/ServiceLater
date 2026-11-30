@@ -193,7 +193,9 @@ const automationGuide = "# Writing ServiceLater automation\n\n" +
 	"resolution (incidents), risk and impact (changes), and a form's extra fields as fields.<name> (get_form). " +
 	"get_rule_options lists them with the app's templates and workflows.\n\n" +
 	"A value is a literal (`2`, `\"text\"`, `true`) or an expression written with a leading `=` (`\"=record.title + ' (P1)'\"`).\n\n" +
-	"Lookups count records first: `lookups: {busy: {count: freeze_window, where: {ends_at: {gt: \"=now\"}}}}`, read as `lookups.busy`.\n\n" +
+	"Lookups count records first: `lookups: {busy: {count: freeze_window, where: {ends_at: {gt: \"=now\"}}}}`, read as `lookups.busy`. " +
+	"Records can be filtered by an extra field of their type's form as `fields.<name>`: text and choice fields take eq, ne " +
+	"and in; number fields every operator; date fields all but in (get_form lists the fields).\n\n" +
 	"## Expressions (CEL)\n\n" +
 	"Rules read `record`, `old` (the record before an update), `user` (who is saving: id, name, email, role), `now`, " +
 	"`event`, `comment` (comment rules: body, internal, author_id, mentions) and `lookups`. A record has id, type, number, " +
@@ -207,11 +209,20 @@ const automationGuide = "# Writing ServiceLater automation\n\n" +
 	"A script action in a before rule changes the record being saved or refuses the save; in an async rule it may also " +
 	"change and comment on other records. Built-ins: `update(record, {\"field\": value}, comment=text)`, " +
 	"`comment(record, text, internal=True)`, `abort(message)`, `get(reference)`, `children(record, open=True)`, " +
-	"`count(target, where)` (as lookups count). The record being saved is `record`. Scripts cannot reach the network, " +
+	"`count(target, where)` (as lookups count, `fields.<name>` included), `find_person(email)` (id, name, email, role of " +
+	"the active person with that address, any case, or None; None too without users:read, which an app's manifest must " +
+	"list for its workflows and async rules), `find_group(name)` (id, name, restricted, or None; any case) and " +
+	"`in_group(name, user_id)` (check it before setting an assignee with an assignment group: the assignee must be in " +
+	"it). The record being saved is `record`. Scripts cannot reach the network, " +
 	"files or the database directly. A new or changed script needs scripts:edit.\n\n" +
 	"## Workflows\n\n" +
 	"get_workflow shows a workflow's steps in the shape save_workflow takes: a start step id and a list of steps, each " +
 	"{id, type, next, ...}. Step types: set, condition, wait, record.update, record.transition, comment.add, approval, " +
 	"task.create, script, subflow, foreach, http.request, query, record.create, notify, end. Expressions read record, " +
 	"user, now and vars. The steps must form a graph without cycles, every step reachable. Read an existing workflow " +
-	"before writing a new one, and copy its shapes.\n"
+	"before writing a new one, and copy its shapes.\n\n" +
+	"A query step: `{id: existing, type: query, find: {type: incident, where: {fields.servicenow_number: {in: \"=vars.numbers\"}}, " +
+	"limit: 100}}` sets `existing_ids`, `existing_references`, `existing_count` and `existing_records` (each {id, " +
+	"reference, fields: the extra fields filtered on}), so a workflow can tell which record has which value. A schedule " +
+	"(`schedule: {cron, timezone, for_each, overlap}`) skips a due time while its last run is still going; `overlap: " +
+	"allow` starts another anyway.\n"

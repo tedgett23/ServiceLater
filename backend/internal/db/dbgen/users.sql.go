@@ -127,6 +127,50 @@ func (q *Queries) DeleteUser(ctx context.Context, id uuid.UUID) (int64, error) {
 	return result.RowsAffected(), nil
 }
 
+const findPersonByEmail = `-- name: FindPersonByEmail :many
+SELECT u.id, u.name, u.email, u.role FROM users u
+WHERE app_can('users:read') AND lower(u.email) = lower($1::text)
+  AND u.deactivated_at IS NULL AND u.app_name IS NULL
+  AND NOT EXISTS (SELECT 1 FROM service_accounts s WHERE s.user_id = u.id)
+ORDER BY u.id
+LIMIT 2
+`
+
+type FindPersonByEmailRow struct {
+	ID    uuid.UUID `json:"id"`
+	Name  string    `json:"name"`
+	Email string    `json:"email"`
+	Role  string    `json:"role"`
+}
+
+// A script's find_person(email): active people (not app principals or service accounts) with this address, whatever
+// its case, for a caller holding users:read; nobody for anyone else, so a script learns nothing it may not. Two rows
+// mean the address is ambiguous (addresses are unique only as written), which the caller treats as no match.
+func (q *Queries) FindPersonByEmail(ctx context.Context, email string) ([]FindPersonByEmailRow, error) {
+	rows, err := q.db.Query(ctx, findPersonByEmail, email)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindPersonByEmailRow
+	for rows.Next() {
+		var i FindPersonByEmailRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Email,
+			&i.Role,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getUser = `-- name: GetUser :one
 SELECT id, email, name, role, manager_id, app_name, deactivated_at, email_notifications, theme, created_at FROM users WHERE id = $1
 `

@@ -7229,6 +7229,9 @@
               }
             ]
           },
+          "overlap": {
+            "type": "string"
+          },
           "timezone": {
             "type": "string"
           }
@@ -9889,7 +9892,7 @@
                 "type": "null"
               }
             ],
-            "description": "Starts it by the clock: cron, timezone and, to run once per record, for_each."
+            "description": "Starts it by the clock: cron, timezone, to run once per record for_each, and overlap (skip a due time while the last run is still going, the default, or allow)."
           },
           "start": {
             "type": "string"

@@ -52,21 +52,37 @@ func Find(ctx context.Context, q *dbgen.Queries, rq *apps.RecordQuery, in expr.I
 	return ids, err
 }
 
-// doQuery finds records and keeps their ids: <step>_ids, <step>_references and <step>_count.
+// doQuery finds records and keeps what it found: <step>_ids, <step>_references, <step>_count, and <step>_records,
+// each record's id and reference with the extra fields the query filtered on (fields: {servicenow_number: INC1}), so
+// a workflow can tell which record answers which value. The query's limit bounds them all.
 func (e *Engine) doQuery(ctx context.Context, q *dbgen.Queries, st *apps.Step, in expr.Input, out outcome) (outcome, error) {
 	ids, err := Find(ctx, q, st.Find, in)
 	if err != nil {
 		return out, err
 	}
-	idList, refs := make([]any, len(ids)), make([]any, 0, len(ids))
+	filtered := st.Find.FormFields()
+	idList, refs, found := make([]any, len(ids)), make([]any, 0, len(ids)), make([]any, 0, len(ids))
 	for i, id := range ids {
 		idList[i] = id.String()
-		if t, err := records.Load(ctx, q, id); err == nil {
-			refs = append(refs, t.Reference)
+		t, err := records.Load(ctx, q, id)
+		if err != nil {
+			continue
 		}
+		refs = append(refs, t.Reference)
+		rec := map[string]any{"id": id.String(), "reference": t.Reference}
+		if len(filtered) > 0 {
+			fields := map[string]any{}
+			for _, name := range filtered {
+				if v, ok := t.Fields[name]; ok {
+					fields[name] = v
+				}
+			}
+			rec["fields"] = fields
+		}
+		found = append(found, rec)
 	}
 	out.detail["found"] = len(ids)
-	return withVars(out, map[string]any{st.ID + "_ids": idList, st.ID + "_references": refs, st.ID + "_count": int64(len(ids))}), nil
+	return withVars(out, map[string]any{st.ID + "_ids": idList, st.ID + "_references": refs, st.ID + "_records": found, st.ID + "_count": int64(len(ids))}), nil
 }
 
 // doRecordCreate files a record of any type through the save path, as the run's actor, and keeps <step>_id and

@@ -131,6 +131,26 @@ func (q *Queries) IsGroupMember(ctx context.Context, arg IsGroupMemberParams) (b
 	return exists, err
 }
 
+const isMemberOfGroupNamed = `-- name: IsMemberOfGroupNamed :one
+SELECT EXISTS (
+    SELECT 1 FROM group_members m JOIN groups g ON g.id = m.group_id
+    WHERE lower(g.name) = lower($1::text) AND m.user_id = $2
+)::boolean AS member
+`
+
+type IsMemberOfGroupNamedParams struct {
+	Name   string    `json:"name"`
+	UserID uuid.UUID `json:"user_id"`
+}
+
+// A script's in_group(name, user_id): whether the person is a member of the group of that name (any case).
+func (q *Queries) IsMemberOfGroupNamed(ctx context.Context, arg IsMemberOfGroupNamedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isMemberOfGroupNamed, arg.Name, arg.UserID)
+	var member bool
+	err := row.Scan(&member)
+	return member, err
+}
+
 const listActiveGroupMemberIDs = `-- name: ListActiveGroupMemberIDs :many
 SELECT m.user_id FROM group_members m JOIN users u ON u.id = m.user_id
 WHERE m.group_id = $1 AND u.deactivated_at IS NULL

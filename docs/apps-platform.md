@@ -107,7 +107,8 @@ permissions:                       # everything the app's rules and workflows ma
   - comments:create
   - notify:email
   - notify:slack
-  - http:https://hooks.slack.com   # outbound hosts an http step may call
+  - users:read                     # find_person() in scripts: the people directory
+  - http:hooks.slack.com           # outbound hosts an http step may call: a bare host, or *.example.com
 config:                            # per-instance settings an admin fills in after install
   - key: escalation_channel
     label: Slack channel for P1 escalations
@@ -438,6 +439,27 @@ aggregates and no free text. What can be counted, and by which fields, is a fixe
 (`apps.LookupTargets`): every record type by `id`, `status`, `state_category`, `requester_id`, `assignee_id` and
 `assignment_group_id`, changes also by `change_type`, `planned_start` and `planned_end`, and `freeze_window` by
 `starts_at` and `ends_at`. At most five lookups per definition and eight filters per lookup; counting stops at 1000.
+
+**Extra fields** (built 2026-11-30): records can also be filtered by any extra field their type's form declares,
+written `fields.<name>`, here and in a query step's or schedule's `find` (§7.8) and a script's `count()` (§6.7):
+
+```yaml
+lookups:
+  same_number:
+    count: incident
+    where:
+      fields.servicenow_number: { eq: =record.fields.servicenow_number }
+```
+
+The field must be on the type's form as installed (the app's own form while it compiles, or another app's at install:
+`internal/apps/formfilter.go`), and the operator must suit its type: text and choice fields take `eq`, `ne` and `in`;
+number fields all seven; date and date-time fields all but `in`; yes/no fields none. A literal value must have the
+field's type; an `=expression` is checked when it runs. `eq`, `ne` and `in` compare the value as text, or as a number
+when it is one (`"42"` finds a number field holding 42), and are served by a GIN index on `tasks.fields`
+(`00019_find_by_fields`); ranges compare numbers or times and read every record of the type. A record without the
+field is `ne` anything, as a record with an empty column is. Names are checked again in SQL
+(`app_form_field_condition`) and only ever quoted into it. A field later removed from the form finds nothing; nothing
+is checked again until the app is installed.
 
 How it runs: the definition is checked at install (the target and fields exist, each value has the field's type, every
 `lookups.x` an expression reads is declared, a filter does not read lookups). At run time the engine works out the
@@ -819,8 +841,16 @@ it is checked against the types before anything runs and is far faster. Decided 
 to looping and record editing**; HTTP is the dedicated `http.request` step, never a script.
 
 - **A script computes; the engine acts.** It reads `record`, `vars` (workflows), `user` and `now`, and other records
-  through `children(record, open=False)`, `get("INC42")` and `count(target, where)` (the lookups rules have), all as
-  whoever it runs as, under RLS. `update(record, {...}, comment=None)` (a `"status"` in the fields moves it through
+  through `children(record, open=False)`, `get("INC42")` and `count(target, where)` (the lookups rules have, with
+  `fields.<name>` for extra fields, §5), all as whoever it runs as, under RLS. People and groups (built 2026-11-30):
+  `find_person(email)` gives the active person with that address, whatever its case, as `id`, `name`, `email` and
+  `role`, or `None`: when there is none, when two share it, for app principals, service accounts and deactivated
+  people, and whenever whoever the script runs as lacks `users:read` (a workflow or async rule runs as the app, so its
+  manifest must list it; `None` either way, so a script cannot tell a hidden person from a missing one).
+  `find_group(name)` gives the group of that name, **whatever its case** (names are unique that way), as `id`, `name`
+  and `restricted`, or `None`; everyone may read groups, so it needs no permission. `in_group(name, user_id)` says
+  whether the person is a member, which a script checks before setting an assignee with an assignment group (the
+  assignee must be in it). Not `group()`: that is the expressions' list of members. `update(record, {...}, comment=None)` (a `"status"` in the fields moves it through
   its lifecycle), `comment(record, text, internal=False)` and `abort(message)` only queue: the caller makes the
   changes through `records.Service` (`ApplyScript`), so rules, permissions, the form, history and loop protection all
   apply, and a script can never do more than the step or rule around it. No database, network, files or imports.
@@ -1165,18 +1195,36 @@ Agreed with the user 2026-11-18, alongside scripts (§6.7). Each runs in the ste
   text), `<step>_error`.
 - **`query`** finds records: `find: {type, where: {field: {op: value}}, limit}` (the lookup syntax and operators; the
   fields are a lookup's plus `parent_id`, `created_at`, `updated_at`: `apps.QueryFields`, mirrored by the SQL function
-  `app_find_records`, `00008_workflows`, kept in step by `TestQueryFieldsMatchTheDatabase`), as the actor under RLS, oldest
-  first, at most 1000. Results: `<step>_ids`, `<step>_references`, `<step>_count`.
+  `app_find_records`, `00008_workflows` and `00019_find_by_fields`, kept in step by `TestQueryFieldsMatchTheDatabase`;
+  and any extra field of the type's form as `fields.<name>`, §5), as the actor under RLS, oldest first, at most 1000
+  (100 unless `limit` says). `in` takes a list of text, so one step can look up 100 values. Results: `<step>_ids`,
+  `<step>_references`, `<step>_count`, and `<step>_records`: each record's `id` and `reference`, with `fields` holding
+  the extra fields the query filtered on, so a workflow can tell which record has which value:
+
+  ```yaml
+  existing:
+    type: query
+    find:
+      type: incident
+      where:
+        fields.servicenow_number: { in: =vars.numbers }
+      limit: 100
+  # vars.existing_records: [{id: ..., reference: INC12, fields: {servicenow_number: INC0010023}}, ...]
+  ```
 - **`record.create`** files any type through the save path (`record_type`, `title`, `description`, `group` by name,
   `parent`, `fields`), for the person the run is for; `<step>_id` and `<step>_reference` (kept in the same
   transaction, so a retry never files twice).
 - **`notify`** sends one of the app's templates (`template`, checked at install) to `recipients` (assignee,
   requester, assignment_group, or =an expression giving user ids), exactly as a rule's notify does.
-- **Schedules**: a workflow may have `schedule: {cron, timezone, for_each}` (five-field cron in an IANA zone). The
+- **Schedules**: a workflow may have `schedule: {cron, timezone, for_each, overlap}` (five-field cron in an IANA zone). The
   worker checks every 30 s (`Engine.RunSchedules`); each due time is claimed in `workflow_schedules`, so one worker
   starts it, as the app for nobody: once with no record, or once per record `for_each` (a query) finds. A schedule seen
   for the first time only notes the time (no backlog after an install or upgrade). Edited in the builder's workflow
-  panel.
+  panel. **Overlap** (built 2026-11-30): while a scheduled run is still going (queued, running or waiting), the next
+  due time is skipped, and logged, rather than starting a second copy (with `for_each`, per record: the records whose
+  run is still going are left out). A slow sync never runs twice at once, and nothing piles up behind it.
+  `overlap: allow` starts another anyway, for a workflow that waits on purpose. Scheduled runs carry the due time that
+  started them (`workflow_executions.scheduled_for`, `00020_schedule_overlap`).
 - **Webhooks** (built 2026-11-24; the user chose a header token or an HMAC signature, never a token in the URL): a
   workflow may have `webhook: {secret, auth, signature_header, signature_prefix, dedupe_header}`. Another system calls
   `POST /api/v1/hooks/{app}/{workflow}` with no session. `secret` names one the app declares (manifest `config`, type

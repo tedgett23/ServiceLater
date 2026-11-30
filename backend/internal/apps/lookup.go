@@ -60,7 +60,27 @@ const (
 	lookupTime = "time"
 	// lookupScope is a freeze's items: applies_to in [item ids] keeps the freezes that list one of them or none.
 	lookupScope = "scope"
+	// lookupForm is an extra field of the record type's form, named fields.<name>. Its type is the form's, which
+	// the app's own form gives while it compiles, or the installed form while it installs (formfilter.go); values are
+	// compiled as any type and compared as what they turn out to be (expr.Filter's kind).
+	lookupForm = "form"
 )
+
+// formFieldPrefix starts a filter on an extra field: fields.servicenow_number.
+const formFieldPrefix = "fields."
+
+// formFieldNameRE is what an extra field filtered on may be called (app_form_field_condition checks it again).
+var formFieldNameRE = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
+
+// formFieldKind is the kind of a fields.<name> filter on records of target: lookupForm, or "" when target has no form
+// fields (a freeze) or the name is not one an extra field could have.
+func formFieldKind(target, field string) string {
+	name, ok := strings.CutPrefix(field, formFieldPrefix)
+	if !ok || target == "freeze_window" || !formFieldNameRE.MatchString(name) {
+		return ""
+	}
+	return lookupForm
+}
 
 // taskLookupFields are the fields every record type can be counted by: each has an index on tasks.
 var taskLookupFields = map[string]string{
@@ -149,7 +169,16 @@ func (ls Lookups) validate(env *expr.Env, envErr error) (out []string) {
 		for _, field := range sortedKeys(l.Where) {
 			kind, known := fields[field]
 			if ok && !known {
-				add("%s: %s cannot be filtered by %q (it can be filtered by: %s)", at, l.Count, field, strings.Join(sortedKeys(fields), ", "))
+				if kind = formFieldKind(l.Count, field); kind != "" {
+					known = true
+				}
+			}
+			if ok && !known {
+				more := ""
+				if l.Count != "freeze_window" {
+					more = ", or fields.<name> for an extra field its form declares"
+				}
+				add("%s: %s cannot be filtered by %q (it can be filtered by: %s%s)", at, l.Count, field, strings.Join(sortedKeys(fields), ", "), more)
 			}
 			for _, op := range sortedKeys(l.Where[field]) {
 				v := l.Where[field][op]
@@ -186,6 +215,9 @@ func (v *Value) compileFilter(env *expr.Env, envErr error, kind, op string) stri
 	if kind == lookupScope && op != "in" {
 		return "takes in, with an =expression giving item ids, such as =record.cis.map(c, c.id)"
 	}
+	if kind == lookupForm {
+		return v.compileFormFilter(env, envErr, op)
+	}
 	want := expr.String
 	switch {
 	case op == "in":
@@ -215,6 +247,40 @@ func (v *Value) compileFilter(env *expr.Env, envErr error, kind, op string) stri
 		return v.err.Error()
 	}
 	return ""
+}
+
+// compileFormFilter compiles a value compared with an extra field: in takes a list of text, as every in does; the
+// others take text, a number or a time, checked against the field's type by checkFormFieldFilters.
+func (v *Value) compileFormFilter(env *expr.Env, envErr error, op string) string {
+	if v.Expr == "" {
+		switch {
+		case op == "in":
+			return "in takes an =expression giving a list of text, such as =vars.numbers"
+		case !formLiteral(v.Literal):
+			return "takes text or a number"
+		}
+		v.program, v.err = nil, nil
+		return ""
+	}
+	// Any type, in included: a workflow's =vars.numbers is only known to be a list of text when it runs, and
+	// filterValue checks it then (EvalStringList).
+	v.compile(env, envErr, nil)
+	if v.err != nil {
+		return v.err.Error()
+	}
+	if len(v.program.Lookups()) > 0 {
+		v.program, v.err = nil, errors.New("a lookup's filter cannot read lookups: they are all counted before any expression runs")
+		return v.err.Error()
+	}
+	return ""
+}
+
+func formLiteral(x any) bool {
+	switch x.(type) {
+	case string, int, int64, float64:
+		return true
+	}
+	return false
 }
 
 // compile compiles every filter value again, for a definition read back from the database.
@@ -290,8 +356,8 @@ func filterValue(ctx context.Context, v *Value, op string, in expr.Input) (any, 
 		return nil, err
 	}
 	switch x.(type) {
-	case time.Time, string:
+	case time.Time, string, int64, float64:
 		return x, nil
 	}
-	return nil, fmt.Errorf("produced %T, not text or a time", x)
+	return nil, fmt.Errorf("produced %T, not text, a number or a time", x)
 }

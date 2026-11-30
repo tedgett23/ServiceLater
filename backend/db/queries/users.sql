@@ -91,3 +91,14 @@ SELECT app_begin_as(sqlc.arg('principal')::uuid, sqlc.arg('on_behalf_of')::uuid)
 
 -- name: BeginAsUser :exec
 SELECT app_begin(sqlc.arg('user_id')::uuid);
+
+-- name: FindPersonByEmail :many
+-- A script's find_person(email): active people (not app principals or service accounts) with this address, whatever
+-- its case, for a caller holding users:read; nobody for anyone else, so a script learns nothing it may not. Two rows
+-- mean the address is ambiguous (addresses are unique only as written), which the caller treats as no match.
+SELECT u.id, u.name, u.email, u.role FROM users u
+WHERE app_can('users:read') AND lower(u.email) = lower(sqlc.arg('email')::text)
+  AND u.deactivated_at IS NULL AND u.app_name IS NULL
+  AND NOT EXISTS (SELECT 1 FROM service_accounts s WHERE s.user_id = u.id)
+ORDER BY u.id
+LIMIT 2;

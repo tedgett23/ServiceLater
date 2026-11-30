@@ -1,8 +1,9 @@
 -- name: InsertExecution :one
-INSERT INTO workflow_executions (app, workflow, app_version, definition, record_id, started_by, cause, current_step, run_as, vars)
+INSERT INTO workflow_executions (app, workflow, app_version, definition, record_id, started_by, cause, current_step, run_as, vars,
+                                 scheduled_for)
 VALUES (sqlc.arg('app'), sqlc.arg('workflow'), sqlc.arg('app_version'), sqlc.arg('definition'), sqlc.narg('record_id'),
         sqlc.arg('started_by'), sqlc.arg('cause'), sqlc.arg('current_step'), app_principal(sqlc.arg('app')),
-        coalesce(sqlc.narg('vars')::jsonb, '{}'))
+        coalesce(sqlc.narg('vars')::jsonb, '{}'), sqlc.narg('scheduled_for'))
 RETURNING id;
 
 -- name: GetExecution :one
@@ -125,6 +126,11 @@ INSERT INTO workflow_schedules (app, workflow, last_due) VALUES ($1, $2, $3)
 ON CONFLICT (app, workflow) DO UPDATE SET last_due = EXCLUDED.last_due
 WHERE workflow_schedules.last_due < EXCLUDED.last_due
 RETURNING true;
+
+-- name: ListScheduledRunsInFlight :many
+-- The records (null: none) of a scheduled workflow's runs that are still going, so a schedule leaves them out.
+SELECT record_id FROM workflow_executions
+WHERE app = $1 AND workflow = $2 AND scheduled_for IS NOT NULL AND status IN ('queued', 'running', 'waiting');
 
 -- name: GetScheduleLastDue :one
 SELECT last_due FROM workflow_schedules WHERE app = $1 AND workflow = $2;

@@ -126,6 +126,18 @@ func (rq *RecordQuery) Filters(ctx context.Context, in expr.Input) ([]expr.Filte
 	return out, nil
 }
 
+// FormFields are the extra fields the query filters on (servicenow_number for where: fields.servicenow_number), in
+// name order.
+func (rq *RecordQuery) FormFields() []string {
+	var out []string
+	for _, field := range sortedKeys(rq.Where) {
+		if formFieldKind(rq.Type, field) != "" {
+			out = append(out, strings.TrimPrefix(field, formFieldPrefix))
+		}
+	}
+	return out
+}
+
 // Max is how many records the query finds at most.
 func (rq *RecordQuery) Max() int {
 	if rq.Limit > 0 {
@@ -140,10 +152,23 @@ type Schedule struct {
 	Cron     string       `json:"cron" yaml:"cron"`
 	Timezone string       `json:"timezone,omitempty" yaml:"timezone"`
 	ForEach  *RecordQuery `json:"for_each,omitempty" yaml:"for_each"`
+	// Overlap is what a due time does while the last scheduled run (for that record, with for_each) is still going:
+	// skip (the default) leaves it out, so a sync slower than its interval never runs twice at once; allow starts
+	// another anyway, for a workflow that waits days on purpose (a reminder that waits for an answer).
+	Overlap string `json:"overlap,omitempty" yaml:"overlap"`
 
 	spec cron.Schedule
 	loc  *time.Location
 }
+
+// What a schedule does when it is due while its last run is still going (Schedule.Overlap).
+const (
+	OverlapSkip  = "skip"
+	OverlapAllow = "allow"
+)
+
+// SkipsOverlap reports whether a due time is left out while the last scheduled run is still going.
+func (s *Schedule) SkipsOverlap() bool { return s.Overlap != OverlapAllow }
 
 var cronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow | cron.Descriptor)
 
@@ -155,6 +180,9 @@ func (s *Schedule) compile(w *Workflow, env *expr.Env, envErr error) []string {
 	}
 	s.spec = spec
 	s.loc = time.UTC
+	if s.Overlap != "" && s.Overlap != OverlapSkip && s.Overlap != OverlapAllow {
+		out = append(out, fmt.Sprintf("overlap %q is not skip or allow", s.Overlap))
+	}
 	if s.Timezone != "" {
 		loc, err := time.LoadLocation(s.Timezone)
 		if err != nil {

@@ -350,6 +350,11 @@
 						{#if schedule.for_each}
 							<QueryEditor query={schedule.for_each} {editable} fixedType={def.record_type} idPrefix="wf-each" onchange={(q) => ((schedule = { ...schedule!, for_each: q }), changed())} />
 						{/if}
+						<label class="check">
+							<input type="checkbox" checked={schedule.overlap !== 'allow'} disabled={!editable}
+								onchange={(e) => ((schedule = { ...schedule!, overlap: e.currentTarget.checked ? undefined : 'allow' }), changed())} />
+							Skip a time while the last run{schedule.for_each ? ' for that record' : ''} is still going
+						</label>
 						<p class="hint">Scheduled runs act as the {def.app} app, for nobody{schedule.for_each ? '' : ', with no record'}.</p>
 					{/if}
 				</fieldset>

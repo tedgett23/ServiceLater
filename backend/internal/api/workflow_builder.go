@@ -68,7 +68,8 @@ type workflowSaveRequest struct {
 	Start      string                `json:"start"`
 	Steps      []apps.Step           `json:"steps"`
 	Layout     map[string]apps.Point `json:"layout"`
-	// Schedule starts it by the clock: cron, timezone and, to run once per record, for_each.
+	// Schedule starts it by the clock: cron, timezone, to run once per record for_each, and overlap (skip a due time
+	// while the last run is still going, the default, or allow).
 	Schedule *apps.Schedule `json:"schedule"`
 	// Webhook starts it when another system calls it: secret, auth (token or hmac) and header names.
 	Webhook *apps.Webhook `json:"webhook"`

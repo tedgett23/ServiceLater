@@ -33,9 +33,14 @@ func (h *host) predeclared() starlark.StringDict {
 		"children": starlark.NewBuiltin("children", h.children),
 		"get":      starlark.NewBuiltin("get", h.get),
 		"count":    starlark.NewBuiltin("count", h.count),
-		"update":   starlark.NewBuiltin("update", h.update),
-		"comment":  starlark.NewBuiltin("comment", h.comment),
-		"abort":    starlark.NewBuiltin("abort", h.abort),
+		// find_person and find_group, not person and group: group('name') is the expressions' list of members, and a
+		// find_ name says it looks something up and may find nothing (None).
+		"find_person": starlark.NewBuiltin("find_person", h.findPerson),
+		"find_group":  starlark.NewBuiltin("find_group", h.findGroup),
+		"in_group":    starlark.NewBuiltin("in_group", h.inGroup),
+		"update":      starlark.NewBuiltin("update", h.update),
+		"comment":     starlark.NewBuiltin("comment", h.comment),
+		"abort":       starlark.NewBuiltin("abort", h.abort),
 	}
 	for k, v := range modules {
 		d[k] = v
@@ -303,6 +308,67 @@ func (h *host) get(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple,
 		return starlark.None, nil
 	}
 	return recordValue(r), nil
+}
+
+// find_person(email): the active person with this address (any case) as a struct of id, name, email and role, or
+// None: when there is none, when two share it, or when whoever the script runs as may not read the directory
+// (users:read; in a workflow or async rule that is the app, so its manifest must list it). None either way, so a
+// script cannot tell a person it may not see from one who does not exist.
+func (h *host) findPerson(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var email string
+	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "email", &email); err != nil {
+		return nil, err
+	}
+	if h.env.Reader == nil {
+		return nil, fmt.Errorf("find_person() is not available here")
+	}
+	u, err := h.env.Reader.Person(h.ctx, email)
+	if err != nil {
+		h.err = err
+		return nil, err
+	}
+	if u == nil {
+		return starlark.None, nil
+	}
+	return structOf(reflect.ValueOf(*u)), nil
+}
+
+// find_group(name): the group of that name (any case) as a struct of id, name and restricted, or None.
+func (h *host) findGroup(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var name string
+	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "name", &name); err != nil {
+		return nil, err
+	}
+	if h.env.Reader == nil {
+		return nil, fmt.Errorf("find_group() is not available here")
+	}
+	g, err := h.env.Reader.Group(h.ctx, name)
+	if err != nil {
+		h.err = err
+		return nil, err
+	}
+	if g == nil {
+		return starlark.None, nil
+	}
+	return structOf(reflect.ValueOf(*g)), nil
+}
+
+// in_group(name, user_id): whether the person is a member of the group of that name; False when either is unknown.
+// An assignee must be in the record's assignment group, so a script checks this before setting both.
+func (h *host) inGroup(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var name, userID string
+	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "name", &name, "user_id", &userID); err != nil {
+		return nil, err
+	}
+	if h.env.Reader == nil {
+		return nil, fmt.Errorf("in_group() is not available here")
+	}
+	ok, err := h.env.Reader.InGroup(h.ctx, name, userID)
+	if err != nil {
+		h.err = err
+		return nil, err
+	}
+	return starlark.Bool(ok), nil
 }
 
 // count(target, where): how many records match, as a rule's lookups count them. where maps a field to a value

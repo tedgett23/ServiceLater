@@ -366,6 +366,10 @@ func buildPlan(ctx context.Context, q *dbgen.Queries, c *Compiled) (*Plan, error
 		return nil, err
 	}
 	problems = append(problems, bad...)
+	if bad, err = checkFormFields(ctx, q, c); err != nil {
+		return nil, err
+	}
+	problems = append(problems, bad...)
 	for ref := range have {
 		if !seen[ref] {
 			plan.Removed = append(plan.Removed, ref)

@@ -36,6 +36,10 @@ DELETE FROM app_definitions WHERE app_name = $1 AND kind = $2 AND name = $3;
 -- name: FindDefinitionProvider :one
 SELECT app_name FROM app_definitions WHERE kind = $1 AND name = $2 AND current AND app_name <> $3 LIMIT 1;
 
+-- The installed form of a record type, whichever app provides it, so an install can check filters on its fields.
+-- name: GetCurrentForm :one
+SELECT app_name, body FROM app_definitions WHERE kind = 'form' AND name = $1 AND current LIMIT 1;
+
 -- Statuses in use, per record type, so an install can refuse to strand records (see apps/install.go).
 -- name: ListTaskStatusCounts :many
 SELECT type, status, count(*)::bigint AS n FROM tasks GROUP BY type, status;

@@ -82,6 +82,8 @@ export interface Schedule {
 	cron: string;
 	timezone?: string;
 	for_each?: RecordQuery;
+	/** While the last scheduled run is still going: skip the due time (the default), or allow another run. */
+	overlap?: 'skip' | 'allow';
 }
 
 /** When another system starts a workflow: POST /api/v1/hooks/<app>/<name>, proved by a token or a signature. */

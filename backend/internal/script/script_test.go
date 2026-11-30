@@ -3,6 +3,7 @@ package script_test
 import (
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -32,6 +33,25 @@ func (f fakeReader) Get(_ context.Context, ref string) (*expr.Record, error) {
 		}
 	}
 	return nil, nil
+}
+
+// The fake directory: one person and one group, with her in it.
+func (f fakeReader) Person(_ context.Context, email string) (*expr.User, error) {
+	if strings.EqualFold(email, "ana@x.test") {
+		return &expr.User{ID: "u1", Name: "Ana", Email: "ana@x.test", Role: "agent"}, nil
+	}
+	return nil, nil
+}
+
+func (f fakeReader) Group(_ context.Context, name string) (*expr.Group, error) {
+	if strings.EqualFold(name, "Service Desk") {
+		return &expr.Group{ID: "g1", Name: "Service Desk", Restricted: true}, nil
+	}
+	return nil, nil
+}
+
+func (f fakeReader) InGroup(_ context.Context, name, userID string) (bool, error) {
+	return strings.EqualFold(name, "Service Desk") && userID == "u1", nil
 }
 
 func run(t *testing.T, src string, env script.Env) (*script.Result, error) {
@@ -225,5 +245,42 @@ func TestLoadsAreChecked(t *testing.T) {
 	}
 	if err := script.CheckFile("ok.star", "def f(:\n    pass"); err == nil || !strings.Contains(err.Error(), "ok.star line 1") {
 		t.Errorf("a file's syntax error: %v", err)
+	}
+}
+
+// find_person, find_group and in_group answer from the reader, None (or False) when it finds nothing, and are not
+// there where other records cannot be read.
+func TestScriptsFindPeopleAndGroups(t *testing.T) {
+	env := script.Env{Reader: fakeReader{}, Limits: script.RunLimits}
+	res, err := run(t, `
+p = find_person("ANA@x.test")
+g = find_group("service desk")
+return {"vars": {
+    "person": [p.id, p.name, p.email, p.role],
+    "group": [g.id, g.name, g.restricted],
+    "member": in_group("Service Desk", p.id),
+    "not_member": in_group("Service Desk", "u2"),
+    "nobody": find_person("nobody@x.test") == None,
+    "no_group": find_group("Nope") == None,
+}}`, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{
+		"person": []any{"u1", "Ana", "ana@x.test", "agent"}, "group": []any{"g1", "Service Desk", true},
+		"member": true, "not_member": false, "nobody": true, "no_group": true,
+	}
+	if !reflect.DeepEqual(res.Vars, want) {
+		t.Errorf("vars: %#v", res.Vars)
+	}
+	for _, src := range []string{`find_person("ana@x.test")`, `find_group("x")`, `in_group("x", "u1")`} {
+		_, err := run(t, src, script.Env{Limits: script.RunLimits})
+		if err == nil || !strings.Contains(err.Error(), "is not available here") {
+			t.Errorf("%s without a reader: %v", src, err)
+		}
+	}
+	// The script checker knows them, so the editor does not call them undefined.
+	if _, err := script.Compile(`return find_person("a") and find_group("b") and in_group("b", "c")`, nil); err != nil {
+		t.Errorf("compiling: %v", err)
 	}
 }

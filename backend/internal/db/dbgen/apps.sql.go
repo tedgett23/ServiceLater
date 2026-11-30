@@ -164,6 +164,23 @@ func (q *Queries) GetAppRecordAccess(ctx context.Context, appName string) (AppRe
 	return i, err
 }
 
+const getCurrentForm = `-- name: GetCurrentForm :one
+SELECT app_name, body FROM app_definitions WHERE kind = 'form' AND name = $1 AND current LIMIT 1
+`
+
+type GetCurrentFormRow struct {
+	AppName string `json:"app_name"`
+	Body    []byte `json:"body"`
+}
+
+// The installed form of a record type, whichever app provides it, so an install can check filters on its fields.
+func (q *Queries) GetCurrentForm(ctx context.Context, name string) (GetCurrentFormRow, error) {
+	row := q.db.QueryRow(ctx, getCurrentForm, name)
+	var i GetCurrentFormRow
+	err := row.Scan(&i.AppName, &i.Body)
+	return i, err
+}
+
 const insertAppFile = `-- name: InsertAppFile :exec
 INSERT INTO app_files (app_name, path, content) VALUES ($1, $2, $3)
 `

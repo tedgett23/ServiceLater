@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -337,13 +338,67 @@ type RecordReader interface {
 	Children(ctx context.Context, parentID string, open bool) ([]*Record, error)
 	// Get finds a record by reference (INC42) or id; nil when there is none the reader may see.
 	Get(ctx context.Context, ref string) (*Record, error)
+	// Person finds an active person (not an app or a service account) by email, whatever its case; nil when there is
+	// none, when two share the address, or when the reader may not read the directory (users:read).
+	Person(ctx context.Context, email string) (*User, error)
+	// Group finds a group by name, whatever its case; nil when there is none.
+	Group(ctx context.Context, name string) (*Group, error)
+	// InGroup reports whether a person (by id) is a member of the group of that name.
+	InGroup(ctx context.Context, name, userID string) (bool, error)
 }
 
-// Filter is one condition of a lookup: field op value, where value is text, a time, or (for in) a list of text.
+// Group is a group as a script's find_group() gives it. Everyone signed in may read groups (a restricted group keeps
+// its records to its members, not its name), so nothing about it is hidden.
+type Group struct {
+	ID         string `cel:"id"`
+	Name       string `cel:"name"`
+	Restricted bool   `cel:"restricted"`
+}
+
+// Filter is one condition of a lookup: field op value, where value is text, a time, a number (on an extra field), or
+// (for in) a list of text.
 type Filter struct {
 	Field string `json:"field"`
 	Op    string `json:"op"`
 	Value any    `json:"value"`
+}
+
+// MarshalJSON adds, for an extra field (fields.<name>), the kind of value it is compared with: the SQL that runs the
+// filter (app_form_field_condition) compares a range as a number or a time, and has only the value to go by.
+func (f Filter) MarshalJSON() ([]byte, error) {
+	type plain Filter
+	out := struct {
+		plain
+		Kind string `json:"kind,omitempty"`
+	}{plain: plain(f)}
+	if strings.HasPrefix(f.Field, "fields.") {
+		out.Kind = filterKind(f.Op, f.Value)
+	}
+	return json.Marshal(out)
+}
+
+// filterKind is text, number or time. Text that reads as a number or a time counts as one only in a range (lt, lte,
+// gt, gte), where a script's count() passes times as text; equality compares the text and the number both anyway.
+func filterKind(op string, v any) string {
+	switch x := v.(type) {
+	case time.Time:
+		return "time"
+	case int, int32, int64, float32, float64, json.Number:
+		return "number"
+	case string:
+		if op != "lt" && op != "lte" && op != "gt" && op != "gte" {
+			return "text"
+		}
+		if _, err := strconv.ParseFloat(x, 64); err == nil {
+			return "number"
+		}
+		for _, layout := range []string{time.RFC3339Nano, time.DateOnly} {
+			if _, err := time.Parse(layout, x); err == nil {
+				return "time"
+			}
+		}
+	}
+	return "text"
 }
 
 // lookupsVar is the variable a rule or guard reads its lookups' counts from: lookups.name.

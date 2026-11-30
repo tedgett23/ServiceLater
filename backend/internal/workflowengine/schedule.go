@@ -63,6 +63,7 @@ func (e *Engine) ScheduleTick(ctx context.Context, now time.Time) (int, error) {
 		}
 		var claimed bool
 		var principal uuid.UUID
+		var busy inFlight
 		err := db.WithSystem(ctx, e.Pool, func(tx pgx.Tx) error {
 			q := dbgen.New(tx)
 			at := pgtype.Timestamptz{Time: due, Valid: true}
@@ -82,7 +83,12 @@ func (e *Engine) ScheduleTick(ctx context.Context, now time.Time) (int, error) {
 				return err
 			}
 			claimed = true
-			principal, err = q.AppPrincipal(ctx, wf.App)
+			if principal, err = q.AppPrincipal(ctx, wf.App); err != nil {
+				return err
+			}
+			if wf.Schedule.SkipsOverlap() {
+				busy, err = scheduledInFlight(ctx, q, wf)
+			}
 			return err
 		})
 		if err != nil {
@@ -91,7 +97,12 @@ func (e *Engine) ScheduleTick(ctx context.Context, now time.Time) (int, error) {
 		if !claimed {
 			continue
 		}
-		n, err := e.startScheduled(ctx, wf, principal, now)
+		if wf.Schedule.ForEach == nil && busy.none {
+			// The time is taken all the same: a run slower than its schedule never queues a backlog behind it.
+			slog.Info("a scheduled workflow is still running, so this time is skipped", "app", wf.App, "workflow", wf.Name, "due", due)
+			continue
+		}
+		n, err := e.startScheduled(ctx, wf, principal, now, due, busy)
 		started += n
 		if err != nil {
 			// The time is taken: a run that could not start is logged, not retried into a pile-up.
@@ -101,14 +112,37 @@ func (e *Engine) ScheduleTick(ctx context.Context, now time.Time) (int, error) {
 	return started, nil
 }
 
+// inFlight is what a schedule's runs still going are for: some record (by id), or none (a schedule without for_each).
+type inFlight struct {
+	none    bool
+	records map[uuid.UUID]bool
+}
+
+// scheduledInFlight finds the scheduled runs of wf still going (queued, running or waiting), as the system.
+func scheduledInFlight(ctx context.Context, q *dbgen.Queries, wf *apps.Workflow) (inFlight, error) {
+	ids, err := q.ListScheduledRunsInFlight(ctx, dbgen.ListScheduledRunsInFlightParams{App: wf.App, Workflow: wf.Name})
+	if err != nil {
+		return inFlight{}, err
+	}
+	out := inFlight{records: map[uuid.UUID]bool{}}
+	for _, id := range ids {
+		if id.Valid {
+			out.records[id.UUID] = true
+		} else {
+			out.none = true
+		}
+	}
+	return out, nil
+}
+
 // startScheduled starts a scheduled workflow as its app, for nobody: once, or once per record its for_each finds (as
-// the app sees them).
-func (e *Engine) startScheduled(ctx context.Context, wf *apps.Workflow, principal uuid.UUID, now time.Time) (int, error) {
+// the app sees them), leaving out the records whose last scheduled run is still going (busy).
+func (e *Engine) startScheduled(ctx context.Context, wf *apps.Workflow, principal uuid.UUID, now, due time.Time, busy inFlight) (int, error) {
 	n := 0
 	err := db.WithPrincipal(ctx, e.Pool, principal, uuid.Nil, func(tx pgx.Tx) error {
 		q := dbgen.New(tx)
 		if wf.Schedule.ForEach == nil {
-			_, err := workflow.Start(ctx, q, workflow.StartParams{Def: wf, UserID: principal})
+			_, err := workflow.Start(ctx, q, workflow.StartParams{Def: wf, UserID: principal, ScheduledFor: due})
 			n = 1
 			return err
 		}
@@ -116,11 +150,19 @@ func (e *Engine) startScheduled(ctx context.Context, wf *apps.Workflow, principa
 		if err != nil {
 			return err
 		}
+		skipped := 0
 		for _, id := range ids {
-			if _, err := workflow.Start(ctx, q, workflow.StartParams{Def: wf, RecordID: &id, UserID: principal}); err != nil {
+			if busy.records[id] {
+				skipped++
+				continue
+			}
+			if _, err := workflow.Start(ctx, q, workflow.StartParams{Def: wf, RecordID: &id, UserID: principal, ScheduledFor: due}); err != nil {
 				return err
 			}
 			n++
+		}
+		if skipped > 0 {
+			slog.Info("a scheduled workflow is still running for some records, so they are skipped this time", "app", wf.App, "workflow", wf.Name, "due", due, "skipped", skipped)
 		}
 		return nil
 	})

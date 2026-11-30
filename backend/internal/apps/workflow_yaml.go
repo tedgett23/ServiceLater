@@ -123,6 +123,9 @@ func WorkflowYAML(w *Workflow, replace bool) ([]byte, error) {
 			}
 			n.Content = append(n.Content, scalar("for_each"), q)
 		}
+		if sc.Overlap != "" {
+			addScalar(n, "overlap", sc.Overlap)
+		}
 		doc.Content = append(doc.Content, scalar("schedule"), n)
 	}
 	if h := w.Webhook; h != nil {

@@ -154,7 +154,7 @@ func (q *Queries) FindWebhookDelivery(ctx context.Context, arg FindWebhookDelive
 }
 
 const getExecution = `-- name: GetExecution :one
-SELECT id, app, workflow, app_version, definition, record_id, started_by, run_as, parent_id, parent_step, parent_index, depth, cause, status, current_step, vars, steps_run, wait_started_at, wait_deadline, wait_until, wake_at, error, created_at, updated_at, finished_at FROM workflow_executions WHERE id = $1
+SELECT id, app, workflow, app_version, definition, record_id, started_by, run_as, parent_id, parent_step, parent_index, depth, cause, status, current_step, vars, steps_run, wait_started_at, wait_deadline, wait_until, wake_at, error, created_at, updated_at, finished_at, scheduled_for FROM workflow_executions WHERE id = $1
 `
 
 func (q *Queries) GetExecution(ctx context.Context, id uuid.UUID) (WorkflowExecution, error) {
@@ -186,12 +186,13 @@ func (q *Queries) GetExecution(ctx context.Context, id uuid.UUID) (WorkflowExecu
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.FinishedAt,
+		&i.ScheduledFor,
 	)
 	return i, err
 }
 
 const getExecutionForUpdate = `-- name: GetExecutionForUpdate :one
-SELECT id, app, workflow, app_version, definition, record_id, started_by, run_as, parent_id, parent_step, parent_index, depth, cause, status, current_step, vars, steps_run, wait_started_at, wait_deadline, wait_until, wake_at, error, created_at, updated_at, finished_at FROM workflow_executions WHERE id = $1 FOR UPDATE
+SELECT id, app, workflow, app_version, definition, record_id, started_by, run_as, parent_id, parent_step, parent_index, depth, cause, status, current_step, vars, steps_run, wait_started_at, wait_deadline, wait_until, wake_at, error, created_at, updated_at, finished_at, scheduled_for FROM workflow_executions WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetExecutionForUpdate(ctx context.Context, id uuid.UUID) (WorkflowExecution, error) {
@@ -223,6 +224,7 @@ func (q *Queries) GetExecutionForUpdate(ctx context.Context, id uuid.UUID) (Work
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.FinishedAt,
+		&i.ScheduledFor,
 	)
 	return i, err
 }
@@ -246,7 +248,7 @@ func (q *Queries) GetExecutionOwner(ctx context.Context, id uuid.UUID) (GetExecu
 }
 
 const getExecutionView = `-- name: GetExecutionView :one
-SELECT e.id, e.app, e.workflow, e.app_version, e.definition, e.record_id, e.started_by, e.run_as, e.parent_id, e.parent_step, e.parent_index, e.depth, e.cause, e.status, e.current_step, e.vars, e.steps_run, e.wait_started_at, e.wait_deadline, e.wait_until, e.wake_at, e.error, e.created_at, e.updated_at, e.finished_at, COALESCE(tt.prefix || t.number::text, '')::text AS reference
+SELECT e.id, e.app, e.workflow, e.app_version, e.definition, e.record_id, e.started_by, e.run_as, e.parent_id, e.parent_step, e.parent_index, e.depth, e.cause, e.status, e.current_step, e.vars, e.steps_run, e.wait_started_at, e.wait_deadline, e.wait_until, e.wake_at, e.error, e.created_at, e.updated_at, e.finished_at, e.scheduled_for, COALESCE(tt.prefix || t.number::text, '')::text AS reference
 FROM workflow_executions e
 LEFT JOIN tasks t ON t.id = e.record_id
 LEFT JOIN task_types tt ON tt.type = t.type
@@ -287,6 +289,7 @@ func (q *Queries) GetExecutionView(ctx context.Context, id uuid.UUID) (GetExecut
 		&i.WorkflowExecution.CreatedAt,
 		&i.WorkflowExecution.UpdatedAt,
 		&i.WorkflowExecution.FinishedAt,
+		&i.WorkflowExecution.ScheduledFor,
 		&i.Reference,
 	)
 	return i, err
@@ -356,23 +359,25 @@ func (q *Queries) InsertChildExecution(ctx context.Context, arg InsertChildExecu
 }
 
 const insertExecution = `-- name: InsertExecution :one
-INSERT INTO workflow_executions (app, workflow, app_version, definition, record_id, started_by, cause, current_step, run_as, vars)
+INSERT INTO workflow_executions (app, workflow, app_version, definition, record_id, started_by, cause, current_step, run_as, vars,
+                                 scheduled_for)
 VALUES ($1, $2, $3, $4, $5,
         $6, $7, $8, app_principal($1),
-        coalesce($9::jsonb, '{}'))
+        coalesce($9::jsonb, '{}'), $10)
 RETURNING id
 `
 
 type InsertExecutionParams struct {
-	App         string        `json:"app"`
-	Workflow    string        `json:"workflow"`
-	AppVersion  string        `json:"app_version"`
-	Definition  []byte        `json:"definition"`
-	RecordID    uuid.NullUUID `json:"record_id"`
-	StartedBy   uuid.UUID     `json:"started_by"`
-	Cause       []byte        `json:"cause"`
-	CurrentStep string        `json:"current_step"`
-	Vars        []byte        `json:"vars"`
+	App          string             `json:"app"`
+	Workflow     string             `json:"workflow"`
+	AppVersion   string             `json:"app_version"`
+	Definition   []byte             `json:"definition"`
+	RecordID     uuid.NullUUID      `json:"record_id"`
+	StartedBy    uuid.UUID          `json:"started_by"`
+	Cause        []byte             `json:"cause"`
+	CurrentStep  string             `json:"current_step"`
+	Vars         []byte             `json:"vars"`
+	ScheduledFor pgtype.Timestamptz `json:"scheduled_for"`
 }
 
 func (q *Queries) InsertExecution(ctx context.Context, arg InsertExecutionParams) (uuid.UUID, error) {
@@ -386,6 +391,7 @@ func (q *Queries) InsertExecution(ctx context.Context, arg InsertExecutionParams
 		arg.Cause,
 		arg.CurrentStep,
 		arg.Vars,
+		arg.ScheduledFor,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -510,7 +516,7 @@ func (q *Queries) ListChildExecutions(ctx context.Context, arg ListChildExecutio
 }
 
 const listExecutionViews = `-- name: ListExecutionViews :many
-SELECT e.id, e.app, e.workflow, e.app_version, e.definition, e.record_id, e.started_by, e.run_as, e.parent_id, e.parent_step, e.parent_index, e.depth, e.cause, e.status, e.current_step, e.vars, e.steps_run, e.wait_started_at, e.wait_deadline, e.wait_until, e.wake_at, e.error, e.created_at, e.updated_at, e.finished_at, COALESCE(tt.prefix || t.number::text, '')::text AS reference
+SELECT e.id, e.app, e.workflow, e.app_version, e.definition, e.record_id, e.started_by, e.run_as, e.parent_id, e.parent_step, e.parent_index, e.depth, e.cause, e.status, e.current_step, e.vars, e.steps_run, e.wait_started_at, e.wait_deadline, e.wait_until, e.wake_at, e.error, e.created_at, e.updated_at, e.finished_at, e.scheduled_for, COALESCE(tt.prefix || t.number::text, '')::text AS reference
 FROM workflow_executions e
 LEFT JOIN tasks t ON t.id = e.record_id
 LEFT JOIN task_types tt ON tt.type = t.type
@@ -576,6 +582,7 @@ func (q *Queries) ListExecutionViews(ctx context.Context, arg ListExecutionViews
 			&i.WorkflowExecution.CreatedAt,
 			&i.WorkflowExecution.UpdatedAt,
 			&i.WorkflowExecution.FinishedAt,
+			&i.WorkflowExecution.ScheduledFor,
 			&i.Reference,
 		); err != nil {
 			return nil, err
@@ -589,7 +596,7 @@ func (q *Queries) ListExecutionViews(ctx context.Context, arg ListExecutionViews
 }
 
 const listExecutions = `-- name: ListExecutions :many
-SELECT id, app, workflow, app_version, definition, record_id, started_by, run_as, parent_id, parent_step, parent_index, depth, cause, status, current_step, vars, steps_run, wait_started_at, wait_deadline, wait_until, wake_at, error, created_at, updated_at, finished_at FROM workflow_executions
+SELECT id, app, workflow, app_version, definition, record_id, started_by, run_as, parent_id, parent_step, parent_index, depth, cause, status, current_step, vars, steps_run, wait_started_at, wait_deadline, wait_until, wake_at, error, created_at, updated_at, finished_at, scheduled_for FROM workflow_executions
 WHERE ($1::text IS NULL OR status = $1)
   AND ($2::uuid IS NULL OR record_id = $2)
   AND ($3::text IS NULL OR workflow = $3)
@@ -646,6 +653,7 @@ func (q *Queries) ListExecutions(ctx context.Context, arg ListExecutionsParams) 
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.FinishedAt,
+			&i.ScheduledFor,
 		); err != nil {
 			return nil, err
 		}
@@ -690,6 +698,37 @@ func (q *Queries) ListRunChildren(ctx context.Context, parentID uuid.NullUUID) (
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listScheduledRunsInFlight = `-- name: ListScheduledRunsInFlight :many
+SELECT record_id FROM workflow_executions
+WHERE app = $1 AND workflow = $2 AND scheduled_for IS NOT NULL AND status IN ('queued', 'running', 'waiting')
+`
+
+type ListScheduledRunsInFlightParams struct {
+	App      string `json:"app"`
+	Workflow string `json:"workflow"`
+}
+
+// The records (null: none) of a scheduled workflow's runs that are still going, so a schedule leaves them out.
+func (q *Queries) ListScheduledRunsInFlight(ctx context.Context, arg ListScheduledRunsInFlightParams) ([]uuid.NullUUID, error) {
+	rows, err := q.db.Query(ctx, listScheduledRunsInFlight, arg.App, arg.Workflow)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.NullUUID
+	for rows.Next() {
+		var record_id uuid.NullUUID
+		if err := rows.Scan(&record_id); err != nil {
+			return nil, err
+		}
+		items = append(items, record_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

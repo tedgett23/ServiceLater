@@ -1,10 +1,12 @@
 <script lang="ts">
+	import { forms } from '$lib/forms.svelte';
 	import { lifecycle } from '$lib/lifecycle.svelte';
 	import { parseValue, valueText, type RecordQuery } from './workflow';
 
 	/**
 	 * What a query step or a schedule finds: a record type, filters (field, operator, value: text or =an expression),
-	 * and how many at most. The server checks the fields against what records can be found by.
+	 * and how many at most. The server checks the fields against what records can be found by: the record's own, and the
+	 * extra fields of its type's form as fields.<name> (yes/no fields cannot be filtered by).
 	 */
 	let {
 		query,
@@ -24,8 +26,14 @@
 		'created_at',
 		'updated_at',
 		'id',
-		...(query.type === 'change' ? ['change_type', 'planned_start', 'planned_end'] : [])
+		...(query.type === 'change' ? ['change_type', 'planned_start', 'planned_end'] : []),
+		...(forms.of(query.type)?.fields ?? []).filter((f) => !f.core && f.type !== 'boolean').map((f) => `fields.${f.name}`),
+		// A filter the form no longer has stays visible, so saving does not quietly change it.
+		...Object.keys(query.where ?? {}).filter((f) => f.startsWith('fields.') && !forms.of(query.type)?.fields.some((x) => `fields.${x.name}` === f))
 	]);
+	$effect(() => {
+		if (query.type) void forms.ensure(query.type);
+	});
 	const ops = [
 		{ op: 'eq', label: 'is' },
 		{ op: 'ne', label: 'is not' },

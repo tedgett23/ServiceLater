@@ -62,3 +62,10 @@ ORDER BY m.user_id;
 -- name: SetGroupCalendar :exec
 -- A group's own working hours (null: none), which SLAs counting "the assignment group's calendar" use.
 UPDATE groups SET calendar_id = sqlc.narg('calendar_id') WHERE id = sqlc.arg('id');
+
+-- name: IsMemberOfGroupNamed :one
+-- A script's in_group(name, user_id): whether the person is a member of the group of that name (any case).
+SELECT EXISTS (
+    SELECT 1 FROM group_members m JOIN groups g ON g.id = m.group_id
+    WHERE lower(g.name) = lower(sqlc.arg('name')::text) AND m.user_id = sqlc.arg('user_id')
+)::boolean AS member;

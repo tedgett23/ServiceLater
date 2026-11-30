@@ -52,6 +52,7 @@ const entry = "__script__"
 var predeclared = map[string]bool{
 	"record": true, "vars": true, "user": true, "now": true,
 	"children": true, "get": true, "count": true, "update": true, "comment": true, "abort": true,
+	"find_person": true, "find_group": true, "in_group": true,
 	"json": true, "math": true, "time": true,
 }
 
