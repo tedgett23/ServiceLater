@@ -3,7 +3,7 @@
 # servicelater:latest by default; `make image` builds it), with throwaway secrets, then deploy/smoke.sh against it,
 # then everything removed again, volumes included. COMPOSE picks the tool: "docker compose" (default) or podman-compose.
 # TOPOLOGY=split runs the same checks against the split-role stack (web, api and worker as separate containers), so the
-# proxy, the standalone api and the standalone worker's jobs (snapshots, clone packages and pulls) are proven to be wired.
+# proxy, the standalone api and the standalone worker's jobs (snapshots, clone packages and downloads) are proven to be wired.
 # Every variable the Compose file reads is written out: podman-compose leaves ${VAR:-default} as it is when VAR is unset.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -32,7 +32,13 @@ cleanup() { stack down -v >/dev/null 2>&1 || true; rm -r "$work"; }
 trap cleanup EXIT
 
 stack up -d
-for _ in $(seq 1 90); do curl -fsS "http://localhost:$port/healthz" >/dev/null 2>&1 && break; sleep 1; done
+# The web process can serve /healthz before the upstream API finishes migrations.
+if ! curl --fail --silent --show-error --retry 90 --retry-all-errors --retry-delay 1 \
+	--retry-max-time 90 --max-time 3 "http://localhost:$port/api/v1/openapi.json" -o /dev/null; then
+	echo "Timed out waiting for the API through the published web port" >&2
+	stack logs $logs 2>&1 | tail -60
+	exit 1
+fi
 if ! SKIP_PULL=$skip_pull "$here/smoke.sh" "http://localhost:$port" release-check@example.com release-check-password; then
 	echo "--- the app's log:"
 	stack logs $logs 2>&1 | tail -60

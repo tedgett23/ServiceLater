@@ -9,7 +9,7 @@ func cached(e *Env) (n int) {
 
 // Previews are expressions an editor tries and never saves: they must not pile up in the compiled-program cache.
 func TestPreviewsAreNotKept(t *testing.T) {
-	env, err := Rule()
+	env, err := buildEnv(kindRule, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

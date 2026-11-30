@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 	"time"
@@ -141,6 +142,18 @@ func InstallAll(ctx context.Context, pool *pgxpool.Pool, apps []*Compiled, opts 
 	err := db.WithSystem(ctx, pool, func(tx pgx.Tx) error {
 		if err := lockInstalls(ctx, tx); err != nil {
 			return err
+		}
+		// Sync, CLI and uploaded installs compile before taking the lock. Refuse a stale
+		// batch if an editor has since changed any app's overrides.
+		q := dbgen.New(tx)
+		for _, c := range apps {
+			current, err := LoadStudio(ctx, q, c.Manifest.Name)
+			if err != nil {
+				return err
+			}
+			if !maps.EqualFunc(current, c.studio, func(a []byte, b string) bool { return string(a) == b }) {
+				return fmt.Errorf("studio edits to %s changed during preparation, retry the install or sync", c.Manifest.Name)
+			}
 		}
 		var err error
 		plans, err = installLocked(ctx, tx, apps, opts)

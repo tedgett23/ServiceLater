@@ -60,3 +60,43 @@ func TestConcurrentStudioSavesOfDifferentFilesAllLand(t *testing.T) {
 		}
 	}
 }
+
+// Stage the two operations in the order that used to lose the edit: sync prepares
+// a bundled app, Studio commits a change, then sync reaches the install lock.
+func TestBundledSyncPreparedBeforeStudioSave(t *testing.T) {
+	ctx := context.Background()
+	pool := dbtest.Pool(t)
+	dbtest.InstallFirstParty(t, pool)
+	const app = "incident-management"
+	b, err := apps.LoadBundled(app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.AttachStudio(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := b.Compile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const name = "incident-on-hold"
+	_, _, err = apps.UpdateStudio(ctx, pool, apps.StudioUpdate{App: app, InstalledBy: "editor",
+		Files: map[string][]byte{"notifications/" + name + ".yaml": []byte("title: Edited\n")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := apps.Install(ctx, pool, pending, apps.InstallOptions{InstalledBy: "bundled", ApprovePermissions: true}); err == nil {
+		t.Fatal("a stale sync was allowed to install")
+	}
+	results := apps.SyncBundled(ctx, pool, []string{app}, "")
+	if len(results) != 1 || results[0].Err != nil || !results[0].Plan.NoChange() {
+		t.Fatalf("a fresh sync should find the edit already installed: %+v", results)
+	}
+	reg := apps.NewRegistry(pool)
+	if err := reg.Load(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := reg.Notification(app, name); got == nil || got.Title != "Edited" {
+		t.Fatalf("sync lost the studio edit: %+v", got)
+	}
+}

@@ -83,6 +83,8 @@ func (d Definition) Source() string { return strings.Join(d.Layers, "+") }
 
 // Compiled is a bundle that passed validation.
 type Compiled struct {
+	// Studio contents used at compile time, checked under the install lock before applying this app.
+	studio      map[string]string
 	Manifest    Manifest
 	Definitions []Definition
 	// Files are the app's own files (app.yaml, README.md, default/ and local/), without the instance's layers, so it
@@ -432,7 +434,14 @@ func (b *Bundle) Compile() (*Compiled, error) {
 	for k, v := range b.Files {
 		own[k] = v
 	}
-	return &Compiled{Manifest: *m, Definitions: defs, Files: own, ForeignTypes: foreign}, nil
+	var studio map[string]string
+	if len(b.Studio) > 0 {
+		studio = make(map[string]string, len(b.Studio))
+		for path, content := range b.Studio {
+			studio[path] = string(content)
+		}
+	}
+	return &Compiled{Manifest: *m, Definitions: defs, Files: own, ForeignTypes: foreign, studio: studio}, nil
 }
 
 // checkDefinitionFile reports whether a file in a layer is a definition this version can install.

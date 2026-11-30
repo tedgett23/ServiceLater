@@ -40,13 +40,20 @@ jobs:
       - uses: golangci/golangci-lint-action@v8
         with:
           working-directory: backend
-          install-only: true
       # Lint, Go tests, web unit tests, Svelte checks. The database tests must run: fail if they were skipped. The
       # migration tests make throwaway databases (FreshDatabase) and skip themselves when the role lacks CREATEDB, so a
       # skip here means the integration job's database or role privileges are wrong.
-      - run: make check
+      - run: make test
       - name: Database tests were not skipped
-        run: cd backend && go test -count=1 -p 1 -run 'TestEveryTableIsResetOrRetained|TestAPanickingCallbackReleasesItsConnection|TestConcurrentStudioSaves|TestMigrationsGoDownAndUpAgain|TestEveryTableHasRowLevelSecurity|TestMigrateIsIdempotent' -v ./internal/dbtest ./internal/db ./internal/apps | tee /tmp/db-tests.log; ! grep -q -- '--- SKIP' /tmp/db-tests.log
+        shell: bash
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          go test -count=1 -p 1 -run 'TestEveryTableIsResetOrRetained|TestAPanickingCallbackReleasesItsConnection|TestConcurrentStudioSaves|TestMigrationsGoDownAndUpAgain|TestEveryTableHasRowLevelSecurity|TestMigrateIsIdempotent' -v ./internal/dbtest ./internal/db ./internal/apps | tee "$RUNNER_TEMP/db-tests.log"
+          if grep -q -- '--- SKIP' "$RUNNER_TEMP/db-tests.log"; then
+            echo "Required database tests were skipped" >&2
+            exit 1
+          fi
       - run: make apps-validate
       - run: npx playwright install --with-deps chromium
         working-directory: web
