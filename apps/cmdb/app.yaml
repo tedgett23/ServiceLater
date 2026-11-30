@@ -6,3 +6,12 @@ description: "Configuration items: ten classes from business services to network
 ServiceLater_min_version: 0.1.0
 dependencies:
   - core-itsm: ">=0.1.0"
+# How the app appears in the navigation (docs/apps-platform.md §9.6).
+section:
+  label: CMDB
+  icon: network
+  order: 60
+  links:
+    - { label: Items, href: /cmdb, permission: "cmdb:read" }
+    - { label: Import, href: /cmdb/import, permission: "cmdb:manage" }
+  new: { label: New item, href: /cmdb/new, permission: "cmdb:manage" }

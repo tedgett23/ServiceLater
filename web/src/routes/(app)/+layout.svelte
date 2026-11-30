@@ -8,7 +8,10 @@
 	import { forms } from '$lib/forms.svelte';
 	import { lifecycle } from '$lib/lifecycle.svelte';
 	import { notifications } from '$lib/notifications.svelte';
-	import { queue, queueViews } from '$lib/queue.svelte';
+	import { goto } from '$app/navigation';
+	import { queue, queueViews, type Filter } from '$lib/queue.svelte';
+	import { homeOf, sections, startNew } from '$lib/sections.svelte';
+	import AppIcon from '$lib/components/AppIcon.svelte';
 	import { adminGroups } from '$lib/adminNav';
 	import { realtime } from '$lib/realtime.svelte';
 	import { session, watchSession } from '$lib/session.svelte';
@@ -26,47 +29,52 @@
 	let bell = $state<HTMLDetailsElement>();
 
 	const at = (prefix: string) => page.url.pathname.startsWith(prefix);
-	// The sections this person has, in order. Approvals appears only while something waits on them.
-	const sections = $derived(
+	const staff = $derived(canRecordAny(session.user, 'read'));
+	// Platform tools: not apps, so they sit together at the bottom (docs/apps-platform.md §9.6).
+	const platform = $derived(
 		[
-			{ href: '/tickets', label: 'Tickets', icon: 'tickets', show: canRecordAny(session.user, 'read') },
-			{
-				href: '/calendar',
-				label: 'Calendar',
-				icon: 'calendar',
-				show: canRecord(session.user, 'read', 'change') && lifecycle.types.some((t) => t.type === 'change')
-			},
-			{
-				href: '/problems',
-				label: 'Problems',
-				icon: 'problems',
-				show: canRecord(session.user, 'read', 'problem') && lifecycle.types.some((t) => t.type === 'problem')
-			},
-			{ href: '/catalog', label: 'Request something', icon: 'catalog', show: true },
-			{ href: '/kb', label: 'Knowledge', icon: 'knowledge', show: true },
-			{ href: '/cmdb', label: 'CMDB', icon: 'cmdb', show: can(session.user, P.cmdbRead) },
 			{ href: '/reports/slas', label: 'Reports', icon: 'reports', show: can(session.user, P.reportsRead) },
 			{ href: '/queries', label: 'Queries', icon: 'queries', show: can(session.user, P.queryRun) },
-			{
-				href: '/workflows',
-				label: 'Workflows',
-				icon: 'workflows',
-				show: can(session.user, P.workflowsReadAll) || can(session.user, P.workflowsEdit)
-			},
+			{ href: '/workflows', label: 'Workflows', icon: 'workflows', show: can(session.user, P.workflowsReadAll) || can(session.user, P.workflowsEdit) },
 			{ href: '/rules', label: 'Rules', icon: 'rules', show: can(session.user, P.workflowsReadAll) || can(session.user, P.rulesEdit) },
 			{ href: '/runs', label: 'Runs', icon: 'runs', show: can(session.user, P.workflowsReadAll) },
-			{ href: '/admin', label: 'Admin', icon: 'admin', show: canAdmin(session.user) },
-			{
-				href: '/approvals',
-				label: `Approvals (${approvals.items.length})`,
-				icon: 'approvals',
-				show: approvals.items.length > 0
-			}
-		].filter((s) => s.show) as { href: string; label: string; icon: IconName }[]
+			{ href: '/admin', label: 'Admin', icon: 'admin', show: canAdmin(session.user) }
+		].filter((x) => x.show) as { href: string; label: string; icon: IconName }[]
 	);
+	// The app section this page is in (its queue, a record opened from it, or one of its pages): it is the one open,
+	// and New follows it.
+	const current = $derived(sections.at(page.url.pathname, page.url.searchParams));
+	const myWork = $derived(page.url.pathname.startsWith('/tickets') && !current);
+	// A New that would open the page this is (Request something on the catalog) files a ticket instead.
+	const newIn = $derived(current?.new?.href && current.new.href.split('?')[0] === page.url.pathname ? undefined : current);
+	const newLabel = $derived(newIn?.new?.label ?? 'New ticket');
+	// An open section that is not the queue showing gets its own counts.
+	$effect(() => {
+		const s = current;
+		if (s && queue.app !== s.app) void sections.loadCounts(s);
+	});
+	const countsOf = (app: string | null) => (queue.app === app ? queue.counts : app ? (sections.counts[app] ?? {}) : {});
+
+	/** The link of a section this page is: the one naming this address exactly, else the one naming its path. */
+	function currentLink(s: { links: { href: string }[] }): string | undefined {
+		const here = page.url.pathname + page.url.search;
+		return (
+			s.links.find((l) => l.href === here)?.href ??
+			s.links.find((l) => !l.href.includes('?') && (page.url.pathname === l.href || page.url.pathname.startsWith(l.href + '/')))?.href
+		);
+	}
+
+	/** A view of a section's queue (or of everything, for My work), opened from the navigation. */
+	function openView(app: string | null, f: Filter) {
+		const s = sections.byApp(app);
+		queue.select(s?.app ?? null, s ? s.types.map((t) => t.type) : [], f);
+		sections.queueApp = queue.app;
+		const target = s ? `/tickets?app=${s.app}` : '/tickets';
+		if (page.url.pathname + page.url.search !== target) void goto(target);
+	}
 	// The shortcut as this person's keyboard shows it.
 	const searchKey = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K';
-	const views = $derived(queueViews(canRecordAny(session.user, 'read')));
+	const views = $derived(queueViews(staff));
 	const admin = $derived(adminGroups(session.user));
 
 	function openNotification(id: string) {
@@ -80,6 +88,7 @@
 		// shows up when there is actually something for this person to do. Everyone has the knowledge base, so everyone
 		// has the sections bar.
 		void approvals.ensureLoaded();
+		void sections.ensure();
 		void notifications.ensureLoaded();
 		void instance.load();
 		// The theme is kept on the account; this device's copy may be stale (chosen elsewhere, or storage cleared).
@@ -89,12 +98,16 @@
 		);
 		realtime.start();
 		const off = realtime.on((e) => {
-			if (e.type === 'ticket.changed' || e.type === 'resync') queue.scheduleRefresh();
+			if (e.type === 'ticket.changed' || e.type === 'resync') {
+				queue.scheduleRefresh();
+				if (current && queue.app !== current.app) void sections.loadCounts(current);
+			}
 			// An app was installed or removed somewhere: pick up new labels and flows without a reload.
 			if (e.type === 'definitions.changed' || e.type === 'resync') {
 				void lifecycle.reload();
 				void forms.reload();
 				void cmdb.reload();
+				void sections.reload();
 			}
 			if (e.type === 'definitions.changed') queue.scheduleRefresh();
 			// Pending approvals and app notifications (an assignment, say) both arrive as this.
@@ -110,13 +123,68 @@
 	});
 </script>
 
+{#snippet viewList(app: string | null, label: string)}
+	<div class="views" role="group" aria-label="{label} views">
+		{#each views as v (v.id)}
+			{@const n = countsOf(app)[v.id]}
+			<!-- The count describes the view; it is not part of its name, which stays "Mine". -->
+			<button aria-pressed={page.url.pathname === '/tickets' && queue.app === app && queue.filter === v.id} title={n ? `${n} records` : undefined} onclick={() => openView(app, v.id)}>
+				{v.label}
+				{#if n}<span class="count" aria-hidden="true">{n}</span>{/if}
+			</button>
+		{/each}
+	</div>
+{/snippet}
+
 {#snippet links(icons: boolean)}
-	{#each sections as s (s.href)}
-		<a href={s.href} aria-current={at(s.href) ? 'page' : undefined} title={icons && ui.navCollapsed ? s.label : undefined}>
-			{#if icons}<Icon name={s.icon} />{/if}
-			<span class="lbl">{s.label}</span>
+	<a href="/tickets" aria-current={myWork ? 'page' : undefined} title={icons && ui.navCollapsed ? (staff ? 'My work' : 'My tickets') : undefined}>
+		{#if icons}<Icon name="tickets" />{/if}
+		<span class="lbl">{staff ? 'My work' : 'My tickets'}</span>
+	</a>
+	{#if icons && myWork && !ui.navCollapsed}{@render viewList(null, staff ? 'My work' : 'My tickets')}{/if}
+	{#if approvals.items.length > 0}
+		<a href="/approvals" aria-current={page.url.pathname.startsWith('/approvals') ? 'page' : undefined} title={icons && ui.navCollapsed ? 'Approvals' : undefined}>
+			{#if icons}<Icon name="approvals" />{/if}
+			<span class="lbl">Approvals ({approvals.items.length})</span>
 		</a>
-	{/each}
+	{/if}
+	{#if sections.items.length}
+		{#if icons}<h2 class="group-h lbl">Apps</h2>{/if}
+		{#each sections.items as sec (sec.app)}
+			{@const open = current?.app === sec.app}
+			<a
+				href={homeOf(sec)}
+				class="sec"
+				aria-current={open && (sec.types.length ? page.url.pathname.startsWith('/tickets') : page.url.pathname === sec.links[0]?.href) ? 'page' : undefined}
+				aria-expanded={icons && !ui.navCollapsed ? open : undefined}
+				title={icons && ui.navCollapsed ? sec.label : undefined}
+			>
+				{#if icons}<span class="icon"><AppIcon name={sec.icon} size={18} /></span>{/if}
+				<span class="lbl">{sec.label}</span>
+			</a>
+			{#if icons && open && !ui.navCollapsed}
+				<div class="inside">
+					{#if sec.types.length}{@render viewList(sec.app, sec.label)}{/if}
+					{#if sec.links.length}
+						<div class="views">
+							{#each sec.links as l (l.href)}
+								<a href={l.href} aria-current={currentLink(sec) === l.href ? 'page' : undefined}>{l.label}</a>
+							{/each}
+						</div>
+					{/if}
+				</div>
+			{/if}
+		{/each}
+	{/if}
+	{#if platform.length}
+		{#if icons}<h2 class="group-h lbl">Platform</h2>{/if}
+		{#each platform as s (s.href)}
+			<a href={s.href} aria-current={at(s.href) ? 'page' : undefined} title={icons && ui.navCollapsed ? s.label : undefined}>
+				{#if icons}<Icon name={s.icon} />{/if}
+				<span class="lbl">{s.label}</span>
+			</a>
+		{/each}
+	{/if}
 {/snippet}
 
 <div class="shell" class:collapsed={ui.navCollapsed}>
@@ -138,9 +206,9 @@
 			</button>
 		</div>
 
-		<button class="btn primary new" onclick={() => (ui.newTicketOpen = true)} title={ui.navCollapsed ? 'New ticket' : undefined}>
+		<button class="btn primary new" onclick={() => startNew(newIn)} title={ui.navCollapsed ? newLabel : undefined}>
 			<Icon name="plus" size={15} />
-			<span class="lbl">New ticket</span>
+			<span class="lbl">{newLabel}</span>
 			<kbd aria-hidden="true">c</kbd>
 		</button>
 
@@ -154,22 +222,6 @@
 			{@render links(true)}
 		</nav>
 
-		{#if at('/tickets')}
-			<div class="views" role="group" aria-label="Show">
-				<h2>Views</h2>
-				{#each views as v (v.id)}
-					<!-- The count describes the view; it is not part of its name, which stays "Mine". -->
-					<button
-						aria-pressed={queue.filter === v.id}
-						title={queue.counts[v.id] ? `${queue.counts[v.id]} records` : undefined}
-						onclick={() => queue.setFilter(v.id)}
-					>
-						{v.label}
-						{#if queue.counts[v.id]}<span class="count" aria-hidden="true">{queue.counts[v.id]}</span>{/if}
-					</button>
-				{/each}
-			</div>
-		{/if}
 
 		<!-- In the admin section, its pages, under Admin like the queue's views under Tickets. -->
 		{#if at('/admin')}
@@ -430,6 +482,40 @@
 		flex-direction: column;
 		gap: 1px;
 	}
+	/* Apps and Platform: quiet headings between the groups of the navigation. */
+	.group-h {
+		margin: 0.6rem 0 0.15rem;
+		padding: 0 0.5rem;
+		font-size: 0.6875rem;
+		font-weight: 600;
+		color: var(--ink-2);
+	}
+	nav.wide a.sec .icon {
+		display: inline-flex;
+		width: 18px;
+		justify-content: center;
+		color: var(--ink-2);
+	}
+	nav.wide a.sec[aria-expanded='true'] {
+		color: var(--ink);
+		font-weight: 600;
+	}
+	nav.wide a.sec[aria-expanded='true'] .icon,
+	nav.wide a.sec[aria-current='page'] .icon {
+		color: var(--primary);
+	}
+	/* An open section's views and pages, tucked under its name. */
+	.inside {
+		display: flex;
+		flex-direction: column;
+		gap: 1px;
+		margin: 1px 0 0.35rem 1.15rem;
+		padding-left: 0.55rem;
+		border-left: 1px solid var(--rule);
+	}
+	.inside .views + .views {
+		margin-top: 0.2rem;
+	}
 	.views .count {
 		margin-left: auto;
 		font-size: 0.75rem;
@@ -599,6 +685,8 @@
 		.collapsed .word,
 		.collapsed .new kbd,
 		.collapsed .find kbd,
+		.collapsed .group-h,
+		.collapsed .inside,
 		.collapsed .views {
 			position: absolute;
 			width: 1px;

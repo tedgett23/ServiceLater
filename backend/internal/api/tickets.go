@@ -263,12 +263,32 @@ type queueCountsDTO struct {
 	Open int64 `json:"open"`
 }
 
-// GET /tickets/counts: how many records each view of the queue holds, counted as the caller (an end user's are
+// typesParam reads ?type=: one record type, or several separated by commas (an app section's); nil for none.
+func (h *handlers) typesParam(w http.ResponseWriter, raw string) ([]string, bool) {
+	if raw == "" {
+		return nil, true
+	}
+	var out []string
+	for _, t := range strings.Split(raw, ",") {
+		if t == "task" || !h.apps.KnownType(t) {
+			writeError(w, http.StatusBadRequest, "unknown type")
+			return nil, false
+		}
+		out = append(out, t)
+	}
+	return out, true
+}
+
+// GET /tickets/counts?type=: how many records each view of the queue holds, counted as the caller (an end user's are
 // their own). Only open and waiting work is counted; there is no count of everything.
 func (h *handlers) countTickets(w http.ResponseWriter, r *http.Request) {
+	types, ok := h.typesParam(w, r.URL.Query().Get("type"))
+	if !ok {
+		return
+	}
 	var out queueCountsDTO
 	if !h.tx(w, r, func(q *dbgen.Queries, _ auth.Principal) error {
-		c, err := q.CountQueueViews(r.Context())
+		c, err := q.CountQueueViews(r.Context(), types)
 		out = queueCountsDTO{Mine: c.Mine, Groups: c.MyGroups, Unassigned: c.Unassigned, Due: c.OnAClock, Open: c.Open}
 		return err
 	}) {
@@ -278,7 +298,8 @@ func (h *handlers) countTickets(w http.ResponseWriter, r *http.Request) {
 }
 
 // GET /tickets?type=&status=&priority=&assignee=&requester=&assignment_group=&q=&breached=&sort=&limit=&offset=
-// assignee and requester accept a user id or "me"; assignee also accepts "none". assignment_group accepts a group id,
+// type is one record type, or several separated by commas (an app section's). assignee and requester accept a user
+// id or "me"; assignee also accepts "none". assignment_group accepts a group id,
 // "mine" (any group the caller is in) or "none". open=true hides resolved and closed. breached=true keeps tickets with
 // a breached SLA; sort=due lists those first, then the soonest SLA due time (newest first otherwise).
 // fields.<name>=<value> keeps records whose extra field has that value: true and false match a yes/no field, anything
@@ -301,12 +322,10 @@ func (h *handlers) listTickets(w http.ResponseWriter, r *http.Request) {
 		}
 		args.Status = pgtype.Text{String: s, Valid: true}
 	}
-	if s := qs.Get("type"); s != "" {
-		if s == "task" || !h.apps.KnownType(s) {
-			writeError(w, http.StatusBadRequest, "unknown type")
-			return
-		}
-		args.Type = pgtype.Text{String: s, Valid: true}
+	if types, ok := h.typesParam(w, qs.Get("type")); !ok {
+		return
+	} else {
+		args.Types = types
 	}
 	if s := qs.Get("priority"); s != "" {
 		n, err := strconv.ParseInt(s, 10, 16)

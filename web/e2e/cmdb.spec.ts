@@ -187,7 +187,7 @@ test.describe('CMDB', () => {
 		const id = uid();
 		const { page } = await as(browser, 'admin');
 		await page.goto('/cmdb');
-		await page.getByRole('link', { name: 'Import' }).click();
+		await page.locator('.content').getByRole('link', { name: 'Import' }).click();
 		await expect(page.getByRole('heading', { name: 'Import items' })).toBeVisible();
 		await page.getByLabel('Import', { exact: true }).selectOption('server');
 

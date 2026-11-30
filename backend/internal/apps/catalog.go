@@ -42,9 +42,6 @@ type Audience struct {
 	Groups []string `json:"groups,omitempty"`
 }
 
-// CatalogIcons are the pictures an item may have, so the catalog never loads anything from an app.
-var CatalogIcons = []string{"laptop", "phone", "monitor", "printer", "software", "key", "person", "network", "server", "building", "box", "question"}
-
 const (
 	maxCatalogLabel   = 100
 	maxCatalogSummary = 200

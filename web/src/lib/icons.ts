@@ -1,0 +1,75 @@
+/**
+ * The icons apps may name, for their navigation section (app.yaml `section.icon`) and their catalog items: a fixed,
+ * curated set drawn by AppIcon.svelte, so nothing is ever loaded from an app and every icon is in one style. The
+ * server checks names against the same list (apps.Icons; TestIconsMatchTheWeb keeps them in step).
+ */
+export const ICONS = [
+	'alert',
+	'arrows',
+	'inbox',
+	'bug',
+	'checklist',
+	'book',
+	'database',
+	'calendar',
+	'laptop',
+	'phone',
+	'monitor',
+	'printer',
+	'software',
+	'server',
+	'network',
+	'globe',
+	'key',
+	'lock',
+	'shield',
+	'person',
+	'people',
+	'building',
+	'briefcase',
+	'box',
+	'truck',
+	'receipt',
+	'chart',
+	'wrench',
+	'lightbulb',
+	'heart',
+	'question'
+] as const;
+
+export type IconName = (typeof ICONS)[number];
+
+/** What each icon shows, for the pickers. */
+export const iconLabels: Record<IconName, string> = {
+	alert: 'Alert',
+	arrows: 'Change',
+	inbox: 'Inbox',
+	bug: 'Bug',
+	checklist: 'Checklist',
+	book: 'Book',
+	database: 'Database',
+	calendar: 'Calendar',
+	laptop: 'Laptop',
+	phone: 'Phone',
+	monitor: 'Monitor',
+	printer: 'Printer',
+	software: 'Software',
+	server: 'Server',
+	network: 'Network',
+	globe: 'Globe',
+	key: 'Key',
+	lock: 'Lock',
+	shield: 'Shield',
+	person: 'Person',
+	people: 'People',
+	building: 'Building',
+	briefcase: 'Briefcase',
+	box: 'Box',
+	truck: 'Delivery',
+	receipt: 'Receipt',
+	chart: 'Chart',
+	wrench: 'Wrench',
+	lightbulb: 'Idea',
+	heart: 'Heart',
+	question: 'Question'
+};

@@ -81,7 +81,9 @@ test('the problems page lists open problems and known errors', async ({ browser 
 	await createTicket(context, { type: 'problem', title: `Slow logons ${id}` });
 
 	await page.goto('/tickets');
-	await page.getByRole('link', { name: 'Problems' }).click();
+	// The Problems section opens its queue; its board is a page in it.
+	await page.getByRole('link', { name: 'Problems', exact: true }).click();
+	await page.getByRole('link', { name: 'Board' }).click();
 	await expect(page.getByRole('heading', { level: 1, name: 'Problems' })).toBeVisible();
 	await page.getByRole('search').getByLabel('Title').fill(id);
 	const list = page.getByRole('list', { name: 'Problems' });
@@ -101,7 +103,8 @@ test('new problem opens the dialog on the problem type', async ({ browser }) => 
 	const id = uid();
 	const { page } = await as(browser, 'agent');
 	await page.goto('/problems');
-	await page.getByRole('button', { name: 'New problem' }).click();
+	// The page's own button (the navigation's New, in the Problems section, is New problem too).
+	await page.locator('.content').getByRole('button', { name: 'New problem' }).click();
 	const dialog = page.getByRole('dialog');
 	await dialog.getByLabel('Summary').fill(`Disk alerts flap ${id}`);
 	await dialog.getByRole('button', { name: /^(Create|File)/ }).click();

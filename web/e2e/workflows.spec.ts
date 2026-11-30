@@ -182,7 +182,7 @@ test('the ticket list and the runs pages fit a phone screen, and both are one ta
 		expect(await fits(), `${path} is wider than the screen`).toBe(true);
 		await expect(page.getByRole('button', { name: 'Sign out' })).toBeInViewport();
 	}
-	await page.getByRole('link', { name: 'Tickets', exact: true }).click();
+	await page.getByRole('link', { name: 'My work', exact: true }).click();
 	await expect(page).toHaveURL(/\/tickets/);
 	await page.getByRole('link', { name: 'Runs', exact: true }).click();
 	await expect(page.getByRole('heading', { name: 'Workflow runs' })).toBeVisible();

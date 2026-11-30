@@ -8,6 +8,7 @@
 	import { age, span } from '$lib/format';
 	import Avatar from '$lib/components/Avatar.svelte';
 	import { queue, queueViews } from '$lib/queue.svelte';
+	import { sections, startNew } from '$lib/sections.svelte';
 	import { canRecordAny, type Ticket } from '$lib/types';
 	import { ui } from '$lib/ui.svelte';
 
@@ -15,9 +16,29 @@
 
 	const staff = $derived(canRecordAny(data.user, 'read'));
 	const filters = $derived(queueViews(staff));
-	const viewLabel = $derived(filters.find((f) => f.id === queue.filter)?.label ?? 'Tickets');
+	const section = $derived(sections.byApp(queue.app));
+	const viewLabel = $derived(
+		(section ? `${section.label} · ` : '') + (filters.find((f) => f.id === queue.filter)?.label ?? 'Tickets')
+	);
 
-	onMount(() => queue.start(data.user));
+	// The queue shows the section the address names (/tickets?app=…), or everything; a record opened from it keeps it.
+	function follow() {
+		if (page.url.pathname !== '/tickets') return;
+		const s = sections.byApp(page.url.searchParams.get('app'));
+		queue.select(s?.app ?? null, s ? s.types.map((t) => t.type) : []);
+		sections.queueApp = queue.app;
+	}
+	onMount(() => {
+		void sections.ensure().then(() => {
+			follow();
+			queue.start(data.user);
+		});
+	});
+	$effect(() => {
+		void page.url.search;
+		void sections.items;
+		follow();
+	});
 	$effect(() => clock.watch());
 
 	/** A row's SLA, for open work only: breached in red, otherwise how long until the soonest clock is due. */
@@ -51,7 +72,7 @@
 		if (el.closest('input, textarea, select, dialog, [contenteditable]')) return;
 		if (e.key === 'c') {
 			e.preventDefault();
-			ui.newTicketOpen = true;
+			startNew(section);
 		} else if (e.key === '/') {
 			e.preventDefault();
 			searchBox.focus();
@@ -74,7 +95,7 @@
 </script>
 
 <svelte:window onkeydown={onKey} />
-<svelte:head><title>Tickets – ServiceLater</title></svelte:head>
+<svelte:head><title>{section?.label ?? 'Tickets'} – ServiceLater</title></svelte:head>
 
 <div class="split" class:detail-open={detailOpen}>
 	<section class="queue" aria-label="Ticket queue">

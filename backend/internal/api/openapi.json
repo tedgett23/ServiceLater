@@ -451,6 +451,59 @@
         ],
         "type": "object"
       },
+      "ApiSection": {
+        "description": "One app's section.",
+        "properties": {
+          "app": {
+            "type": "string"
+          },
+          "icon": {
+            "description": "One of the icons apps may name (apps.Icons); box when the app names none.",
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "links": {
+            "description": "The pages the section offers that the caller may open.",
+            "items": {
+              "$ref": "#/components/schemas/SectionLink"
+            },
+            "type": "array"
+          },
+          "new": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SectionNew"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the New button does in the section; absent when the caller may not make anything there."
+          },
+          "order": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "types": {
+            "description": "The app's record types the caller may read: the section's views (Mine, Open, …) list them. Empty for a section of links only.",
+            "items": {
+              "$ref": "#/components/schemas/SectionType"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "app",
+          "icon",
+          "label",
+          "links",
+          "order",
+          "types"
+        ],
+        "type": "object"
+      },
       "AppAt": {
         "properties": {
           "name": {
@@ -7436,6 +7489,60 @@
         },
         "required": [
           "fields"
+        ],
+        "type": "object"
+      },
+      "SectionLink": {
+        "description": "A page a section offers.",
+        "properties": {
+          "href": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "href",
+          "label"
+        ],
+        "type": "object"
+      },
+      "SectionNew": {
+        "description": "What the section's New button does: file a record of Type, or open Href.",
+        "properties": {
+          "href": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "type": "object"
+      },
+      "SectionType": {
+        "description": "A record type a section lists.",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "plural": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "plural",
+          "type"
         ],
         "type": "object"
       },
@@ -26402,6 +26509,117 @@
         ]
       }
     },
+    "/api/v1/sections": {
+      "get": {
+        "description": "The app sections of the navigation the caller may use, in order. An app has one when the caller may read its record types, or open one of the pages its manifest offers; an app may hide its section (core-itsm).",
+        "operationId": "listSections",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "$ref": "#/components/schemas/ApiSection"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List sections",
+        "tags": [
+          "sections"
+        ]
+      }
+    },
     "/api/v1/service-accounts": {
       "post": {
         "description": "With {\"name\", \"description\"?, \"role\"?}: an account for an integration. It cannot sign in; it calls the API with API keys (POST /users/{id}/api-keys). Give it roles and groups like a person; role is its base role (end_user when left out; admin needs roles:manage).\n\nRequires the `users:manage` permission.",
@@ -30257,7 +30475,7 @@
     },
     "/api/v1/tickets": {
       "get": {
-        "description": "Assignee and requester accept a user id or \"me\"; assignee also accepts \"none\". assignment_group accepts a group id, \"mine\" (any group the caller is in) or \"none\". open=true hides resolved and closed. breached=true keeps tickets with a breached SLA; sort=due lists those first, then the soonest SLA due time (newest first otherwise). fields.\u003cname\u003e=\u003cvalue\u003e keeps records whose extra field has that value: true and false match a yes/no field, anything else matches text or a choice exactly (fields.known_error=true lists known errors).",
+        "description": "Type is one record type, or several separated by commas (an app section's). assignee and requester accept a user id or \"me\"; assignee also accepts \"none\". assignment_group accepts a group id, \"mine\" (any group the caller is in) or \"none\". open=true hides resolved and closed. breached=true keeps tickets with a breached SLA; sort=due lists those first, then the soonest SLA due time (newest first otherwise). fields.\u003cname\u003e=\u003cvalue\u003e keeps records whose extra field has that value: true and false match a yes/no field, anything else matches text or a choice exactly (fields.known_error=true lists known errors).",
         "operationId": "listTickets",
         "parameters": [
           {
@@ -30660,6 +30878,15 @@
       "get": {
         "description": "How many records each view of the queue holds, counted as the caller (an end user's are their own). Only open and waiting work is counted; there is no count of everything.",
         "operationId": "countTickets",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "type",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -36332,6 +36559,9 @@
     },
     {
       "name": "search"
+    },
+    {
+      "name": "sections"
     },
     {
       "name": "service-accounts"

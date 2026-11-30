@@ -5,3 +5,6 @@ author: ServiceLater
 description: "Shared foundations: base roles, teams, notification templates and common form fields."
 ServiceLater_min_version: 0.1.0
 dependencies: []
+# How the app appears in the navigation (docs/apps-platform.md §9.6).
+section:
+  hidden: true

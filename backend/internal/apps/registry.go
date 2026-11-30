@@ -90,7 +90,7 @@ func (r *Registry) Load(ctx context.Context) error {
 			versions[a.Name] = a.Version
 			var m Manifest
 			_ = json.Unmarshal(a.Manifest, &m)
-			next.apps = append(next.apps, Installed{Name: a.Name, Version: a.Version, Description: m.Description, Definitions: counts[a.Name]})
+			next.apps = append(next.apps, Installed{Name: a.Name, Version: a.Version, Description: m.Description, Definitions: counts[a.Name], Section: m.Section})
 		}
 		for _, d := range defs {
 			if d.Kind == "rule" {
@@ -484,6 +484,24 @@ func (r *Registry) RecordTypes() []string {
 		out = append(out, t)
 	}
 	slices.Sort(out[n:])
+	return out
+}
+
+// AppTypes are the record types in use that an app looks after, in the order RecordTypes gives: the types it defines,
+// and the core types whose lifecycle it provides. They make up its navigation section.
+func (r *Registry) AppTypes(app string) []string {
+	s := r.snap.Load()
+	var out []string
+	for _, t := range r.RecordTypes() {
+		if !r.Provides(t) {
+			continue
+		}
+		if rt := s.types[t]; rt != nil && rt.App == app {
+			out = append(out, t)
+		} else if lc, ok := s.lifecycles[t]; ok && lc.App == app && rt == nil {
+			out = append(out, t)
+		}
+	}
 	return out
 }
 

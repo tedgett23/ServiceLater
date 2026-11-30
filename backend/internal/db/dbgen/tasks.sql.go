@@ -40,6 +40,7 @@ SELECT count(*) AS open,
 FROM tasks t
 JOIN task_types tt ON tt.type = t.type
 WHERE tt.retired_at IS NULL AND t.state_category IN ('open', 'waiting')
+  AND ($1::text[] IS NULL OR t.type = ANY($1::text[]))
 `
 
 type CountQueueViewsRow struct {
@@ -53,8 +54,8 @@ type CountQueueViewsRow struct {
 // How many records each view of the queue holds, for the reader (RLS decides what they can count). Only open and
 // waiting work is counted, which is what every view but All shows, so this reads the state_category index and never
 // the whole table. on_a_clock: records with an SLA clock running or breached, which is what the Due view puts first.
-func (q *Queries) CountQueueViews(ctx context.Context) (CountQueueViewsRow, error) {
-	row := q.db.QueryRow(ctx, countQueueViews)
+func (q *Queries) CountQueueViews(ctx context.Context, types []string) (CountQueueViewsRow, error) {
+	row := q.db.QueryRow(ctx, countQueueViews, types)
 	var i CountQueueViewsRow
 	err := row.Scan(
 		&i.Open,
@@ -984,7 +985,7 @@ LEFT JOIN LATERAL (
     FROM task_slas s WHERE s.task_id = t.id AND s.stage <> 'cancelled'
 ) sla ON true
 WHERE tt.retired_at IS NULL
-  AND ($1::text IS NULL OR t.type = $1)
+  AND ($1::text[] IS NULL OR t.type = ANY($1::text[]))
   AND ($2::text IS NULL OR t.status = $2)
   AND ($3::smallint IS NULL OR t.priority = $3)
   AND ($4::uuid IS NULL OR t.assignee_id = $4)
@@ -1004,7 +1005,7 @@ LIMIT $16 OFFSET $15
 `
 
 type ListTicketsParams struct {
-	Type              pgtype.Text   `json:"type"`
+	Types             []string      `json:"types"`
 	Status            pgtype.Text   `json:"status"`
 	Priority          pgtype.Int2   `json:"priority"`
 	AssigneeID        uuid.NullUUID `json:"assignee_id"`
@@ -1042,7 +1043,7 @@ type ListTicketsRow struct {
 // by_due: breached first, then the soonest due, then the rest newest first.
 func (q *Queries) ListTickets(ctx context.Context, arg ListTicketsParams) ([]ListTicketsRow, error) {
 	rows, err := q.db.Query(ctx, listTickets,
-		arg.Type,
+		arg.Types,
 		arg.Status,
 		arg.Priority,
 		arg.AssigneeID,

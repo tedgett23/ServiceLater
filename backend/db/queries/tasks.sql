@@ -135,7 +135,7 @@ LEFT JOIN LATERAL (
 ) sla ON true
 -- A retired type's records (its app was removed) are left out of every list; they open only by reference.
 WHERE tt.retired_at IS NULL
-  AND (sqlc.narg('type')::text IS NULL OR t.type = sqlc.narg('type'))
+  AND (sqlc.narg('types')::text[] IS NULL OR t.type = ANY(sqlc.narg('types')::text[]))
   AND (sqlc.narg('status')::text IS NULL OR t.status = sqlc.narg('status'))
   AND (sqlc.narg('priority')::smallint IS NULL OR t.priority = sqlc.narg('priority'))
   AND (sqlc.narg('assignee_id')::uuid IS NULL OR t.assignee_id = sqlc.narg('assignee_id'))
@@ -317,7 +317,8 @@ SELECT count(*) AS open,
              AND (s.breached_at IS NOT NULL OR (s.stage = 'running' AND s.due_at IS NOT NULL)))) AS on_a_clock
 FROM tasks t
 JOIN task_types tt ON tt.type = t.type
-WHERE tt.retired_at IS NULL AND t.state_category IN ('open', 'waiting');
+WHERE tt.retired_at IS NULL AND t.state_category IN ('open', 'waiting')
+  AND (sqlc.narg('types')::text[] IS NULL OR t.type = ANY(sqlc.narg('types')::text[]));
 
 -- Who may hear that a record changed, when it is routed to a restricted group (read by the realtime hub as the
 -- system): the group's members and the assignee. restricted is false for every other record, and nothing more is

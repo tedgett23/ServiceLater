@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ICONS } from '$lib/icons';
 	import { onMount, untrack } from 'svelte';
 	import { api, ApiError } from '$lib/api';
 	import CatalogIcon from '$lib/components/CatalogIcon.svelte';
@@ -44,7 +45,7 @@
 		onreset: (after: ItemDefResponse | null) => void;
 	} = $props();
 
-	const icons = ['laptop', 'phone', 'monitor', 'printer', 'software', 'key', 'person', 'network', 'server', 'building', 'box', 'question'];
+	const icons = ICONS;
 
 	const blank = (): ItemDef => ({ name: '', label: '', category: '', form: { fields: [], create: [], detail: [] } });
 	// Working copies of what the editor started from: the page re-keys it to start again after a save or a reset.

@@ -10,3 +10,7 @@ dependencies:
 # tells people about.
 permissions:
   - records:read:incident
+# How the app appears in the navigation (docs/apps-platform.md §9.6).
+section:
+  icon: alert
+  order: 10

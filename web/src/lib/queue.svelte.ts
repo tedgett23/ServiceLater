@@ -42,6 +42,9 @@ class Queue {
 	error = $state('');
 	/** How many records each view holds (GET /tickets/counts); a view with no entry shows no number. */
 	counts = $state<Partial<Record<Filter, number>>>({});
+	/** The app section the queue shows (its record types only), or null for everything (My work). */
+	app = $state<string | null>(null);
+	private types: string[] = [];
 	private started = false;
 	private generation = 0;
 
@@ -54,6 +57,28 @@ class Queue {
 		const allowed: Filter[] = staff ? ['mine', 'groups', 'unassigned', 'due', 'open', 'all'] : ['open', 'all'];
 		this.filter = saved && allowed.includes(saved) ? saved : staff ? 'mine' : 'open';
 		void this.load();
+	}
+
+	/**
+	 * Show an app section's records (or, with null, everything), on a view if given. One load, whatever changes; a
+	 * section already showing is left alone unless the view changes.
+	 */
+	select(app: string | null, types: string[], filter?: Filter) {
+		const sameSection = app === this.app && types.join(',') === this.types.join(',');
+		if (sameSection && (!filter || filter === this.filter)) return;
+		this.app = app;
+		this.types = types;
+		if (filter) this.remember(filter);
+		if (this.started) void this.load();
+	}
+
+	private remember(f: Filter) {
+		this.filter = f;
+		try {
+			localStorage.setItem(STORE_KEY, f);
+		} catch {
+			/* ignore */
+		}
 	}
 
 	setFilter(f: Filter) {
@@ -85,13 +110,15 @@ class Queue {
 			p.set('open', 'true');
 		}
 		if (this.search.trim()) p.set('q', this.search.trim());
+		if (this.types.length) p.set('type', this.types.join(','));
 		return `/api/v1/tickets?${p}`;
 	}
 
 	/** The numbers beside the views. They follow the list: fetched whenever it loads or refreshes. */
 	async loadCounts() {
 		try {
-			this.counts = await api<Partial<Record<Filter, number>>>('/api/v1/tickets/counts');
+			const t = this.types.length ? `?type=${this.types.join(',')}` : '';
+			this.counts = await api<Partial<Record<Filter, number>>>(`/api/v1/tickets/counts${t}`);
 		} catch {
 			/* keep the last numbers: they are a convenience, not the list */
 		}

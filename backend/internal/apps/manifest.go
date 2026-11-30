@@ -26,6 +26,8 @@ type Manifest struct {
 	Deps        []Dependency `yaml:"dependencies" json:"dependencies"`
 	Permissions []string     `yaml:"permissions" json:"permissions"`
 	Config      []ConfigItem `yaml:"config" json:"config"`
+	// Section is how the app appears in the navigation; absent, it gets one by its record types.
+	Section *NavSection `yaml:"section" json:"section,omitempty"`
 }
 
 // Dependency is written in YAML as a one-entry map: `- core-itsm: ">=0.1.0"`.
@@ -118,6 +120,9 @@ func parseManifest(data []byte, p *Problems) *Manifest {
 			}
 		}
 		seenPerm[perm] = true
+	}
+	if m.Section != nil {
+		m.Section.check(p)
 	}
 	keys := map[string]bool{}
 	for _, c := range m.Config {

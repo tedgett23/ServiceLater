@@ -13,3 +13,10 @@ permissions:
   - records:read:problem
   - records:read:incident
   - records:update:incident
+# How the app appears in the navigation (docs/apps-platform.md §9.6).
+section:
+  icon: bug
+  order: 20
+  links:
+    - { label: Board, href: /problems, permission: "records:read:problem" }
+    - { label: Known errors, href: "/problems?show=known", permission: "records:read:problem" }

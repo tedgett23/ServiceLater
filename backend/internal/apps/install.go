@@ -56,11 +56,13 @@ type Plan struct {
 	// permissionsChanged is set when the app's permissions differ from the installed version's, which is a change
 	// even when no definition is.
 	permissionsChanged bool
+	// sectionChanged is set when the app's navigation section (app.yaml section:) differs from the installed one's.
+	sectionChanged bool
 }
 
 // NoChange reports that installing would leave everything as it is.
 func (p *Plan) NoChange() bool {
-	return p.FromVersion == p.ToVersion && len(p.Added)+len(p.Changed)+len(p.Removed) == 0 && !p.permissionsChanged
+	return p.FromVersion == p.ToVersion && len(p.Added)+len(p.Changed)+len(p.Removed) == 0 && !p.permissionsChanged && !p.sectionChanged
 }
 
 // layers describes a definition's origin when it is anything other than the shipped layer alone.
@@ -230,6 +232,10 @@ func buildPlan(ctx context.Context, q *dbgen.Queries, c *Compiled) (*Plan, error
 			for _, p := range was.Permissions {
 				held[p] = true
 			}
+			// A new navigation section is a change to keep, even at the same version.
+			before, _ := json.Marshal(was.Section)
+			after, _ := json.Marshal(m.Section)
+			plan.sectionChanged = string(before) != string(after)
 		}
 	}
 	for _, p := range plan.Permissions {
@@ -554,6 +560,8 @@ type Installed struct {
 	Name        string
 	Version     string
 	Description string
+	// Section is how the app appears in the navigation, as its manifest says (nil: by its record types).
+	Section     *NavSection
 	Definitions int
 	Local       int // definitions that include local changes
 	// From List only: the rest of the manifest and who installed it when.

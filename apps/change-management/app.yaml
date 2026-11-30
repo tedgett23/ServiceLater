@@ -16,3 +16,9 @@ permissions:
   - comments:internal
   - records:read:problem
   - records:update:problem
+# How the app appears in the navigation (docs/apps-platform.md §9.6).
+section:
+  icon: arrows
+  order: 30
+  links:
+    - { label: Calendar, href: /calendar, permission: "records:read:change" }

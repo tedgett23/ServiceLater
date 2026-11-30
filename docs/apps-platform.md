@@ -1838,7 +1838,7 @@ What the link does is app content, decided with the user: **resolving a problem 
 note** (`rules/resolve-linked-incidents.yaml`: the fix as each resolution, a comment, the Resolve move) and marking a
 known error comments the workaround on them (`rules/share-workaround.yaml`), both through `linked.update` (§6.4).
 
-### 9.6 App sections in the navigation (decided, not built)
+### 9.6 App sections in the navigation (built 2026-11-29, but for private types)
 
 Decided with the user on 2026-11-17 from three mockups (accordion, icon rail with a panel, app switcher): **the
 accordion**. Not built: build it only when asked. Two things are wanted, on top of row-level security: custom apps
@@ -1907,9 +1907,16 @@ app's role (and admins). A type may opt out in its `record_type` definition when
 the per-type layer; group-scoped visibility within a type (records limited to the teams they are routed to) is the
 second layer and a separate piece of work.
 
-**Open: how an app chooses its icon.** The user wants to think about this before it is designed. The requirements:
-apps must not all share one generic icon, and an app must not be able to ship an ugly one or a photograph shrunk to
-icon size. Nothing is decided. Options to weigh:
+**Icons: a curated set, chosen by name** (decided with the user 2026-11-29, option 1 below). An app names one of
+31 icons (`apps.Icons`, drawn by the web's `AppIcon.svelte`, listed in `web/src/lib/icons.ts`;
+`TestIconsMatchTheWeb` keeps the two in step): alert, arrows, inbox, bug, checklist, book, database, calendar,
+laptop, phone, monitor, printer, software, server, network, globe, key, lock, shield, person, people, building,
+briefcase, box, truck, receipt, chart, wrench, lightbulb, heart, question. Catalog items name icons from the same set.
+An app that names none gets box. Nothing is ever loaded from an app, so every icon is in one style. The options that
+were weighed:
+
+The requirements were: apps must not all share one generic icon, and an app must not be able to ship an ugly one or a photograph shrunk to
+icon size. 
 
 1. *A curated set, chosen by name* (as catalog items do with `apps.CatalogIcons`): the app writes `icon: box`. Always
    consistent, nothing loaded from an app, but an app may not find one that fits; the set would have to be large.
@@ -1921,6 +1928,25 @@ icon size. Nothing is decided. Options to weigh:
    drawn icon.
 4. *A mix*: the curated set first, a generated mark when an app names none, and a checked SVG only for apps that need
    their own.
+
+**As built.** `app.yaml` takes a `section:` block (`apps.NavSection`, checked at install): `label`, `icon`,
+`order` (0–1000; 500 when absent, then by label), `hidden` (core-itsm), `links` (pages of ServiceLater, never another
+site, each with an optional `permission`) and `new` (a page the New button opens instead of filing). A changed
+section is installed even at the same version (`Plan.sectionChanged`). `GET /api/v1/sections` gives the caller's
+sections in order: the app's record types they may read (`Registry.AppTypes`: the types it defines and the core types
+whose lifecycle it provides), the links they may open, and New (the section's `new`, else filing its first type they
+may file, else none); a section with neither types nor links is left out. The ticket list and the view counts take
+several types (`type=request,work_task`).
+
+The web (`(app)/+layout.svelte`, `lib/sections.svelte.ts`): My work (My tickets for end users) with the queue's views
+across every type, Approvals, then **Apps** (each section with its icon; the one this page is in is open, with its
+views and counts and its links), then **Platform** (Reports, Queries, Workflows, Rules, Runs, Admin). A section's
+queue is `/tickets?app=<app>`; a record opened from it stays in the section. The New button and `c` follow the
+section (`startNew`). Shipped: Incidents (alert), Problems (bug, Known errors), Changes (arrows, Calendar), Requests
+(box, Request something), Knowledge (book, Articles, New article), CMDB (network, Items, Import, New item).
+
+**Not built yet: private types.** The rule above (Keeping custom apps apart) that keeps a custom app's records from every agent is designed and
+waits on the user.
 
 **Work when it is built:** the section list from the registry (apps, their types, labels, order, icon) served with
 what the caller may use; per-section queue filtering by type and per-section counts; the accordion and the New button

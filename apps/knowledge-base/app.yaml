@@ -6,3 +6,11 @@ description: "The knowledge base: the knowledge-manager role, who publishes the 
 ServiceLater_min_version: 0.1.0
 dependencies:
   - core-itsm: ">=0.1.0"
+# How the app appears in the navigation (docs/apps-platform.md §9.6).
+section:
+  label: Knowledge
+  icon: book
+  order: 50
+  links:
+    - { label: Articles, href: /kb }
+  new: { label: New article, href: /kb/new, permission: "knowledge:write" }
