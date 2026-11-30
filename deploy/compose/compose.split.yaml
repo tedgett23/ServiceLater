@@ -1,5 +1,5 @@
 # Split deployment: same image, different roles. Scale each independently:
-#   docker compose -f deploy/compose/docker-compose.split.yml up -d --scale api=3 --scale web=2
+#   docker compose -f deploy/compose/compose.split.yaml --env-file .env up -d --scale api=3
 # Put your own load balancer / ingress in front; route /api and /ws to `api`, everything else to `web`
 # (or leave `web` to proxy /api and /ws to SL_API_URL and point the LB at `web` only).
 x-image: &image

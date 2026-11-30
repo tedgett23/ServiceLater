@@ -2,7 +2,7 @@
 
 Incidents: their status flow, their form, and the respond and resolve SLAs. (P0)
 
-First-party ServiceLater app. Same structure and install path as any third-party app (see §11 of the MVP doc).
+ServiceLater installs this app at startup. See [how to customize a bundled app](../README.md#customize-an-app).
 
 ## Form
 

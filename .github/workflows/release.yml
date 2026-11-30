@@ -114,7 +114,7 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      # What someone installing from deploy/compose/docker-compose.ghcr.yml gets: the pushed image, pulled from the
+      # What someone installing from the root compose.yaml gets: the pushed image, pulled from the
       # registry (not the one built above), in that file's stack, through the same smoke test.
       - name: Release check of the published image
         run: |

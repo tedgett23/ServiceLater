@@ -2,3 +2,5 @@
 web/.svelte-kit
 backend/internal/webui/dist
 .git
+.env
+data/

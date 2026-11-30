@@ -1,18 +1,7 @@
-# ServiceLater from the published image: Postgres and one container doing every role, nothing built and no checkout
-# needed; docs/install.md walks through it. Download this file and .env.example (as .env) into an empty folder, fill
-# in the .env, then:
-#
-#   docker compose -f docker-compose.ghcr.yml --env-file .env up -d
-#
-# The app listens on port 8080. Upgrading: change SL_IMAGE (or the version below) and run the same command again;
-# the server migrates the database and upgrades the bundled apps at startup. Take a snapshot first (Admin -> Backups).
-#
-# HTTPS: for automatic Let's Encrypt set SL_TLS=auto and SL_DOMAIN=<host> in the .env, add SL_ADDR: ":8443" to the
-# app's environment and change its ports to ["443:8443"]. The certificate is issued over 443 (TLS-ALPN), so nothing
-# listens on 80. Or terminate TLS in front (a load balancer or your own proxy) and leave SL_TLS=off.
-#
-# Podman: podman-compose leaves ${VAR:-default} unexpanded when VAR is missing from the env file, so with Podman put
-# every variable used below in the .env, SL_IMAGE included.
+# Postgres and the released ServiceLater image. See README.md for first sign-in.
+# Set COMPOSE_PROJECT_NAME for another instance on the same host or to reuse an existing stack.
+name: servicelater-app
+
 services:
   db:
     image: docker.io/library/postgres:17

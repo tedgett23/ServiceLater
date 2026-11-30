@@ -4,7 +4,7 @@
 # then everything removed again, volumes included. COMPOSE picks the tool: "docker compose" (default) or podman-compose.
 # TOPOLOGY=split runs the same checks against the split-role stack (web, api and worker as separate containers), so the
 # proxy, the standalone api and the standalone worker's jobs (snapshots, clone packages and downloads) are proven to be wired.
-# TOPOLOGY=ghcr runs them against docker-compose.ghcr.yml, the file for installing from the published image (set SL_IMAGE
+# TOPOLOGY=ghcr runs them against the root compose.yaml, the file for installing from the published image (set SL_IMAGE
 # to the image to prove; the release workflow does this after pushing).
 # Every variable the Compose file reads is written out: podman-compose leaves ${VAR:-default} as it is when VAR is unset.
 set -euo pipefail
@@ -12,9 +12,9 @@ here=$(cd "$(dirname "$0")" && pwd)
 compose=${COMPOSE:-docker compose}
 topology=${TOPOLOGY:-aio}
 case $topology in
-aio) file=docker-compose.yml; logs=app; skip_pull= ;;
-split) file=docker-compose.split.yml; logs="web api worker"; skip_pull=1 ;; # the pull needs the worker to reach the api over loopback
-ghcr) file=docker-compose.ghcr.yml; logs=app; skip_pull= ;;
+aio) file="$here/compose/compose.build.yaml"; logs=app; skip_pull= ;;
+split) file="$here/compose/compose.split.yaml"; logs="web api worker"; skip_pull=1 ;; # the pull needs the worker to reach the api over loopback
+ghcr) file="$here/../compose.yaml"; logs=app; skip_pull= ;;
 *) echo "TOPOLOGY must be aio, split or ghcr" >&2; exit 2 ;;
 esac
 port=8080 # the Compose file publishes 8080
@@ -30,7 +30,7 @@ SL_IMAGE=${SL_IMAGE:-servicelater:latest}
 SL_TLS=off
 SL_DOMAIN=
 ENV
-stack() { $compose -p "slreleasecheck-$topology" -f "$here/compose/$file" --env-file "$env" "$@"; }
+stack() { $compose -p "slreleasecheck-$topology" -f "$file" --env-file "$env" "$@"; }
 cleanup() { stack down -v >/dev/null 2>&1 || true; rm -r "$work"; }
 trap cleanup EXIT
 

@@ -3,7 +3,7 @@
 Configuration items: what the services, systems and devices are, how they depend on each other, and which tickets
 are about them. See docs/apps-platform.md §8.2.
 
-First-party ServiceLater app. Same structure and install path as any third-party app (see §11 of the MVP doc).
+ServiceLater installs this app at startup. See [how to customize a bundled app](../README.md#customize-an-app).
 
 ## What it ships
 

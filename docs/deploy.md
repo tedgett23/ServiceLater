@@ -1,58 +1,32 @@
-# Deploying ServiceLater
+# Deployment reference
 
-A new installation from the published image is walked through step by step in [install.md](install.md); this page
-is the reference behind it.
+The [quickstart](../README.md#quickstart-with-docker) runs PostgreSQL 17 and ServiceLater on a single host. The same image can serve the UI, API, and background jobs together or run each role separately. The [production setup guide](install.md) covers HTTPS, instance settings, and people.
 
-One image, one binary, every role: `web` (the UI, and a proxy to the API), `api` (REST and live updates), `worker`
-(rules, workflows, SLA timers, email, file clean-up). Postgres 17 is the only other service. The first-party apps are
-inside the binary and are installed and upgraded at startup; migrations run at startup too, one instance at a time.
+## Choose a Compose stack
 
-## The image
+Run these commands from the repository root after filling in `.env`.
 
-Each release is published as `ghcr.io/tedgett23/servicelater` for linux/amd64 and linux/arm64, tagged with its
-version (`0.4.1`), its minor line (`0.4`) and, for the newest release, `latest`. Pin a version in production rather
-than following `latest`. `deploy/compose/docker-compose.ghcr.yml` runs it (below); with the other Compose files, set
-`SL_IMAGE=ghcr.io/tedgett23/servicelater:0.4.1` in `.env`.
+| Use case | Command |
+| --- | --- |
+| Published release, all roles together | `docker compose up -d` |
+| Build and run this checkout | `SL_IMAGE=servicelater:latest docker compose -f deploy/compose/compose.build.yaml --env-file .env up -d --build` |
+| Separate web, API, and worker services | `docker compose -f deploy/compose/compose.split.yaml --env-file .env up -d --scale api=3` |
 
-`.github/workflows/release.yml` publishes it when a release tag is pushed (or, for an existing tag, from the Actions
-tab: Run workflow). It checks that the tag matches `apps.PlatformVersion`, builds the image, runs the release check
-against it all in one and split, and only then pushes both platforms; then it pulls what it pushed and runs the
-release check once more in `docker-compose.ghcr.yml`'s stack.
+The root [compose.yaml](../compose.yaml) pins a released image for linux/amd64 and linux/arm64. Override it with `SL_IMAGE` in `.env`. The source-build and split files default to `servicelater:latest` from this checkout. Set a local tag explicitly when building so your new image has a local name. To deploy the published release in the split stack, set `SL_IMAGE` to its full registry name and version.
 
-To build one yourself instead (the Compose files fall back to building from the checkout when `SL_IMAGE` is not set):
+In a split deployment, route traffic to the web service, which proxies `/api` and `/ws` to the API, or route those paths directly at your load balancer. Share the JWT and secrets keys across replicas. API and worker processes need the same app overrides and attachment and snapshot storage. The split stack shares named volumes on one host. Across hosts, use shared storage for the local app layer and shared storage or S3 for files. `SL_WORKER_CONCURRENCY` controls how many background jobs each process runs at once (default 4).
 
-```sh
-make image                                      # docker; tags servicelater:<commit> and servicelater:latest
-make image CONTAINER=podman BUILD_FLAGS=--network=host   # podman where builds cannot reach the network themselves
-```
+For Podman, see the [install notes](install.md#install-without-a-checkout). Use an absolute path for `-f` and set `SL_IMAGE` explicitly for the stack you're running. The tested podman-compose 1.3 ignores `--scale`.
 
-It runs as a non-root user (65532) on distroless, 40-odd MB. `servicelater version` prints the version and the
-commit it was built from; the server logs it at startup. Keep the Go version in the Dockerfile in step with the `go`
-line of `backend/go.mod` (the image's Go never downloads a newer one).
+## Keeping existing volumes
 
-## Docker Compose (or Podman Compose)
+Compose groups containers and named volumes by project name. The new root file defaults to `servicelater-app`. If you previously downloaded `docker-compose.ghcr.yml` or ran a stack under `deploy/compose/`, preserve its project name before switching files, even if the installation directory stays the same.
 
-Copy `.env.example` to `.env` and fill in at least `POSTGRES_PASSWORD`, `SL_JWT_SECRET` (`openssl rand -base64 48`)
-and `SL_SECRETS_KEY` (`servicelater secrets gen-key`, or the image: `docker run --rm servicelater secrets gen-key`).
-Keep a copy of the secrets key: the mail server password, S3 keys and single sign-on client secrets cannot be read
-without it.
+1. Use `docker compose ls` to find the running instance's **NAME**. For a stopped instance, inspect the labels of its existing database volume with `docker volume inspect <volume>` and look for `com.docker.compose.project`.
+2. Keep the original `.env`, keys, and passwords. Set `COMPOSE_PROJECT_NAME` in that file to the exact old name (or keep using the same `-p` flag). With podman-compose 1.3, pass `-p <old-name>` on every command to override the manifest name. Carry over any custom ports, mounts, and TLS settings from the old manifest.
+3. Check `docker compose config --volumes` and `docker compose ps -a` with the new file. For an existing all-in-one installation, the latter should list the original containers if they still exist. Run `docker compose up -d` and check an existing ticket or attachment.
 
-- **From the published image** (`deploy/compose/docker-compose.ghcr.yml`, the way to install): Postgres and
-  ServiceLater, nothing built, no checkout. Put that file and `.env.example` (as `.env`) in an empty folder, fill in
-  the `.env`, then `docker compose -f docker-compose.ghcr.yml --env-file .env up -d`. It runs the release named in
-  the file unless `SL_IMAGE` says otherwise; upgrade by changing it and running the same command. The bootstrap admin
-  is created while there are no users: remove `SL_BOOTSTRAP_ADMIN_*` from the `.env` after signing in, then set the
-  instance's name and environment (Admin → Instance), the base URL and mail (Admin → Email), storage and a backup
-  schedule.
-- **All in one, built here** (`deploy/compose/docker-compose.yml`): `docker compose -f deploy/compose/docker-compose.yml --env-file
-  .env up -d`. The app on port 8080; Postgres, attachments, apps-local and certificates on named volumes.
-- **Split** (`deploy/compose/docker-compose.split.yml`): `web`, `api` and `worker` as their own containers, scaled
-  independently (`--scale api=3`). Every api and worker needs the same `SL_JWT_SECRET` and `SL_SECRETS_KEY`, and the
-  same attachments folder (a shared volume, NFS or EFS; or S3 from Admin → Storage).
-- Behind a proxy or load balancer that terminates TLS, set the base URL (Admin → Email → Base URL): email links and
-  the single sign-on redirect address are built from it. Or let the binary do TLS itself (`SL_TLS=auto`).
-- The server waits up to a minute for Postgres at startup, so it does not matter which comes up first. Both
-  services restart unless stopped.
+For multiple independent installations on a host, give each its own project name and host port. `docker compose down` keeps named volumes. Adding `-v` deletes them, including the database, attachments, snapshots, certificates, and local app overrides.
 
 ## The database
 
@@ -69,21 +43,19 @@ Postgres 17. The user in the connection string owns the database and runs the mi
 
 `deploy/smoke.sh` runs a query, so `make release-check` fails if any of this is missing.
 
-## Before a release
-
-`make release-check` builds the image, starts a fresh all-in-one stack from it with throwaway secrets, runs
-`deploy/smoke.sh` (sign-in, filing, SLA clocks, search, a SQL query, problems, an attachment through the volume, an API key, the API
-reference) and removes the stack and its volumes. With Podman: `make release-check CONTAINER=podman
-COMPOSE=podman-compose BUILD_FLAGS=--network=host`. `deploy/smoke.sh <url> <admin email> <password>` also runs
-against any test deployment; it creates records, so not against production.
-
 ## Upgrading
 
-Pull or build the new image and `up -d` again with the same volumes. On startup the server applies the new
-migrations (under an advisory lock, so replicas take turns) and upgrades the bundled apps; an operator's own changes
-in apps-local are kept. Upgrading a split deployment: start the new api and worker; old replicas keep serving until
-replaced. **Take a snapshot first** (Admin → Backups, or `servicelater snapshot create`); migrations can be rolled back
-(`goose down`) but a backup is the plan.
+Read the release notes and take a snapshot in **Admin → Backups** before upgrading. Set `SL_IMAGE` in the original `.env` to the full image name and new version, then run these commands from the installation directory.
+
+```sh
+docker compose pull
+docker compose up -d
+docker compose exec app /servicelater version
+```
+
+The server migrates the database under an advisory lock and upgrades bundled apps on startup. The `apps-local` volume keeps your local overrides. For split deployments, use the split Compose file and replace the API and worker replicas with the new image.
+
+Databases created with the pre-consolidation migrations, including v0.2.0, cannot upgrade in place to the consolidated schema. Preserve your original database and backups when planning that migration.
 
 ## Rate limits
 
@@ -170,26 +142,3 @@ S3, so you can restore to any second. In outline, for the Compose stack's `db` s
    `--type=time --target="2026-11-24 09:15:00+00"` for a moment), start Postgres, then the servers.
 
 pgBackRest's own documentation covers encryption, retention and S3 in full. Test a restore before you need one.
-
-## Verified (2026-11-17, Podman 5.4 and podman-compose 1.3 on Debian 13)
-
-- A fresh all-in-one stack: migrations, the seven bundled apps, the bootstrap admin; then sign-in, filing, SLA
-  clocks, search in descriptions, problems, an attachment through the server's upload URLs into the volume, a service
-  account's API key, the API reference. A restart on the same volumes changes nothing and keeps everything.
-- The split stack through the web role, with a second api replica accepting the first one's sessions, the worker
-  resolving a problem's incidents, and live updates over WebSocket through the web role's proxy.
-- An upgrade from 09b7049 (migration 41) to the current image on a populated database: migrations 42-50 applied, a
-  bundled app upgraded and a new one installed, and the old records, attachment, users and numbering intact.
-
-**Migrations were consolidated on 2026-11-18** (before any real deployment): the 56 files that grew with the code
-became 16, one per area (`backend/db/migrations/00001_foundation.sql` to `00016_sign_in.sql`), building the same
-schema. They were consolidated again for the end of the MVP on 2026-11-25: the 26 files by then became 18
-(`00001_foundation.sql` to `00018_backup_clone.sql`), each area's later additions folded into its file, building the
-same schema as before (compared with `pg_dump --schema-only`). A database made by older files, a v0.2.0 one included,
-cannot be upgraded by the new ones: create it again (`DROP DATABASE ... WITH (FORCE)`, `CREATE DATABASE ... OWNER
-servicelater`) and let the server migrate it. From here on migrations are additive again.
-
-Podman notes: it needs fully qualified image names (`docker.io/library/postgres:17`, as the Compose files now say);
-podman-compose ignores `--scale`, does not wait for health checks (the server's wait covers that), and leaves
-`${VAR:-default}` unexpanded when VAR is not in the env file (so keep every variable of `.env.example` in `.env`); in a container
-without `/dev/net/tun`, builds need `--network=host`.

@@ -3,13 +3,16 @@
 # The source revision stamped into the binary (servicelater version).
 COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null)
 
+DEV_PROJECT ?= servicelater-dev
+DEV_COMPOSE = $(COMPOSE) -p "$(DEV_PROJECT)" -f "$(CURDIR)/deploy/dev/compose.yaml"
+
 dev-db:
-	docker compose -f docker-compose.dev.yml up -d db
+	$(DEV_COMPOSE) up -d db
 
 # Creates the scratch database `make test` needs in a dev Postgres whose volume predates it (a new volume gets it from
 # deploy/dev/init-test-db.sql). Safe to repeat.
 dev-test-db:
-	docker compose -f docker-compose.dev.yml exec -T db psql -U servicelater -d servicelater -v ON_ERROR_STOP=1 < deploy/dev/init-test-db.sql
+	$(DEV_COMPOSE) exec -T db psql -U servicelater -d servicelater -v ON_ERROR_STOP=1 < deploy/dev/init-test-db.sql
 
 # Dev-only secret and admin; never reuse these outside a laptop.
 dev-backend:

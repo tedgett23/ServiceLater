@@ -1,7 +1,7 @@
 # One image for every role. Build context: repo root.
 # The web and Go stages run on the builder's own platform and the Go stage cross-compiles for the target, so a
 # multi-platform build (linux/amd64,linux/arm64; .github/workflows/release.yml) emulates nothing but the final copy.
-FROM --platform=$BUILDPLATFORM node:22 AS web
+FROM --platform=$BUILDPLATFORM node:24 AS web
 WORKDIR /src/web
 COPY web/package*.json ./
 RUN npm ci

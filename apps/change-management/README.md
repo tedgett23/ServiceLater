@@ -2,8 +2,7 @@
 
 Change requests with approval workflows, risk assessment and change calendar. (P0)
 
-First-party ServiceLater app, installed at startup. Same structure and install path as any third-party app (see §11
-of the MVP doc). Change anything here for one install in `local/`, never by editing `default/`.
+ServiceLater installs this app at startup. See [how to customize a bundled app](../README.md#customize-an-app) for instance-specific changes.
 
 ## The process (`lifecycles/change.yaml`)
 

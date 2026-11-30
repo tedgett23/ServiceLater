@@ -2,7 +2,7 @@
 
 The knowledge base: articles people search, read and link to tickets (docs/apps-platform.md §8.3).
 
-First-party ServiceLater app. Same structure and install path as any third-party app (see §11 of the MVP doc).
+ServiceLater installs this app at startup. See [how to customize a bundled app](../README.md#customize-an-app).
 
 Articles themselves are data people write in ServiceLater, not definitions: this app ships who looks after them.
 
