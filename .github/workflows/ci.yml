@@ -41,10 +41,12 @@ jobs:
         with:
           working-directory: backend
           install-only: true
-      # Lint, Go tests, web unit tests, Svelte checks. The database tests must run: fail if they were skipped.
+      # Lint, Go tests, web unit tests, Svelte checks. The database tests must run: fail if they were skipped. The
+      # migration tests make throwaway databases (FreshDatabase) and skip themselves when the role lacks CREATEDB, so a
+      # skip here means the integration job's database or role privileges are wrong.
       - run: make check
       - name: Database tests were not skipped
-        run: cd backend && go test -count=1 -p 1 -run 'TestEveryTableIsResetOrRetained|TestAPanickingCallbackReleasesItsConnection|TestConcurrentStudioSaves' -v ./internal/dbtest ./internal/db ./internal/apps | tee /tmp/db-tests.log; ! grep -q -- '--- SKIP' /tmp/db-tests.log
+        run: cd backend && go test -count=1 -p 1 -run 'TestEveryTableIsResetOrRetained|TestAPanickingCallbackReleasesItsConnection|TestConcurrentStudioSaves|TestMigrationsGoDownAndUpAgain|TestEveryTableHasRowLevelSecurity|TestMigrateIsIdempotent' -v ./internal/dbtest ./internal/db ./internal/apps | tee /tmp/db-tests.log; ! grep -q -- '--- SKIP' /tmp/db-tests.log
       - run: make apps-validate
       - run: npx playwright install --with-deps chromium
         working-directory: web
