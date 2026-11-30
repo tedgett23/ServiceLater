@@ -1,5 +1,8 @@
 # Deploying ServiceLater
 
+A new installation from the published image is walked through step by step in [install.md](install.md); this page
+is the reference behind it.
+
 One image, one binary, every role: `web` (the UI, and a proxy to the API), `api` (REST and live updates), `worker`
 (rules, workflows, SLA timers, email, file clean-up). Postgres 17 is the only other service. The first-party apps are
 inside the binary and are installed and upgraded at startup; migrations run at startup too, one instance at a time.

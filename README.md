@@ -10,6 +10,12 @@ A fast, modern ITSM platform. See [docs/](docs/README.md) for the design notes a
 | `deploy/` | Docker Compose (AIO and split) |
 | `docs/` | Design notes and decisions |
 
+## Installing
+
+[docs/install.md](docs/install.md) walks through a new installation from the published image
+(`ghcr.io/tedgett23/servicelater`) with Docker Compose, from an empty machine to an instance ready for people. Other
+ways to deploy are in [docs/deploy.md](docs/deploy.md).
+
 ## Dev
 
     make dev-db        # Postgres (skip if you already have one)
