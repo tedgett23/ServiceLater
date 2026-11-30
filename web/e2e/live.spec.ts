@@ -79,6 +79,12 @@ test.describe('live updates', () => {
 		});
 		await openTicket(lena.page, t.number);
 		await expect.poll(() => socket !== undefined).toBe(true);
+		// Regressed (flaky under the full suite): a routed socket exists before the page's onopen, and onopen emits
+		// `connected`, which refetches a ticket loaded before it (TicketDetail). Muting before then let that refetch
+		// bring in the move below, so "still stale" failed. An event that has arrived proves onopen has happened.
+		const renamed = `${t.title} (live)`;
+		await api(agent.context, 'patch', `/api/v1/tickets/${t.id}`, { title: renamed });
+		await expect(lena.page.getByRole('heading', { name: renamed })).toBeVisible();
 
 		// An event that never arrives, as if the network had dropped it.
 		muted = true;
