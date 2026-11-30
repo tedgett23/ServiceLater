@@ -72,7 +72,7 @@ func (h *handlers) testConditions(w http.ResponseWriter, r *http.Request) {
 			User: &expr.User{ID: u.ID.String(), Name: u.Name, Email: u.Email, Role: u.Role}}
 		for _, src := range req.Expressions {
 			res := conditionResultDTO{}
-			prog, err := env.Compile(src)
+			prog, err := env.Preview(src)
 			if err == nil {
 				var v bool
 				if v, err = prog.Eval(r.Context(), in); err == nil {

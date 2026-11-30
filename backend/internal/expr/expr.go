@@ -576,6 +576,19 @@ func (e *Env) compile(source string, want *cel.Type) (*Program, error) {
 	if p, ok := e.cache.Load(key); ok {
 		return p.(*Program), nil
 	}
+	p, err := e.build(source, want)
+	if err != nil {
+		return nil, err
+	}
+	e.cache.Store(key, p)
+	return p, nil
+}
+
+// Preview compiles a condition without keeping it. An editor's "try it" runs expressions that are never saved, and
+// the cache of compiled programs, kept for definitions evaluated again and again, has no bound.
+func (e *Env) Preview(source string) (*Program, error) { return e.build(source, cel.BoolType) }
+
+func (e *Env) build(source string, want *cel.Type) (*Program, error) {
 	src := strings.TrimSpace(source)
 	switch {
 	case src == "":
@@ -620,9 +633,7 @@ func (e *Env) compile(source string, want *cel.Type) (*Program, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &Program{prg: prg, Source: src, names: names, counts: counts, reads: recordReads(a)}
-	e.cache.Store(key, p)
-	return p, nil
+	return &Program{prg: prg, Source: src, names: names, counts: counts, reads: recordReads(a)}, nil
 }
 
 // countNames lists the lookups an expression reads. They must be written lookups.name (or lookups['name']), so the
