@@ -6,6 +6,18 @@ inside the binary and are installed and upgraded at startup; migrations run at s
 
 ## The image
 
+Each release is published as `ghcr.io/tedgett23/servicelater` for linux/amd64 and linux/arm64, tagged with its
+version (`0.4.0`), its minor line (`0.4`) and, for the newest release, `latest`. Pin a version in production rather
+than following `latest`. `deploy/compose/docker-compose.ghcr.yml` runs it (below); with the other Compose files, set
+`SL_IMAGE=ghcr.io/tedgett23/servicelater:0.4.0` in `.env`.
+
+`.github/workflows/release.yml` publishes it when a release tag is pushed (or, for an existing tag, from the Actions
+tab: Run workflow). It checks that the tag matches `apps.PlatformVersion`, builds the image, runs the release check
+against it all in one and split, and only then pushes both platforms; then it pulls what it pushed and runs the
+release check once more in `docker-compose.ghcr.yml`'s stack.
+
+To build one yourself instead (the Compose files fall back to building from the checkout when `SL_IMAGE` is not set):
+
 ```sh
 make image                                      # docker; tags servicelater:<commit> and servicelater:latest
 make image CONTAINER=podman BUILD_FLAGS=--network=host   # podman where builds cannot reach the network themselves
@@ -22,7 +34,14 @@ and `SL_SECRETS_KEY` (`servicelater secrets gen-key`, or the image: `docker run 
 Keep a copy of the secrets key: the mail server password, S3 keys and single sign-on client secrets cannot be read
 without it.
 
-- **All in one** (`deploy/compose/docker-compose.yml`): `docker compose -f deploy/compose/docker-compose.yml --env-file
+- **From the published image** (`deploy/compose/docker-compose.ghcr.yml`, the way to install): Postgres and
+  ServiceLater, nothing built, no checkout. Put that file and `.env.example` (as `.env`) in an empty folder, fill in
+  the `.env`, then `docker compose -f docker-compose.ghcr.yml --env-file .env up -d`. It runs the release named in
+  the file unless `SL_IMAGE` says otherwise; upgrade by changing it and running the same command. The bootstrap admin
+  is created while there are no users: remove `SL_BOOTSTRAP_ADMIN_*` from the `.env` after signing in, then set the
+  instance's name and environment (Admin → Instance), the base URL and mail (Admin → Email), storage and a backup
+  schedule.
+- **All in one, built here** (`deploy/compose/docker-compose.yml`): `docker compose -f deploy/compose/docker-compose.yml --env-file
   .env up -d`. The app on port 8080; Postgres, attachments, apps-local and certificates on named volumes.
 - **Split** (`deploy/compose/docker-compose.split.yml`): `web`, `api` and `worker` as their own containers, scaled
   independently (`--scale api=3`). Every api and worker needs the same `SL_JWT_SECRET` and `SL_SECRETS_KEY`, and the
