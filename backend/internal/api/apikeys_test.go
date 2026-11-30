@@ -157,7 +157,7 @@ func TestANarrowedKeyDoesOnlyWhatItIsNarrowedTo(t *testing.T) {
 // authz.Narrow (Go) and app_narrow_permissions (SQL) agree.
 func TestNarrowingMatchesTheDatabase(t *testing.T) {
 	_, pool, _ := setupApps(t)
-	// !private:secret_thing: a custom app's type the wildcard does not cover for this person (00020_private_types).
+	// !private:secret_thing: a custom app's type the wildcard does not cover for this person (00007_records).
 	perms := []string{"!private:secret_thing", "comments:internal", "records:create:incident", "records:read:*", "records:update:change", "users:read"}
 	for _, scopes := range [][]string{
 		{"records:read:secret_thing"},

@@ -27,6 +27,61 @@ CREATE TABLE task_types (
 ALTER TABLE task_types ENABLE ROW LEVEL SECURITY;
 CREATE POLICY task_types_select ON task_types FOR SELECT TO servicelater_app USING (true);
 
+-- Private custom record types (docs/apps-platform.md §9.6): a custom app's record types are seen through the wildcard
+-- records:<verb>:* only by people holding a role its admins chose (admin, until they choose), or by everyone whose role
+-- covers every type when they say so; explicit records:<verb>:<type> grants always count. app_permissions_of adds a
+-- !private:<type> marker for each type the wildcard does not cover for the person, and every check that reads the
+-- wildcard (app_can_record, app_user_can_record in 00004_access, app_can_cover and app_narrow_permissions in
+-- 00016_sign_in, query.records in 00017_query, and authz.Set.CanRecord in Go) honours it, so the rule is worked out
+-- once, per transaction, from the same permissions as before. app_permissions_of is defined in 00004_access, before
+-- task_types exists, and replaced here with the markers added.
+CREATE TABLE app_record_access (
+    -- No foreign key: the choice outlives an uninstall, so a reinstalled app, or a retired type's records, are seen
+    -- as an admin said, not reset to admins only.
+    app_name   text PRIMARY KEY,
+    -- roles: only the roles below see its records through the wildcard; everyone: whoever holds it does.
+    visibility text NOT NULL DEFAULT 'roles' CHECK (visibility IN ('roles', 'everyone')),
+    roles      text[] NOT NULL DEFAULT '{admin}',
+    updated_by uuid REFERENCES users (id) ON DELETE SET NULL,
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE app_record_access ENABLE ROW LEVEL SECURITY;
+-- Everyone signed in may read who sees which app's records (the navigation and pickers explain it); changing it
+-- changes who sees records, so it takes roles:manage, as restricting a group does.
+CREATE POLICY app_record_access_select ON app_record_access FOR SELECT TO servicelater_app USING (app_current_user_id() IS NOT NULL);
+CREATE POLICY app_record_access_insert ON app_record_access FOR INSERT TO servicelater_app WITH CHECK (app_can('roles:manage'));
+CREATE POLICY app_record_access_update ON app_record_access FOR UPDATE TO servicelater_app USING (app_can('roles:manage'));
+CREATE POLICY app_record_access_delete ON app_record_access FOR DELETE TO servicelater_app USING (app_can('roles:manage'));
+
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION app_permissions_of(p_user uuid) RETURNS text[]
+    LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
+    AS $$
+    SELECT coalesce(array_agg(DISTINCT perm ORDER BY perm), '{}')
+    FROM users u
+    JOIN LATERAL (
+        SELECT unnest(r.permissions) AS perm FROM roles r WHERE r.name = u.role AND u.app_name IS NULL
+        UNION
+        SELECT unnest(r.permissions) FROM role_grants g JOIN roles r ON r.name = g.role
+        WHERE u.app_name IS NULL
+          AND (g.user_id = u.id OR g.group_id IN (SELECT m.group_id FROM group_members m WHERE m.user_id = u.id))
+        UNION
+        SELECT jsonb_array_elements_text(a.manifest -> 'permissions') FROM apps a
+        WHERE a.name = u.app_name AND jsonb_typeof(a.manifest -> 'permissions') = 'array'
+        UNION
+        -- A custom app's record types are private unless its admins say otherwise (app_record_access): the
+        -- wildcard records:<verb>:* covers one only for people holding a role the app's access names. The marker
+        -- says it does not cover it for this person; explicit records:<verb>:<type> grants still count.
+        SELECT '!private:' || tt.type FROM task_types tt
+        LEFT JOIN app_record_access a ON a.app_name = tt.owner_app
+        WHERE tt.owner_app IS NOT NULL
+          AND coalesce(a.visibility, 'roles') = 'roles'
+          AND NOT (coalesce(a.roles, '{admin}') && app_roles_of(u.id))
+    ) p ON true
+    WHERE u.id = p_user AND u.deactivated_at IS NULL;
+$$;
+-- +goose StatementEnd
+
 -- Each type numbers its records independently: INC1, INC2 ... and CHG1, CHG2 ... An app's type can be removed and
 -- defined again (tests do), so a sequence left behind is reused, not an error.
 -- +goose StatementBegin
@@ -427,6 +482,27 @@ DROP FUNCTION app_user_sees_task(uuid, text, uuid, uuid, uuid);
 DROP FUNCTION app_sees_task(uuid, text, uuid, uuid, uuid, boolean);
 DROP FUNCTION app_mark_saving(uuid);
 DROP FUNCTION app_anyone_may_file(text);
+-- Back to 00004_access's app_permissions_of, without the private-type markers.
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION app_permissions_of(p_user uuid) RETURNS text[]
+    LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
+    AS $$
+    SELECT coalesce(array_agg(DISTINCT perm ORDER BY perm), '{}')
+    FROM users u
+    JOIN LATERAL (
+        SELECT unnest(r.permissions) AS perm FROM roles r WHERE r.name = u.role AND u.app_name IS NULL
+        UNION
+        SELECT unnest(r.permissions) FROM role_grants g JOIN roles r ON r.name = g.role
+        WHERE u.app_name IS NULL
+          AND (g.user_id = u.id OR g.group_id IN (SELECT m.group_id FROM group_members m WHERE m.user_id = u.id))
+        UNION
+        SELECT jsonb_array_elements_text(a.manifest -> 'permissions') FROM apps a
+        WHERE a.name = u.app_name AND jsonb_typeof(a.manifest -> 'permissions') = 'array'
+    ) p ON true
+    WHERE u.id = p_user AND u.deactivated_at IS NULL;
+$$;
+-- +goose StatementEnd
+DROP TABLE app_record_access;
 DROP TABLE task_types;
 DROP FUNCTION task_types_create_sequence();
 -- The numbering sequences task_types_create_sequence made.

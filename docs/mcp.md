@@ -207,7 +207,7 @@ Any client that speaks Streamable HTTP and can send a header works the same way.
   filtered by permission, read-only setting, internal-only comments, a workflow saved and a rule edited over MCP, RLS
   through MCP, resources and prompts, forms/catalog/SLA tools), `web/e2e/mcp.spec.ts` (the admin page and a key
   connecting), and `deploy/smoke.sh` (off by default, then a tool call).
-- The rule tools need the rule editor and `rules:edit` (`00019_rules_edit`), described in docs/apps-platform.md §6.8.
+- The rule tools need the rule editor and `rules:edit` (`00004_access`), described in docs/apps-platform.md §6.8.
 
 ## 8. Later
 

@@ -62,7 +62,8 @@ CREATE POLICY api_keys_select ON api_keys FOR SELECT TO servicelater_app USING (
 
 -- What permissions are left of perms once narrowed to scopes. A scope the holder has is kept; records:<verb>:<type>
 -- is kept when they may do it to every type; records:<verb>:* keeps only the record permissions of that verb they
--- have. Never more than perms allow. authz.Narrow is the same in Go (TestNarrowingMatchesTheDatabase).
+-- have. Never more than perms allow, and a type the wildcard does not cover (a !private:<type> marker, 00007_records)
+-- stays not covered. authz.Narrow is the same in Go (TestNarrowingMatchesTheDatabase).
 -- +goose StatementBegin
 CREATE FUNCTION app_narrow_permissions(p_perms text[], p_scopes text[]) RETURNS text[]
     LANGUAGE sql IMMUTABLE PARALLEL SAFE
@@ -72,11 +73,15 @@ CREATE FUNCTION app_narrow_permissions(p_perms text[], p_scopes text[]) RETURNS 
         SELECT s AS x FROM unnest(p_scopes) s
          WHERE s = ANY (p_perms)
             OR (s LIKE 'records:%:%' AND split_part(s, ':', 3) <> '*'
-                AND 'records:' || split_part(s, ':', 2) || ':*' = ANY (p_perms))
+                AND 'records:' || split_part(s, ':', 2) || ':*' = ANY (p_perms)
+                AND NOT ('!private:' || split_part(s, ':', 3)) = ANY (p_perms))
         UNION
         SELECT p FROM unnest(p_scopes) s
           JOIN unnest(p_perms) p ON s LIKE 'records:%:*' AND split_part(s, ':', 3) = '*'
                                 AND p LIKE 'records:' || split_part(s, ':', 2) || ':%'
+        UNION
+        -- What a wildcard does not cover stays not covered, however the key is narrowed.
+        SELECT p FROM unnest(p_perms) p WHERE p LIKE '!private:%'
     ) y
 $$;
 -- +goose StatementEnd
@@ -97,13 +102,15 @@ END
 $$;
 -- +goose StatementEnd
 
--- Whether the caller (app.permissions) covers a permission: the same, or the wildcard over its record type.
+-- Whether the caller (app.permissions) covers a permission: the same, or the wildcard over its record type unless
+-- the type is private to them (!private:<type>).
 -- +goose StatementBegin
 CREATE FUNCTION app_can_cover(p_perm text) RETURNS boolean
     LANGUAGE sql STABLE
     AS $$
     SELECT app_can(p_perm)
-        OR (p_perm LIKE 'records:%:%' AND app_can('records:' || split_part(p_perm, ':', 2) || ':*'))
+        OR (p_perm LIKE 'records:%:%' AND app_can('records:' || split_part(p_perm, ':', 2) || ':*')
+            AND NOT app_can('!private:' || split_part(p_perm, ':', 3)))
 $$;
 -- +goose StatementEnd
 

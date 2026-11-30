@@ -16,7 +16,7 @@ import (
 	"github.com/servicelater/servicelater/backend/internal/db/dbgen"
 )
 
-// Who sees a custom app's records (docs/apps-platform.md §9.6, migration 00020_private_types). A custom app's record
+// Who sees a custom app's records (docs/apps-platform.md §9.6, migration 00007_records). A custom app's record
 // types are private: the wildcard records:<verb>:* covers them only for people holding one of the roles its admins
 // chose (admin, until they choose), or for everyone holding it once they say so. Grants that name a type (an app's
 // own roles usually do) always count. It is per app, never one switch for every app.

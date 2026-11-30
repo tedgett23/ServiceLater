@@ -155,7 +155,8 @@ CREATE VIEW query.records WITH (security_barrier) AS
            t.created_at, t.updated_at
     FROM app_query_identity() me
     JOIN tasks t ON t.requester_id = me.user_id
-        OR ((position(',records:read:' || t.type || ',' IN me.perms) > 0 OR position(',records:read:*,' IN me.perms) > 0)
+        OR ((position(',records:read:' || t.type || ',' IN me.perms) > 0
+             OR (position(',records:read:*,' IN me.perms) > 0 AND position(',!private:' || t.type || ',' IN me.perms) = 0))
             AND (t.assignment_group_id IS NULL
                  OR t.assignee_id = me.user_id
                  OR position(',' || t.assignment_group_id::text || ',' IN me.hidden) = 0))

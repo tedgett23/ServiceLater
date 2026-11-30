@@ -848,7 +848,7 @@ to looping and record editing**; HTTP is the dedicated `http.request` step, neve
 
 Rules are edited in the browser like workflows (§7.7), into the app's studio layer, so a change survives upgrades and
 can be undone. **Rules** in the navigation lists every installed rule by app, for anyone who holds
-`workflows:read_all` or `rules:edit`; `rules:edit` (admins; `00019_rules_edit`) changes them, and a new or changed
+`workflows:read_all` or `rules:edit`; `rules:edit` (admins; `00004_access`) changes them, and a new or changed
 `script` action needs `scripts:edit` as well (§6.7). New rule asks for the record type, the app (its templates and
 workflows are what the rule can name; an async rule acts as it) and a name.
 
@@ -1951,7 +1951,7 @@ app's admins chose, admins until they choose; or, when they say so, by everyone 
 a type (an app's own roles usually do) always count, and requesters always see their own. Admin → Apps, on each custom
 app that defines types: "Who sees its records": *Only these roles* (a role picker) or *Everyone whose role works every
 record type*; `GET|PUT /api/v1/apps/{name}/record-access` (changing it needs `roles:manage`, as restricting a group
-does). Stored in `app_record_access` (`00020_private_types`; no foreign key, so the choice outlives an uninstall).
+does). Stored in `app_record_access` (`00007_records`; no foreign key, so the choice outlives an uninstall).
 
 How it is enforced, once: `app_permissions_of` adds a marker `!private:<type>` for each such type the wildcard does not
 cover for the person (`app_roles_of`: base role, direct and group grants). Every check of the wildcard honours it:

@@ -63,7 +63,7 @@ CREATE FUNCTION app_seed_builtin_roles() RETURNS void
     AS $$
     INSERT INTO roles (name, label, description, permissions) VALUES
         ('admin', 'Admin', 'Everything, including people, groups and roles.',
-         '{apps:manage,calendars:manage,catalog:manage,cmdb:manage,cmdb:read,comments:delete,comments:internal,forms:manage,freezes:manage,groups:manage,instance:backup,instance:clone,knowledge:publish,knowledge:read_internal,knowledge:write,query:run,records:create:*,records:delete:*,records:read:*,records:update:*,reports:read,restricted:read,roles:manage,scripts:edit,slas:manage,settings:manage,users:manage,users:read,workflows:edit,workflows:read_all,workflows:run}'),
+         '{apps:manage,calendars:manage,catalog:manage,cmdb:manage,cmdb:read,comments:delete,comments:internal,forms:manage,freezes:manage,groups:manage,instance:backup,instance:clone,knowledge:publish,knowledge:read_internal,knowledge:write,query:run,records:create:*,records:delete:*,records:read:*,records:update:*,reports:read,restricted:read,roles:manage,rules:edit,scripts:edit,slas:manage,settings:manage,users:manage,users:read,workflows:edit,workflows:read_all,workflows:run}'),
         ('agent', 'Agent', 'Works tickets of every type: sees, files and edits them, writes internal notes, runs workflows.',
          '{cmdb:read,comments:internal,knowledge:read_internal,knowledge:write,records:create:*,records:read:*,records:update:*,reports:read,users:read,workflows:read_all,workflows:run}'),
         ('end_user', 'End user', 'Files tickets and follows their own.', '{}')
@@ -73,10 +73,29 @@ $$;
 -- +goose StatementEnd
 SELECT app_seed_builtin_roles();
 
+-- The roles a person holds: their base role and the roles granted to them or their groups (none for an app principal).
+-- +goose StatementBegin
+CREATE FUNCTION app_roles_of(p_user uuid) RETURNS text[]
+    LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
+    AS $$
+    SELECT coalesce(array_agg(DISTINCT r), '{}')
+    FROM users u
+    JOIN LATERAL (
+        SELECT u.role AS r WHERE u.app_name IS NULL
+        UNION
+        SELECT g.role FROM role_grants g
+        WHERE u.app_name IS NULL
+          AND (g.user_id = u.id OR g.group_id IN (SELECT m.group_id FROM group_members m WHERE m.user_id = u.id))
+    ) x ON true
+    WHERE u.id = p_user;
+$$;
+-- +goose StatementEnd
+
 -- A person's permissions: their base role, roles granted to them, and roles granted to their groups; an app
 -- principal's come from its manifest (catalog names; the notify: and http: capabilities are declared there too, and
 -- checked by the steps that use them). None when deactivated. SECURITY DEFINER because it is asked about other people
--- too (who may be assigned a ticket).
+-- too (who may be assigned a ticket). 00007_records replaces it once task_types exists, adding the !private:<type>
+-- markers for custom apps' record types (see app_record_access there).
 -- +goose StatementBegin
 CREATE FUNCTION app_permissions_of(p_user uuid) RETURNS text[]
     LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
@@ -103,18 +122,21 @@ CREATE FUNCTION app_user_can(p_user uuid, p_permission text) RETURNS boolean
     AS $$ SELECT p_permission = ANY (app_permissions_of(p_user)) $$;
 -- +goose StatementEnd
 
--- The check every record policy uses: the exact permission, or the same verb for every type.
+-- The check every record policy uses: the exact permission, or the same verb for every type unless the type is one
+-- the wildcard does not cover for this person (a !private:<type> marker, see app_record_access in 00007_records).
 -- +goose StatementBegin
 CREATE FUNCTION app_can_record(p_verb text, p_type text) RETURNS boolean
     LANGUAGE sql STABLE
-    AS $$ SELECT app_can('records:' || p_verb || ':' || p_type) OR app_can('records:' || p_verb || ':*') $$;
+    AS $$ SELECT app_can('records:' || p_verb || ':' || p_type)
+              OR (app_can('records:' || p_verb || ':*') AND NOT app_can('!private:' || p_type)) $$;
 -- +goose StatementEnd
 
 -- +goose StatementBegin
 CREATE FUNCTION app_user_can_record(p_user uuid, p_verb text, p_type text) RETURNS boolean
     LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
     AS $$
-    SELECT perms && ARRAY['records:' || p_verb || ':' || p_type, 'records:' || p_verb || ':*']
+    SELECT ('records:' || p_verb || ':' || p_type) = ANY (perms)
+        OR (('records:' || p_verb || ':*') = ANY (perms) AND NOT (('!private:' || p_type) = ANY (perms)))
     FROM (SELECT app_permissions_of(p_user) AS perms) x
 $$;
 -- +goose StatementEnd
@@ -246,6 +268,7 @@ DROP FUNCTION app_user_can_record(uuid, text, text);
 DROP FUNCTION app_can_record(text, text);
 DROP FUNCTION app_user_can(uuid, text);
 DROP FUNCTION app_permissions_of(uuid);
+DROP FUNCTION app_roles_of(uuid);
 DROP FUNCTION app_seed_builtin_roles();
 DROP POLICY group_members_delete ON group_members;
 DROP POLICY group_members_insert ON group_members;
