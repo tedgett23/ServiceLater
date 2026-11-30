@@ -24,6 +24,21 @@ import (
 	"github.com/servicelater/servicelater/backend/internal/db"
 )
 
+// truncated are the tables Pool empties before every test. CASCADE takes every table that references one of them, so
+// a new table that hangs off these is reset with no change here; a new independent table must be added here or to
+// retained (TestEveryTableIsResetOrRetained).
+var truncated = []string{"tasks", "sessions", "rate_limits", "user_credentials", "users", "apps", "jobs", "action_runs",
+	"workflow_executions", "workflow_schedules", "workflow_webhook_deliveries", "rate_counts", "snapshots",
+	"snapshot_restores", "clone_profiles", "clone_packages", "clone_loads", "clone_pulls", "groups", "sso_providers"}
+
+// retained are the tables Pool deliberately leaves alone, each with the reason.
+var retained = map[string]string{
+	"goose_db_version": "the migrations' own bookkeeping",
+	"task_types":       "reference data seeded by the migrations; DropAppTypes and ResetNumbering put it back",
+	"query_keys":       "the SQL query role's key material, derived once per database",
+	"record_history":   "append-only by design (the app role cannot delete); rows name records by random ids, so old rows never collide",
+}
+
 // Pool needs SL_TEST_DATABASE_URL pointing at a scratch database; its tables are truncated on every call.
 func Pool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
@@ -38,7 +53,7 @@ func Pool(t *testing.T) *pgxpool.Pool {
 	if err := db.Migrate(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, "TRUNCATE tasks, sessions, rate_limits, user_credentials, users, apps, jobs, action_runs, workflow_executions, workflow_schedules, workflow_webhook_deliveries, rate_counts, snapshots, snapshot_restores, clone_profiles, clone_packages, clone_loads, clone_pulls, groups, sso_providers CASCADE"); err != nil {
+	if _, err := pool.Exec(ctx, "TRUNCATE "+strings.Join(truncated, ", ")+" CASCADE"); err != nil {
 		t.Fatal(err)
 	}
 	// A sign-in setting left at "admins only" would refuse every later test's password.
