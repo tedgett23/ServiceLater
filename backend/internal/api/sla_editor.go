@@ -1,7 +1,6 @@
 package api
 
 import (
-	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -160,11 +159,7 @@ func (h *handlers) putSLACalendar(w http.ResponseWriter, r *http.Request) {
 	}
 	c := s.compiled
 	if content != nil || slices.Contains(d.Layers, "studio") {
-		if c, err = h.installStudio(r, app, d.Path, content); err != nil {
-			var pe *problemsError
-			if errors.As(err, &pe) {
-				pe.msg = "the SLA's hours cannot be saved"
-			}
+		if c, err = h.installStudio(r, app, d.Path, content, "the SLA's hours cannot be saved"); err != nil {
 			writeStudioError(w, err)
 			return
 		}
@@ -191,12 +186,8 @@ func (h *handlers) resetSLADef(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, fmt.Sprintf("%s has no changes made here", d.Name))
 		return
 	}
-	c, err := h.installStudio(r, s.compiled.Manifest.Name, d.Path, nil)
+	c, err := h.installStudio(r, s.compiled.Manifest.Name, d.Path, nil, "the change cannot be undone")
 	if err != nil {
-		var pe *problemsError
-		if errors.As(err, &pe) {
-			pe.msg = "the change cannot be undone"
-		}
 		writeStudioError(w, err)
 		return
 	}

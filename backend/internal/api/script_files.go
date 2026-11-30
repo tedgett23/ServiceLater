@@ -145,12 +145,8 @@ func (h *handlers) putScriptFile(w http.ResponseWriter, r *http.Request) {
 		writeStudioError(w, err)
 		return
 	}
-	c, err := h.installStudio(r, app, "scripts/"+name, []byte(req.Source))
+	c, err := h.installStudio(r, app, "scripts/"+name, []byte(req.Source), "the script file cannot be saved")
 	if err != nil {
-		var pe *problemsError
-		if errors.As(err, &pe) {
-			pe.msg = "the script file cannot be saved"
-		}
 		writeStudioError(w, err)
 		return
 	}
@@ -180,12 +176,8 @@ func (h *handlers) resetScriptFile(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, fmt.Sprintf("%s has no changes made here", name))
 		return
 	}
-	c, err := h.installStudio(r, app, "scripts/"+name, nil)
+	c, err := h.installStudio(r, app, "scripts/"+name, nil, "the change cannot be undone")
 	if err != nil {
-		var pe *problemsError
-		if errors.As(err, &pe) {
-			pe.msg = "the change cannot be undone"
-		}
 		writeStudioError(w, err)
 		return
 	}

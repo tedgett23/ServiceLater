@@ -113,19 +113,6 @@ func (h *handlers) listRuleDefs(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"items": out})
 }
 
-// rule finds a rule among the compiled app's definitions.
-func (s *studioApp) rule(name string) (apps.Definition, bool) {
-	if s.compiled == nil {
-		return apps.Definition{}, false
-	}
-	for _, d := range s.compiled.Definitions {
-		if d.Kind == "rule" && d.Name == name {
-			return d, true
-		}
-	}
-	return apps.Definition{}, false
-}
-
 func (h *handlers) toRuleDef(ctx context.Context, s *studioApp, d apps.Definition) (ruleDefDTO, error) {
 	app := s.compiled.Manifest.Name
 	out := ruleDefDTO{ruleSummaryDTO: ruleSummary(app, d.Rule, slices.Contains(d.Layers, "studio")), Rule: editableRule(d.Rule), Path: d.Path, Layers: d.Layers,
@@ -163,7 +150,7 @@ func (h *handlers) getRuleDef(w http.ResponseWriter, r *http.Request) {
 		writeStudioError(w, err)
 		return
 	}
-	d, ok := s.rule(name)
+	d, ok := s.definitionOf("rule", name)
 	if !ok {
 		writeError(w, http.StatusNotFound, "not found")
 		return
@@ -221,7 +208,7 @@ func (h *handlers) planRuleEdit(w http.ResponseWriter, r *http.Request) (*ruleEd
 		return nil, false
 	}
 	e := &ruleEdit{studio: s, path: "rules/" + name + ".yaml"}
-	if d, ok := s.rule(name); ok {
+	if d, ok := s.definitionOf("rule", name); ok {
 		e.path, e.current = d.Path, d.Rule
 	}
 	base, below, err := s.bundle.Below(e.path)
@@ -350,7 +337,7 @@ func (h *handlers) ruleDefNow(r *http.Request, app, name string) (out ruleDefDTO
 	if err != nil {
 		return out, false, err
 	}
-	d, ok := s.rule(name)
+	d, ok := s.definitionOf("rule", name)
 	if !ok {
 		return out, false, nil
 	}
@@ -367,7 +354,7 @@ func (h *handlers) resetRuleDef(w http.ResponseWriter, r *http.Request) {
 		writeStudioError(w, err)
 		return
 	}
-	d, ok := s.rule(name)
+	d, ok := s.definitionOf("rule", name)
 	if !ok || !slices.Contains(d.Layers, "studio") {
 		writeError(w, http.StatusNotFound, fmt.Sprintf("%s has no edits made here", name))
 		return

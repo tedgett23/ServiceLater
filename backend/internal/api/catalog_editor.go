@@ -56,19 +56,6 @@ type catalogItemDefDTO struct {
 	Workflows []string `json:"workflows"`
 }
 
-// definitionOf finds a definition among the compiled app's.
-func (s *studioApp) definitionOf(kind, name string) (apps.Definition, bool) {
-	if s.compiled == nil {
-		return apps.Definition{}, false
-	}
-	for _, d := range s.compiled.Definitions {
-		if d.Kind == kind && d.Name == name {
-			return d, true
-		}
-	}
-	return apps.Definition{}, false
-}
-
 func requestWorkflows(c *apps.Compiled) []string {
 	out := []string{}
 	for _, d := range c.Definitions {
@@ -225,12 +212,8 @@ func (h *handlers) putCatalogItemDef(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
-	c, err := h.installStudio(r, app, path, content)
+	c, err := h.installStudio(r, app, path, content, "the item cannot be saved")
 	if err != nil {
-		var pe *problemsError
-		if errors.As(err, &pe) {
-			pe.msg = "the item cannot be saved"
-		}
 		writeStudioError(w, err)
 		return
 	}
@@ -257,7 +240,7 @@ func (h *handlers) resetCatalogItemDef(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, fmt.Sprintf("%s has no edits made here", name))
 		return
 	}
-	c, err := h.installStudio(r, s.compiled.Manifest.Name, d.Path, nil)
+	c, err := h.installStudio(r, s.compiled.Manifest.Name, d.Path, nil, "the change cannot be undone")
 	if err != nil {
 		writeStudioError(w, err)
 		return

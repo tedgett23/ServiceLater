@@ -137,19 +137,6 @@ func problemText(x apps.Problem) string {
 	return x.Message
 }
 
-// definition finds a workflow among the compiled app's definitions.
-func (s *studioApp) definition(name string) (apps.Definition, bool) {
-	if s.compiled == nil {
-		return apps.Definition{}, false
-	}
-	for _, d := range s.compiled.Definitions {
-		if d.Kind == "workflow" && d.Name == name {
-			return d, true
-		}
-	}
-	return apps.Definition{}, false
-}
-
 func (h *handlers) toWorkflowDef(ctx context.Context, c *apps.Compiled, d apps.Definition) (workflowDefDTO, error) {
 	wf, app := d.Workflow, c.Manifest.Name
 	perms := append([]string{}, c.Manifest.Permissions...)
@@ -226,7 +213,7 @@ func (h *handlers) getWorkflowDef(w http.ResponseWriter, r *http.Request) {
 		writeStudioError(w, err)
 		return
 	}
-	d, ok := s.definition(name)
+	d, ok := s.definitionOf("workflow", name)
 	if !ok {
 		writeError(w, http.StatusNotFound, "not found")
 		return
@@ -240,17 +227,18 @@ func (h *handlers) getWorkflowDef(w http.ResponseWriter, r *http.Request) {
 }
 
 // installStudio reinstalls an app with one file of its studio layer changed (content nil removes it), recording the
-// change with the install: an edit that does not compile, or that the install refuses, changes nothing.
-func (h *handlers) installStudio(r *http.Request, app, path string, content []byte) (*apps.Compiled, error) {
+// change with the install: an edit that does not compile, or that the install refuses, changes nothing. what is the
+// failure's headline, worded for the operation ("the form cannot be saved", "the change cannot be undone").
+func (h *handlers) installStudio(r *http.Request, app, path string, content []byte, what string) (*apps.Compiled, error) {
 	p, _ := auth.PrincipalFrom(r.Context())
 	c, _, err := apps.UpdateStudio(r.Context(), h.pool, apps.StudioUpdate{App: app, Files: map[string][]byte{path: content},
 		UpdatedBy: nullUUID(&p.UserID), InstalledBy: "builder"})
 	var pr apps.Problems
 	switch {
 	case errors.As(err, &pr):
-		return nil, problems("the workflow cannot be saved", err)
+		return nil, problems(what, err)
 	case err != nil:
-		return nil, &problemsError{msg: "the workflow cannot be saved", problems: []string{err.Error()}}
+		return nil, &problemsError{msg: what, problems: []string{err.Error()}}
 	}
 	return c, nil
 }
@@ -272,7 +260,7 @@ func (h *handlers) putWorkflowDef(w http.ResponseWriter, r *http.Request) {
 	wf := &apps.Workflow{Name: name, RecordType: req.RecordType, Start: req.Start, Steps: req.Steps, Layout: req.Layout, Schedule: req.Schedule, Webhook: req.Webhook}
 	path := "workflows/" + name + ".yaml"
 	var current *apps.Workflow
-	if d, ok := s.definition(name); ok {
+	if d, ok := s.definitionOf("workflow", name); ok {
 		path, current = d.Path, d.Workflow
 	}
 	// Workflows are not scripts: a new or changed script needs scripts:edit as well.
@@ -297,13 +285,13 @@ func (h *handlers) putWorkflowDef(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
-	c, err := h.installStudio(r, app, path, content)
+	c, err := h.installStudio(r, app, path, content, "the workflow cannot be saved")
 	if err != nil {
 		writeStudioError(w, err)
 		return
 	}
 	saved := studioApp{bundle: s.bundle, compiled: c}
-	d, _ := saved.definition(name)
+	d, _ := saved.definitionOf("workflow", name)
 	out, err := h.toWorkflowDef(r.Context(), c, d)
 	if err != nil {
 		writeDBError(w, err)
@@ -321,18 +309,18 @@ func (h *handlers) resetWorkflowDef(w http.ResponseWriter, r *http.Request) {
 		writeStudioError(w, err)
 		return
 	}
-	d, ok := s.definition(name)
+	d, ok := s.definitionOf("workflow", name)
 	if !ok || !slices.Contains(d.Layers, "studio") {
 		writeError(w, http.StatusNotFound, fmt.Sprintf("%s has no edits made here", name))
 		return
 	}
-	c, err := h.installStudio(r, app, d.Path, nil)
+	c, err := h.installStudio(r, app, d.Path, nil, "the change cannot be undone")
 	if err != nil {
 		writeStudioError(w, err)
 		return
 	}
 	reset := studioApp{bundle: s.bundle, compiled: c}
-	shipped, ok := reset.definition(name)
+	shipped, ok := reset.definitionOf("workflow", name)
 	if !ok {
 		w.WriteHeader(http.StatusNoContent)
 		return

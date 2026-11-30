@@ -387,12 +387,8 @@ func (h *handlers) putFormDef(w http.ResponseWriter, r *http.Request) {
 		writeStudioError(w, err)
 		return
 	}
-	c, err := h.installStudio(r, app, path, content)
+	c, err := h.installStudio(r, app, path, content, "the form cannot be saved")
 	if err != nil {
-		var pe *problemsError
-		if errors.As(err, &pe) {
-			pe.msg = "the form cannot be saved"
-		}
 		writeStudioError(w, err)
 		return
 	}
@@ -429,7 +425,7 @@ func (h *handlers) resetFormDef(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, fmt.Sprintf("the %s form has no changes made here", t))
 		return
 	}
-	c, err := h.installStudio(r, s.compiled.Manifest.Name, d.Path, nil)
+	c, err := h.installStudio(r, s.compiled.Manifest.Name, d.Path, nil, "the change cannot be undone")
 	if err != nil {
 		writeStudioError(w, err)
 		return
