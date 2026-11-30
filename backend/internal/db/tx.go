@@ -69,20 +69,18 @@ func WithSystem(ctx context.Context, pool *pgxpool.Pool, fn func(pgx.Tx) error) 
 	return inTx(ctx, pool, fn)
 }
 
-func inTx(ctx context.Context, pool *pgxpool.Pool, fn func(pgx.Tx) error) (err error) {
+func inTx(ctx context.Context, pool *pgxpool.Pool, fn func(pgx.Tx) error) error {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("db: begin: %w", err)
 	}
-	defer func() {
-		if err != nil {
-			_ = tx.Rollback(ctx)
-		}
-	}()
-	if err = fn(tx); err != nil {
+	// Rolled back on every exit but a successful commit, including a panic in fn, so the connection always goes
+	// back to the pool. Rollback after Commit is a no-op (pgx.ErrTxClosed).
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := fn(tx); err != nil {
 		return err
 	}
-	if err = tx.Commit(ctx); err != nil {
+	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("db: commit: %w", err)
 	}
 	return nil
