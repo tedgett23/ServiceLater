@@ -185,6 +185,27 @@ func (c *Clock) Owed(now time.Time, cal *businesstime.Calendar, warnings []int) 
 	return fire, breach
 }
 
+// Rewind undoes alerts recorded as owed after now, for a save that says it happened at now (an import): an earlier
+// save of the same import settled the clock up to the present (records alerts that were already in the past as sent,
+// without sending them), and a later one may now say the record was resolved before the breach it recorded. The
+// alerts were never sent, so the clock goes back to what it owed at now.
+func (c *Clock) Rewind(now time.Time, cal *businesstime.Calendar, warnings []int) {
+	if !c.BreachedAt.IsZero() && c.BreachedAt.After(now) {
+		c.BreachedAt = time.Time{}
+	}
+	used := c.Used(now, cal)
+	if c.Stage == Running && now.Before(c.RunningSince) {
+		used = c.Elapsed
+	}
+	owed := 0
+	for owed < len(warnings) && used >= c.share(warnings[owed]) {
+		owed++
+	}
+	if owed < c.WarningsSent {
+		c.WarningsSent = owed
+	}
+}
+
 // Schedule works out when a running clock falls due and when the timer must next look at it: the next warning, or
 // the breach. A clock that is not running has neither.
 func (c *Clock) Schedule(cal *businesstime.Calendar, warnings []int) error {

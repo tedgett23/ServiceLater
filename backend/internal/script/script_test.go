@@ -284,3 +284,24 @@ return {"vars": {
 		t.Errorf("compiling: %v", err)
 	}
 }
+
+// update()'s at= says when a change happened, as RFC 3339 text; anything else is refused, and so is giving one where
+// changes happen with the save they belong to (a before rule).
+func TestUpdateSaysWhenItHappened(t *testing.T) {
+	env := script.Env{Reader: fakeReader{"p": {{ID: "t1", Reference: "INC1"}}}, Limits: script.RunLimits, Allow: script.Allow{Own: true, Others: true}}
+	res, err := run(t, `update("INC1", {"status": "resolved"}, at="2026-03-03T12:00:00Z")
+update("INC1", {"status": "closed"})`, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Updates) != 2 || res.Updates[0].At == nil || !res.Updates[0].At.Equal(time.Date(2026, 3, 3, 12, 0, 0, 0, time.UTC)) || res.Updates[1].At != nil {
+		t.Errorf("updates: %+v", res.Updates)
+	}
+	if _, err := run(t, `update("INC1", {"status": "resolved"}, at="3 March")`, env); err == nil || !strings.Contains(err.Error(), "RFC 3339") {
+		t.Errorf("a time that is not RFC 3339: %v", err)
+	}
+	before := script.Env{Record: &expr.Record{ID: "r1"}, Limits: script.BeforeLimits, Allow: script.Allow{Own: true, Abort: true}}
+	if _, err := run(t, `update(record, {"priority": 2}, at="2026-03-03T12:00:00Z")`, before); err == nil || !strings.Contains(err.Error(), "before rule") {
+		t.Errorf("at= in a before rule: %v", err)
+	}
+}

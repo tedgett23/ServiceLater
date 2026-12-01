@@ -207,7 +207,7 @@ const automationGuide = "# Writing ServiceLater automation\n\n" +
 	"record.fields.category == \"hardware\"`. Comparing with null is refused. Reading an unset field is an error.\n\n" +
 	"## Scripts (Starlark)\n\n" +
 	"A script action in a before rule changes the record being saved or refuses the save; in an async rule it may also " +
-	"change and comment on other records. Built-ins: `update(record, {\"field\": value}, comment=text)`, " +
+	"change and comment on other records. Built-ins: `update(record, {\"field\": value}, comment=text, at=time)` (at: see Importing history), " +
 	"`comment(record, text, internal=True)`, `abort(message)`, `get(reference)`, `children(record, open=True)`, " +
 	"`count(target, where)` (as lookups count, `fields.<name>` included), `find_person(email)` (id, name, email, role of " +
 	"the active person with that address, any case, or None; None too without users:read, which an app's manifest must " +
@@ -225,4 +225,13 @@ const automationGuide = "# Writing ServiceLater automation\n\n" +
 	"limit: 100}}` sets `existing_ids`, `existing_references`, `existing_count` and `existing_records` (each {id, " +
 	"reference, fields: the extra fields filtered on}), so a workflow can tell which record has which value. A schedule " +
 	"(`schedule: {cron, timezone, for_each, overlap}`) skips a due time while its last run is still going; `overlap: " +
-	"allow` starts another anyway.\n"
+	"allow` starts another anyway.\n\n" +
+	"## Importing history\n\n" +
+	"An app importing records from another system may say when things happened, if its manifest lists " +
+	"records:backdate:<type> (or records:backdate:*): `created_at:` on record.create, `at:` on record.update and " +
+	"record.transition (RFC 3339 text such as 2026-03-02T09:00:00Z, or an =expression giving it), and " +
+	"`update(record, changes, at=\"...\")` in scripts. Without the permission the app is refused at install (steps) or " +
+	"when it runs (scripts). A time may not be in the future, before the record was created, or before its last " +
+	"change: give changes in the order they happened (status moves, then fields last if their time is the latest). A " +
+	"change that alters nothing is never refused for its time. History and SLA clocks follow the times given; alerts " +
+	"already in the past are recorded but not sent.\n"

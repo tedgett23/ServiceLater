@@ -761,6 +761,7 @@ type RecordHistory struct {
 	Field      string             `json:"field"`
 	Old        []byte             `json:"old"`
 	New        []byte             `json:"new"`
+	RecordedAt pgtype.Timestamptz `json:"recorded_at"`
 }
 
 type Request struct {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 
@@ -49,7 +48,7 @@ func itemTitle(ctx context.Context, q *dbgen.Queries, a Actor, it *apps.CatalogI
 	if err != nil {
 		return "", err
 	}
-	x, err := p.EvalValue(ctx, expr.Input{Record: draft.ExprRecord(), Now: time.Now(), Event: apps.EventCreate,
+	x, err := p.EvalValue(ctx, expr.Input{Record: draft.ExprRecord(), Now: saveTime(ctx), Event: apps.EventCreate,
 		User: &expr.User{ID: u.ID.String(), Name: u.Name, Email: u.Email, Role: u.Role}})
 	if err != nil {
 		slog.Error("catalog item title", "app", it.App, "item", it.Name, "err", err)

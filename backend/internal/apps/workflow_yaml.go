@@ -54,7 +54,8 @@ func WorkflowYAML(w *Workflow, replace bool) ([]byte, error) {
 		for _, f := range []struct {
 			key string
 			val *Value
-		}{{"title", s.Title}, {"description", s.Description}, {"group", s.Group}, {"body", s.Body}, {"record", s.Record}, {"url", s.URL}, {"parent", s.Parent}} {
+		}{{"title", s.Title}, {"description", s.Description}, {"group", s.Group}, {"body", s.Body}, {"record", s.Record}, {"url", s.URL}, {"parent", s.Parent},
+			{"created_at", s.CreatedAt}, {"at", s.At}} {
 			if f.val == nil {
 				continue
 			}

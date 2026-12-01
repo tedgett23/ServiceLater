@@ -65,6 +65,10 @@ export interface Step {
 	record_type?: string;
 	fields?: NamedValue[];
 	parent?: Value | null;
+	/** Only for imports (records:backdate): when record.create's record was created, or a record.update or
+	 * record.transition happened. RFC 3339 text or =an expression; left out, now. */
+	created_at?: Value | null;
+	at?: Value | null;
 	/** notify */
 	template?: string;
 	recipients?: string[];
@@ -297,8 +301,8 @@ export function tidy(s: Step): Step {
 		set: ['next', 'vars'],
 		condition: ['if', 'then', 'else'],
 		wait: ['next', 'for', 'until', 'timeout', 'on_timeout'],
-		'record.update': ['next', 'set'],
-		'record.transition': ['next', 'to'],
+		'record.update': ['next', 'set', 'at'],
+		'record.transition': ['next', 'to', 'at'],
 		'comment.add': ['next', 'body', 'internal'],
 		approval: ['next', 'approvers', 'groups', 'rule', 'timeout', 'on_timeout'],
 		'task.create': ['next', 'title', 'description', 'group', 'wait', 'timeout', 'on_timeout'],
@@ -307,7 +311,7 @@ export function tidy(s: Step): Step {
 		foreach: ['next', 'workflow', 'items', 'each', 'parallel', 'keep_going', 'inputs', 'timeout', 'on_timeout', 'on_error'],
 		'http.request': ['next', 'method', 'url', 'headers', 'body', 'secret', 'auth', 'auth_header', 'retries', 'timeout', 'on_error'],
 		query: ['next', 'find'],
-		'record.create': ['next', 'record_type', 'title', 'description', 'group', 'fields', 'parent'],
+		'record.create': ['next', 'record_type', 'title', 'description', 'group', 'fields', 'parent', 'created_at'],
 		notify: ['next', 'template', 'recipients'],
 		end: []
 	};

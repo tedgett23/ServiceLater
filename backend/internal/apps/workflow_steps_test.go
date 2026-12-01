@@ -189,3 +189,35 @@ func TestAScheduleKeepsItsOverlap(t *testing.T) {
 		}
 	}
 }
+
+// A step's created_at and at are written back out, so the builder keeps them; a misplaced one is refused.
+func TestStepTimesRoundTrip(t *testing.T) {
+	manifest := strings.Replace(stepsManifest, "records:read:*,", "records:read:*, records:create:incident, records:backdate:incident,", 1)
+	steps := "  s:\n    type: record.create\n    record_type: incident\n    title: Imported\n    created_at: \"2026-03-02T09:00:00Z\"\n    next: u\n" +
+		"  u:\n    type: record.update\n    set:\n      priority: 2\n    at: =vars.when\n    next: m\n" +
+		"  m:\n    type: record.transition\n    to: resolved\n    at: \"2026-03-03T12:00:00Z\"\n    next: done\n"
+	files := stepsApp(flow(steps))
+	files["app.yaml"] = manifest
+	c, p := compile(t, files)
+	if p != nil {
+		t.Fatal(p)
+	}
+	for _, d := range c.Definitions {
+		if d.Workflow != nil && d.Workflow.Name == "main" {
+			data, err := WorkflowYAML(d.Workflow, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{"created_at: \"2026-03-02T09:00:00Z\"", "at: \"=vars.when\"", "at: \"2026-03-03T12:00:00Z\""} {
+				if !strings.Contains(string(data), want) {
+					t.Errorf("%s lost:\n%s", want, data)
+				}
+			}
+		}
+	}
+	bad := stepsApp(flow("  s:\n    type: set\n    vars:\n      x: 1\n    at: \"2026-03-02T09:00:00Z\"\n    next: done\n"))
+	bad["app.yaml"] = manifest
+	if _, p := compile(t, bad); p == nil || !strings.Contains(p.Error(), "at") {
+		t.Errorf("at on a set step: %v", p)
+	}
+}

@@ -218,6 +218,7 @@
 				{#each statuses as st (st.id)}<option value={st.id}>{st.label}</option>{/each}
 			</select>
 		</div>
+		{@render happened('at', 'Happened at')}
 	{/if}
 
 	{#if step.type === 'comment.add'}
@@ -229,6 +230,13 @@
 		<label class="check"><input type="checkbox" checked={!!step.internal} disabled={!editable} onchange={(e) => set('internal', e.currentTarget.checked)} /> Internal note</label>
 	{/if}
 
+	{#snippet happened(key: 'at' | 'created_at', label: string)}
+		<div class="field">
+			<label for="step-{key}">{label}</label>
+			<input id="step-{key}" value={valueText(step[key])} disabled={!editable} placeholder="Now, or =vars.item.resolved_at" onchange={(e) => set(key, parseValue(e.currentTarget.value))} />
+			<small class="hint">Only for imports: an RFC 3339 time. The app needs records:backdate in its manifest.</small>
+		</div>
+	{/snippet}
 	{#snippet pairs(key: PairKey, legend: string, add: string, namePh: string)}
 		<fieldset>
 			<legend>{legend}</legend>
@@ -260,7 +268,10 @@
 	{/snippet}
 
 	{#if step.type === 'set'}{@render pairs('vars', 'Variables', 'Add a variable', 'name')}{/if}
-	{#if step.type === 'record.update'}{@render pairs('set', 'Fields to change', 'Add a field', 'priority')}{/if}
+	{#if step.type === 'record.update'}
+		{@render pairs('set', 'Fields to change', 'Add a field', 'priority')}
+		{@render happened('at', 'Happened at')}
+	{/if}
 
 	{#if step.type === 'subflow' || step.type === 'foreach'}
 		<div class="field">
@@ -376,6 +387,7 @@
 			<input id="step-rparent" value={valueText(step.parent)} disabled={!editable} placeholder="=record.id (optional)" onchange={(e) => set('parent', parseValue(e.currentTarget.value))} />
 		</div>
 		{@render pairs('fields', 'Its fields', 'Add a field', 'category')}
+		{@render happened('created_at', 'Created at')}
 	{/if}
 
 	{#if step.type === 'notify'}

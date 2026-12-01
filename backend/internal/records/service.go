@@ -101,6 +101,8 @@ type CreateInput struct {
 	// CatalogItem orders a request from the catalog: the item's form asks the questions (Fields), its title is the
 	// request's, and its workflow starts once the request is filed. Title is then ignored.
 	CatalogItem string
+	// CreatedAt says when it was created, for an actor holding records:backdate:<type> (an import); nil is now.
+	CreatedAt *time.Time
 }
 
 // ChangePatch is a change to a change's own fields. A nil field is left alone; SetPlannedStart with a nil
@@ -183,6 +185,9 @@ type Patch struct {
 	// SetProblem links an incident to ProblemID, or unlinks it when ProblemID is nil.
 	SetProblem bool
 	ProblemID  *uuid.UUID
+	// At says when the change happened, for an actor holding records:backdate:<type> (an import); nil is now. It is
+	// not a change itself: a patch of only At is empty.
+	At *time.Time
 }
 
 // Empty reports whether the patch changes nothing.
@@ -299,6 +304,12 @@ func (s *Service) Create(ctx context.Context, q *dbgen.Queries, a Actor, cause r
 	case !tt.AnyoneMayFile && !a.CanRecord(authz.Create, tt.Type):
 		return Ticket{}, needs("filing a "+strings.ToLower(tt.Label), tt.Type, authz.Create)
 	}
+	if in.CreatedAt != nil {
+		if err := mayBackdate(a, tt.Type, *in.CreatedAt); err != nil {
+			return Ticket{}, err
+		}
+		ctx = withTime(ctx, *in.CreatedAt)
+	}
 	if err := validTitle(in.Title); err != nil {
 		return Ticket{}, err
 	}
@@ -405,6 +416,13 @@ func (s *Service) Create(ctx context.Context, q *dbgen.Queries, a Actor, cause r
 	if err := q.MarkSaving(ctx, newID); err != nil {
 		return Ticket{}, err
 	}
+	if in.CreatedAt != nil {
+		undo, err := setTime(ctx, q, *in.CreatedAt)
+		if err != nil {
+			return Ticket{}, err
+		}
+		defer undo()
+	}
 	t, err := q.CreateTask(ctx, dbgen.CreateTaskParams{
 		ID: uuid.NullUUID{UUID: newID, Valid: true}, Type: next.Type, Title: strings.TrimSpace(next.Title), Description: next.Description, Priority: next.Priority, RequesterID: requester,
 		Status: lc.Initial, StateCategory: string(category), AssignmentGroupID: nullUUID(next.AssignmentGroupID),
@@ -460,8 +478,16 @@ func (s *Service) Update(ctx context.Context, q *dbgen.Queries, a Actor, cause r
 	if p.Resolution != nil && len(*p.Resolution) > MaxResolution {
 		return Ticket{}, Invalid("resolution notes are too long")
 	}
-	if _, err := q.GetTaskForUpdate(ctx, id); err != nil {
+	row, err := q.GetTaskForUpdate(ctx, id)
+	if err != nil {
 		return Ticket{}, err
+	}
+	if p.At != nil {
+		// Whether the time itself is right is judged below, once it is known whether the save changes anything.
+		if !a.CanRecord(authz.Backdate, row.Type) {
+			return Ticket{}, needs("saying when a change happened", row.Type, authz.Backdate)
+		}
+		ctx = withTime(ctx, *p.At)
 	}
 	// Read under RLS just now, so the caller sees it: it stays in view for the rest of this save even if the save
 	// routes it to a restricted group they are not in.
@@ -561,6 +587,21 @@ func (s *Service) Update(ctx context.Context, q *dbgen.Queries, a Actor, cause r
 	if final, err = s.checkForm(ctx, q, a, apps.EventUpdate, &cur, final); err != nil {
 		return Ticket{}, err
 	}
+	if p.At != nil {
+		if writesNothing(cur, final) {
+			// A change that alters nothing never fails because of its time (a re-run import), and moves nothing.
+			ctx = withoutTime(ctx)
+		} else {
+			if err := checkChangeTime(a, row, *p.At); err != nil {
+				return Ticket{}, err
+			}
+			undo, err := setTime(ctx, q, *p.At)
+			if err != nil {
+				return Ticket{}, err
+			}
+			defer undo()
+		}
+	}
 	if err := writeChanges(ctx, q, cur, final); err != nil {
 		return Ticket{}, err
 	}
@@ -571,8 +612,21 @@ func (s *Service) Update(ctx context.Context, q *dbgen.Queries, a Actor, cause r
 	return out, s.runAfter(ctx, q, a, cause, apps.EventUpdate, &cur, out)
 }
 
+// writesNothing reports whether saving final over cur would change nothing.
+func writesNothing(cur, final Ticket) bool {
+	_, any := changes(cur, final)
+	return !any && sameCIs(cur.CIs, final.CIs) && sameUUID(final.ProblemID, cur.ProblemID) &&
+		final.Resolution == cur.Resolution && (final.Change == nil || sameChange(cur.Change, final.Change))
+}
+
 // Transition moves a ticket to another status, if its lifecycle allows the move and its guard agrees.
 func (s *Service) Transition(ctx context.Context, q *dbgen.Queries, a Actor, cause ruleruns.Cause, id uuid.UUID, to string) (Ticket, error) {
+	return s.TransitionAt(ctx, q, a, cause, id, to, nil)
+}
+
+// TransitionAt is Transition, saying when the move happened (at; nil is now) for an actor holding
+// records:backdate:<type>, as an import does.
+func (s *Service) TransitionAt(ctx context.Context, q *dbgen.Queries, a Actor, cause ruleruns.Cause, id uuid.UUID, to string, at *time.Time) (Ticket, error) {
 	if err := s.mayUpdate(ctx, q, a, id, "moving"); err != nil {
 		return Ticket{}, err
 	}
@@ -580,6 +634,22 @@ func (s *Service) Transition(ctx context.Context, q *dbgen.Queries, a Actor, cau
 	t, err := q.GetTaskForUpdate(ctx, id)
 	if err != nil {
 		return Ticket{}, err
+	}
+	if at != nil {
+		if !a.CanRecord(authz.Backdate, t.Type) {
+			return Ticket{}, needs("saying when a change happened", t.Type, authz.Backdate)
+		}
+		if t.Status != to { // a move to where it already is changes nothing, so its time is not judged
+			if err := checkChangeTime(a, t, *at); err != nil {
+				return Ticket{}, err
+			}
+			ctx = withTime(ctx, *at)
+			undo, err := setTime(ctx, q, *at)
+			if err != nil {
+				return Ticket{}, err
+			}
+			defer undo()
+		}
 	}
 	if err := q.MarkSaving(ctx, id); err != nil {
 		return Ticket{}, err
@@ -607,7 +677,9 @@ func (s *Service) Transition(ctx context.Context, q *dbgen.Queries, a Actor, cau
 		if err != nil {
 			return Ticket{}, err
 		}
-		ok, message, err := lc.Check(ctx, t.Status, to, GuardInput(q, cur, to, lc, user))
+		in := GuardInput(q, cur, to, lc, user)
+		in.Now = saveTime(ctx)
+		ok, message, err := lc.Check(ctx, t.Status, to, in)
 		if err != nil {
 			slog.Error("move guard", "ticket", cur.Number, "from", t.Status, "to", to, "err", err)
 			return Ticket{}, Invalid(CannotCheck)
@@ -700,7 +772,7 @@ func (s *Service) ruleInput(ctx context.Context, q *dbgen.Queries, a Actor, even
 		return expr.Input{}, err
 	}
 	in := expr.Input{
-		Record: next.ExprRecord(), Event: event, Now: time.Now(), Count: Counter(q), Records: ScriptReader(q),
+		Record: next.ExprRecord(), Event: event, Now: saveTime(ctx), Count: Counter(q), Records: ScriptReader(q),
 		User: &expr.User{ID: u.ID.String(), Name: u.Name, Email: u.Email, Role: u.Role},
 	}
 	if old != nil {

@@ -58,10 +58,13 @@ const (
 	Create = "create" // file one (unless the type is open to everyone); with Update, file one for someone else
 	Update = "update" // edit and move them, and be assigned one
 	Delete = "delete" // delete them
+	// Backdate says when a record was created or a change was made, as an import from another system does: the
+	// record's times, its history and its SLA clocks then follow the times given. No built-in role holds it.
+	Backdate = "backdate"
 )
 
 // Verbs are the record verbs, in catalog order.
-var Verbs = []string{Read, Create, Update, Delete}
+var Verbs = []string{Read, Create, Update, Delete, Backdate}
 
 // AllTypes in a record permission means every record type.
 const AllTypes = "*"
@@ -89,6 +92,8 @@ var verbDescriptions = map[string]string{
 	Create: "File %s records (and, with update, file them for someone else)",
 	Update: "Edit and move %s records, and be assigned them",
 	Delete: "Delete %s records",
+	// Backdate is what an import needs: history and SLAs then show when things really happened.
+	Backdate: "Say when %s records were created and changed (imports)",
 }
 
 // RecordCatalog is the record permissions for these record types (as labels by type), every-type ones first.

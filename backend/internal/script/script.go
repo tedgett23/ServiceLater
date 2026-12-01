@@ -376,6 +376,8 @@ type Update struct {
 	Status   string
 	Comment  string
 	Internal bool
+	// At is when the change happened (update(..., at=...)), for an app holding records:backdate:<type>; nil is now.
+	At *time.Time `json:",omitempty"`
 }
 
 // Comment is a comment a script asked for on a record.

@@ -801,6 +801,16 @@
           "approvers": {
             "type": "string"
           },
+          "at": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Value"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "auth": {
             "type": "string"
           },
@@ -822,6 +832,16 @@
               "type": "string"
             },
             "type": "object"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Value"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "description": {
             "anyOf": [
@@ -4505,6 +4525,14 @@
             "type": "string"
           },
           "on_behalf_of_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recorded_at": {
+            "description": "When it was written down, given only when that differs from At: an app (an import) said the change happened earlier (records:backdate).",
+            "format": "date-time",
             "type": [
               "string",
               "null"
@@ -31017,6 +31045,14 @@
                     },
                     "type": "array"
                   },
+                  "created_at": {
+                    "description": "Says when it was created (RFC 3339), for an import: it needs records:backdate:\u003ctype\u003e, and may not be in the future. History and SLA clocks then start at that time.",
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "description": {
                     "type": "string"
                   },
@@ -31545,6 +31581,14 @@
                   },
                   "assignment_group_id": {
                     "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "at": {
+                    "description": "Says when the change happened (RFC 3339), for an import: it needs records:backdate:\u003ctype\u003e, may not be in the future, and may not be before the record was created or last changed (unless the edit changes nothing).",
+                    "format": "date-time",
                     "type": [
                       "string",
                       "null"
@@ -33135,6 +33179,14 @@
             "application/json": {
               "schema": {
                 "properties": {
+                  "at": {
+                    "description": "Says when the move happened (RFC 3339), for an import: it needs records:backdate:\u003ctype\u003e, may not be in the future, and may not be before the record was created or last changed.",
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "to": {
                     "type": "string"
                   }

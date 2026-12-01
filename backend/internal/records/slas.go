@@ -24,6 +24,11 @@ import (
 // An SLA that cannot be worked out never blocks the save: the clock keeps its stage, says what is wrong (its
 // problem), and the audit records it. Stopping someone's work because a timer is broken would be worse than the timer
 // being wrong.
+//
+// A save that says when it happened (an import, records:backdate) moves the clocks at that time, so they start at the
+// record's real creation and stop at its real resolution. Alerts that were owed before the save are in the past: they
+// are recorded (breached_at, so reports are right) but never sent, and a clock still running is brought up to the
+// present the same way, so the timer only ever sends what falls due after the save.
 func (s *Service) trackSLAs(ctx context.Context, q *dbgen.Queries, a Actor, event string, cur *Ticket, saved Ticket) error {
 	defs := s.Apps.SLAs(saved.Type)
 	rows, err := q.ListTaskSLAsForUpdate(ctx, saved.ID)
@@ -35,6 +40,7 @@ func (s *Service) trackSLAs(ctx context.Context, q *dbgen.Queries, a Actor, even
 		return err
 	}
 	now := in.Now
+	_, backdated := givenTime(ctx)
 	cals := slaclock.NewCalendars(q)
 	current := map[string]*apps.SLA{}
 	for _, d := range defs {
@@ -51,7 +57,7 @@ func (s *Service) trackSLAs(ctx context.Context, q *dbgen.Queries, a Actor, even
 			c.DueAt, c.NextAlertAt, c.Problem = time.Time{}, time.Time{}, ""
 		} else if def, err := apps.SLAFromSnapshot(c.Definition, c.Checksum, c.App); err != nil {
 			c.Problem = err.Error()
-		} else if err := s.stepClock(ctx, q, cals, def, &c, in, now); err != nil {
+		} else if err := s.stepClock(ctx, q, cals, def, &c, in, now, backdated); err != nil {
 			return err
 		}
 		if !slaclock.Same(before, c) {
@@ -78,7 +84,7 @@ func (s *Service) trackSLAs(ctx context.Context, q *dbgen.Queries, a Actor, even
 			continue
 		}
 		c := slaclock.Clock{TaskID: saved.ID, App: def.App, SLA: def.Name, Definition: def.Body, Checksum: def.Checksum, StartedAt: now}
-		if err := s.stepClock(ctx, q, cals, def, &c, in, now); err != nil {
+		if err := s.stepClock(ctx, q, cals, def, &c, in, now, backdated); err != nil {
 			return err
 		}
 		if c.Stage == "" {
@@ -93,7 +99,9 @@ func (s *Service) trackSLAs(ctx context.Context, q *dbgen.Queries, a Actor, even
 
 // stepClock applies one save to one clock: alerts owed up to now are queued, then the clock moves to the stage its
 // conditions give, with its target worked out again, and is scheduled. A new clock (no stage yet) starts here.
-func (s *Service) stepClock(ctx context.Context, q *dbgen.Queries, cals *slaclock.Calendars, def *apps.SLA, c *slaclock.Clock, in expr.Input, now time.Time) error {
+// Backdated (now is a time the save was given), alerts owed are recorded but not queued, and a running clock is
+// settled up to the present the same way (see trackSLAs).
+func (s *Service) stepClock(ctx context.Context, q *dbgen.Queries, cals *slaclock.Calendars, def *apps.SLA, c *slaclock.Clock, in expr.Input, now time.Time, backdated bool) error {
 	// The calendar it has counted by until now; alerts owed so far are worked out by it. (Its problem, if any, is
 	// said below for the calendar it counts by from now.)
 	cal, _, err := cals.Get(ctx, c.Calendar)
@@ -129,7 +137,13 @@ func (s *Service) stepClock(ctx context.Context, q *dbgen.Queries, cals *slacloc
 		return problem(err.Error())
 	}
 	if c.Stage != "" {
+		if backdated {
+			c.Rewind(now, cal, warnings)
+		}
 		fire, breach := c.Owed(now, cal, warnings)
+		if backdated {
+			fire, breach = nil, false // already in the past: recorded, not sent
+		}
 		if len(fire) > 0 || breach {
 			if c.ID == uuid.Nil {
 				return errors.New("sla: a new clock cannot owe alerts")
@@ -151,6 +165,12 @@ func (s *Service) stepClock(ctx context.Context, q *dbgen.Queries, cals *slacloc
 	c.MoveTo(stage, now, cal)
 	c.Target = target
 	c.Problem = calProblem
+	if backdated && c.Stage == slaclock.Running {
+		// What it owed between the time given and the present was owed in the past: recorded, never sent.
+		if present := time.Now(); present.After(now) {
+			c.Owed(present, cal, warnings)
+		}
+	}
 	if err := c.Schedule(cal, warnings); err != nil {
 		return problem(fmt.Sprintf("the due time cannot be worked out: %v", err))
 	}

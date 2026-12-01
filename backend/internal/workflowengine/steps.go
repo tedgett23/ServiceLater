@@ -81,7 +81,7 @@ func (e *Engine) run(ctx context.Context, q *dbgen.Queries, ex dbgen.WorkflowExe
 		if ticket == nil {
 			return out, failf("record.transition needs a ticket, and this execution has none")
 		}
-		return e.doTransition(ctx, q, ex, st, *ticket, out)
+		return e.doTransition(ctx, q, ex, st, in, *ticket, out)
 	case apps.StepCommentAdd:
 		if ticket == nil {
 			return out, failf("comment.add needs a ticket, and this execution has none")
@@ -129,6 +129,22 @@ func value(ctx context.Context, v *apps.Value, in expr.Input) (any, error) {
 		return v.Literal, nil
 	}
 	return p.EvalValue(ctx, in)
+}
+
+// stepTime evaluates a step's at or created_at: when the change happened (nil: now).
+func stepTime(ctx context.Context, field string, v *apps.Value, in expr.Input) (*time.Time, error) {
+	if v == nil {
+		return nil, nil
+	}
+	x, err := value(ctx, v, in)
+	if err != nil {
+		return nil, failf("%s could not be evaluated: %v", field, err)
+	}
+	t, err := apps.StepTime(field, x)
+	if err != nil {
+		return nil, failf("%v", err)
+	}
+	return t, nil
 }
 
 // storable turns what an expression produced into something a variable can hold and JSON can carry.
@@ -229,10 +245,17 @@ func (e *Engine) doWait(ctx context.Context, ex dbgen.WorkflowExecution, st *app
 
 // doTransition moves the record through records.Service.Transition, as the workflow runs (the app, for the person),
 // so the move must exist and its guard must agree, exactly as for a person; automatic moves are allowed here.
-func (e *Engine) doTransition(ctx context.Context, q *dbgen.Queries, ex dbgen.WorkflowExecution, st *apps.Step, t records.Ticket, out outcome) (outcome, error) {
+func (e *Engine) doTransition(ctx context.Context, q *dbgen.Queries, ex dbgen.WorkflowExecution, st *apps.Step, in expr.Input, t records.Ticket, out outcome) (outcome, error) {
 	out.detail["from"], out.detail["to"] = t.Status, st.To
 	if t.Status == st.To {
 		return out, nil // already there: a retry after the move committed, or someone moved it first
+	}
+	at, err := stepTime(ctx, "at", st.At, in)
+	if err != nil {
+		return out, err
+	}
+	if at != nil {
+		out.detail["at"] = at.UTC().Format(time.RFC3339)
 	}
 	var cause ruleruns.Cause
 	_ = json.Unmarshal(ex.Cause, &cause)
@@ -248,7 +271,7 @@ func (e *Engine) doTransition(ctx context.Context, q *dbgen.Queries, ex dbgen.Wo
 	if err != nil {
 		return out, err
 	}
-	if _, err := e.Svc.Transition(ctx, q, actor, cause, t.ID, st.To); err != nil {
+	if _, err := e.Svc.TransitionAt(ctx, q, actor, cause, t.ID, st.To, at); err != nil {
 		var re *records.Error
 		if errors.As(err, &re) {
 			return out, failf("the move to %s was refused: %s", st.To, re.Msg)
@@ -282,6 +305,12 @@ func (e *Engine) doUpdate(ctx context.Context, q *dbgen.Queries, ex dbgen.Workfl
 	out.detail["fields"] = changed(patch)
 	if patch.Empty() {
 		return out, nil
+	}
+	if patch.At, err = stepTime(ctx, "at", st.At, in); err != nil {
+		return out, err
+	}
+	if patch.At != nil {
+		out.detail["at"] = patch.At.UTC().Format(time.RFC3339)
 	}
 	var cause ruleruns.Cause
 	_ = json.Unmarshal(ex.Cause, &cause)

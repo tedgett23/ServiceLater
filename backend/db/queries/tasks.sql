@@ -348,3 +348,8 @@ WHERE t.type = sqlc.arg('type')::text AND t.state_category IN ('open', 'waiting'
        OR t.title % sqlc.arg('text')::text OR shared.yes)
 ORDER BY score DESC, t.number DESC
 LIMIT 20;
+
+-- The time the change being saved happened, for the rest of this transaction or until set again ('' is now): an app
+-- saying when (records:backdate:<type>; 00021_effective_time). The save path checks it first.
+-- name: SetEffectiveAt :exec
+SELECT set_config('app.effective_at', sqlc.arg('at')::text, true);

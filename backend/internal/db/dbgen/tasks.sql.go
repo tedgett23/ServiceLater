@@ -1248,6 +1248,17 @@ func (q *Queries) SetChangeProblem(ctx context.Context, arg SetChangeProblemPara
 	return err
 }
 
+const setEffectiveAt = `-- name: SetEffectiveAt :exec
+SELECT set_config('app.effective_at', $1::text, true)
+`
+
+// The time the change being saved happened, for the rest of this transaction or until set again (” is now): an app
+// saying when (records:backdate:<type>; 00021_effective_time). The save path checks it first.
+func (q *Queries) SetEffectiveAt(ctx context.Context, at string) error {
+	_, err := q.db.Exec(ctx, setEffectiveAt, at)
+	return err
+}
+
 const setIncidentProblem = `-- name: SetIncidentProblem :exec
 UPDATE incidents SET problem_id = $1 WHERE task_id = $2
 `

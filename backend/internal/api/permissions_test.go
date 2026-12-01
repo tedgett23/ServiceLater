@@ -77,6 +77,13 @@ func TestBuiltInRolesMatchTheCatalog(t *testing.T) {
 		t.Errorf("built-in roles: %v", got)
 	}
 	for _, p := range append(authz.RecordCatalog(nil, nil), authz.Catalog...) {
+		// Saying when a change happened is for imports: no built-in role holds it, an admin grants it on purpose.
+		if verb, _, _ := authz.ParseRecord(p.Name); verb == authz.Backdate {
+			if slices.Contains(got["admin"], p.Name) || slices.Contains(got["agent"], p.Name) {
+				t.Errorf("a built-in role holds %s", p.Name)
+			}
+			continue
+		}
 		if !slices.Contains(got["admin"], p.Name) {
 			t.Errorf("admin lacks %s", p.Name)
 		}

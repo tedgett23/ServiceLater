@@ -108,6 +108,7 @@ permissions:                       # everything the app's rules and workflows ma
   - notify:email
   - notify:slack
   - users:read                     # find_person() in scripts: the people directory
+  - records:backdate:incident      # an import: say when records were created and changed (see "Importing history")
   - http:hooks.slack.com           # outbound hosts an http step may call: a bare host, or *.example.com
 config:                            # per-instance settings an admin fills in after install
   - key: escalation_channel
@@ -850,8 +851,9 @@ to looping and record editing**; HTTP is the dedicated `http.request` step, neve
   `find_group(name)` gives the group of that name, **whatever its case** (names are unique that way), as `id`, `name`
   and `restricted`, or `None`; everyone may read groups, so it needs no permission. `in_group(name, user_id)` says
   whether the person is a member, which a script checks before setting an assignee with an assignment group (the
-  assignee must be in it). Not `group()`: that is the expressions' list of members. `update(record, {...}, comment=None)` (a `"status"` in the fields moves it through
-  its lifecycle), `comment(record, text, internal=False)` and `abort(message)` only queue: the caller makes the
+  assignee must be in it). Not `group()`: that is the expressions' list of members. `update(record, {...}, comment=None, at=None)` (a `"status"` in the fields moves it through
+  its lifecycle; `at="2026-03-02T09:00:00Z"` says when the change happened, for an app holding
+  `records:backdate:<type>`, under the rules in §7.8 "Importing history"; not in before rules), `comment(record, text, internal=False)` and `abort(message)` only queue: the caller makes the
   changes through `records.Service` (`ApplyScript`), so rules, permissions, the form, history and loop protection all
   apply, and a script can never do more than the step or rule around it. No database, network, files or imports.
 - **Where it runs decides what it may do** (`script.Allow`): a before rule changes only the record being saved (in
@@ -1212,8 +1214,27 @@ Agreed with the user 2026-11-18, alongside scripts (§6.7). Each runs in the ste
   # vars.existing_records: [{id: ..., reference: INC12, fields: {servicenow_number: INC0010023}}, ...]
   ```
 - **`record.create`** files any type through the save path (`record_type`, `title`, `description`, `group` by name,
-  `parent`, `fields`), for the person the run is for; `<step>_id` and `<step>_reference` (kept in the same
-  transaction, so a retry never files twice).
+  `parent`, `fields`, and `created_at` for an import), for the person the run is for; `<step>_id` and
+  `<step>_reference` (kept in the same transaction, so a retry never files twice). `record.update` and
+  `record.transition` take `at` for an import the same way.
+- **Importing history** (built 2026-12-01). An app holding `records:backdate:<type>` may say when things really
+  happened: `created_at:` on `record.create`, `at:` on `record.update` and `record.transition`, `update(..., at=...)`
+  in scripts, and `created_at`/`at` on `POST /tickets`, `PATCH /tickets/{id}` and `POST /tickets/{id}/transitions`
+  (so MCP's `create_record`, `update_record` and `move_record`). Each is RFC 3339 text (or a timestamp from an
+  expression). A step that gives a time in an app whose manifest lacks the permission is refused at install; a script
+  or API call is refused when it runs. A time is refused when it is in the future (a minute's drift allowed), before
+  the record was created, or before its last change (its `updated_at`): changes are given in the order they
+  happened, so an import sets the status moves first and the fields last if the fields' time is the latest, and a
+  re-run of an import is refused rather than written out of order. A change that alters nothing is never refused for
+  its time. Without a time, nothing is different.
+  - For that one save the time is *now*: rules, guards and `now` see it; the record's `created_at` or `updated_at`
+    become it; history rows carry it as `at`, with `recorded_at` (always the real time) beside it, and the record's
+    Activity shows both ("Mar 2 · recorded Dec 1"). Comments, notifications and who did it (the app) are not changed.
+  - **SLAs** start at the given creation and stop at the given resolution, counting business hours as usual. Alerts
+    owed before the save are in the past: the breach is recorded (`breached_at`, so reports are right) but no warning
+    or breach is sent. A clock still running (an incident open since March) is brought up to the present the same
+    way, so it may already be breached, quietly; anything falling due after the save is sent as usual. A later save of
+    the same import that says the record was resolved before a breach recorded that way takes the breach back.
 - **`notify`** sends one of the app's templates (`template`, checked at install) to `recipients` (assignee,
   requester, assignment_group, or =an expression giving user ids), exactly as a rule's notify does.
 - **Schedules**: a workflow may have `schedule: {cron, timezone, for_each, overlap}` (five-field cron in an IANA zone). The
@@ -1758,6 +1779,10 @@ assignee and assignment group; an item's creation, deletion and status. Beyond t
 One function decides (`app_history_on`, called by `app_history` for every entry the triggers make), at the cost of
 an indexed lookup or two per change.
 
+**When it happened and when it was written** (`00021_effective_time`): `at` is when the change happened, and
+`recorded_at` when the row was written. They differ only for an import that says when (records:backdate, §7.8
+"Importing history"); the API gives `recorded_at` only then, and Activity shows both.
+
 Not built yet: comments edited or deleted (they are not edited today), workflow and approval events in the same
 list (they are in the run history), SLA breaches, filtering by person or field, export, and a retention policy.
 
@@ -2090,7 +2115,9 @@ save, not built yet). `app install` takes several paths and installs dependencie
   approval step can ask `approvers: "role('cab-member')"`.
 - **Record permissions are scoped by type** (`00004_access`): `records:<verb>:<type>`, with `*` for every type
   (`records:update:*`). The verbs are fixed: `read` (see every record of the type, not only your own), `create`
-  (file one), `update` (edit and move them, be assigned one) and `delete`. A requester always sees their own
+  (file one), `update` (edit and move them, be assigned one), `delete` and `backdate` (say when a record was created
+  or a change happened, for an import: see §7.8 "Importing history"; no built-in role holds it, an admin may add it
+  to a role, and an app asks for it in its manifest like any other permission). A requester always sees their own
   records, whatever the type. Filing for someone else needs `create` and `update` on the type. A type can be open
   to everyone (`task_types.anyone_may_file`, true for incidents), so filing one needs no permission.
 

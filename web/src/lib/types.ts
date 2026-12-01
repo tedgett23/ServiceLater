@@ -349,7 +349,7 @@ export const P = {
 export const can = (u: User | null | undefined, perm: string) => !!u?.permissions?.includes(perm);
 
 /** A record verb: what records:<verb>:<type> allows on records of that type. */
-export type Verb = 'read' | 'create' | 'update' | 'delete';
+export type Verb = 'read' | 'create' | 'update' | 'delete' | 'backdate';
 
 /**
  * Whether someone may do verb to records of a type, by name or for every type (records:update:*): every type but a
@@ -829,6 +829,8 @@ export interface ArticleVersion {
 export interface HistoryEntry {
 	id: number;
 	at: string;
+	/** When it was written down, only when an app (an import) said it happened earlier. */
+	recorded_at?: string;
 	actor_name: string | null;
 	actor_app?: string;
 	on_behalf_of_name?: string;

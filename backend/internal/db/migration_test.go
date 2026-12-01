@@ -125,3 +125,40 @@ func TestEveryTableHasRowLevelSecurity(t *testing.T) {
 		t.Errorf("%s has row-level security off", name)
 	}
 }
+
+// 00021_effective_time keeps, for history written before it, when each row was written: recorded_at is its at. Going
+// down and up again keeps the rows.
+func TestHistoryWrittenBeforeItKeepsWhenItWasRecorded(t *testing.T) {
+	ctx := context.Background()
+	p, db := migrator(t)
+	if _, err := p.UpTo(ctx, 20); err != nil {
+		t.Fatalf("up to 20: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `WITH u AS (INSERT INTO users (email, name, role) VALUES ('old@x.test', 'Old', 'agent') RETURNING id)
+		INSERT INTO tasks (type, title, priority, requester_id, status, state_category)
+		SELECT 'incident', 'Before', 3, id, 'new', 'open' FROM u`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE record_history SET at = at - interval '1 day'`); err != nil {
+		t.Fatal(err)
+	}
+	rows := scalar[int](t, db, `SELECT count(*) FROM record_history`)
+	if rows == 0 {
+		t.Fatal("filing a record wrote no history")
+	}
+	if _, err := p.UpTo(ctx, 21); err != nil {
+		t.Fatalf("up to 21: %v", err)
+	}
+	if same := scalar[int](t, db, `SELECT count(*) FROM record_history WHERE recorded_at = at`); same != rows {
+		t.Errorf("%d of %d rows have recorded_at = at", same, rows)
+	}
+	if _, err := p.DownTo(ctx, 20); err != nil {
+		t.Fatalf("down to 20: %v", err)
+	}
+	if _, err := p.Up(ctx); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+	if kept := scalar[int](t, db, `SELECT count(*) FROM record_history`); kept != rows {
+		t.Errorf("%d history rows after down and up, want %d", kept, rows)
+	}
+}

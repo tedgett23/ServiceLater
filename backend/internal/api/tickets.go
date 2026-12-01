@@ -478,6 +478,9 @@ func (h *handlers) createTicket(w http.ResponseWriter, r *http.Request) {
 		// Incidents links these incidents to a new problem, each an edit of that incident (as PATCH problem_id
 		// would be), in the same transaction: a problem raised from an incident starts out linked to it.
 		Incidents []uuid.UUID `json:"incidents"`
+		// CreatedAt says when it was created (RFC 3339), for an import: it needs records:backdate:<type>, and may not
+		// be in the future. History and SLA clocks then start at that time.
+		CreatedAt *time.Time `json:"created_at"`
 	}
 	if !decode(w, r, &req) {
 		return
@@ -498,7 +501,7 @@ func (h *handlers) createTicket(w http.ResponseWriter, r *http.Request) {
 		saved, err := h.svc.Create(r.Context(), q, actorOf(p), ruleruns.Cause{}, records.CreateInput{Type: req.Type,
 			Title: req.Title, Description: req.Description, Priority: req.Priority, RequesterID: req.RequesterID,
 			Change: req.Change.patch(), Fields: req.Fields, CIs: req.CIs, ParentID: req.ParentID, AssignmentGroupID: req.AssignmentGroupID,
-			ProblemID: req.ProblemID})
+			ProblemID: req.ProblemID, CreatedAt: req.CreatedAt})
 		if err != nil {
 			return err
 		}
@@ -558,6 +561,9 @@ func (h *handlers) updateTicket(w http.ResponseWriter, r *http.Request) {
 		Fields map[string]any `json:"fields"`
 		// ProblemID links an incident to the problem behind it, or a change to the problem it fixes; null unlinks it.
 		ProblemID nullable[uuid.UUID] `json:"problem_id"`
+		// At says when the change happened (RFC 3339), for an import: it needs records:backdate:<type>, may not be in
+		// the future, and may not be before the record was created or last changed (unless the edit changes nothing).
+		At *time.Time `json:"at"`
 	}
 	if !decode(w, r, &req) {
 		return
@@ -565,7 +571,7 @@ func (h *handlers) updateTicket(w http.ResponseWriter, r *http.Request) {
 	patch := records.Patch{SetProblem: req.ProblemID.Set, ProblemID: req.ProblemID.Value, Title: req.Title, Description: req.Description, Priority: req.Priority, Resolution: req.Resolution,
 		Change: req.Change.patch(), Fields: req.Fields,
 		SetAssignee: req.AssigneeID.Set, AssigneeID: req.AssigneeID.Value,
-		SetAssignmentGroup: req.AssignmentGroupID.Set, AssignmentGroupID: req.AssignmentGroupID.Value}
+		SetAssignmentGroup: req.AssignmentGroupID.Set, AssignmentGroupID: req.AssignmentGroupID.Value, At: req.At}
 	var out ticketDTO
 	if !h.tx(w, r, func(q *dbgen.Queries, p auth.Principal) error {
 		row, err := loadTicket(r, q)
@@ -588,6 +594,9 @@ func (h *handlers) updateTicket(w http.ResponseWriter, r *http.Request) {
 func (h *handlers) transitionTicket(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		To string `json:"to"`
+		// At says when the move happened (RFC 3339), for an import: it needs records:backdate:<type>, may not be in
+		// the future, and may not be before the record was created or last changed.
+		At *time.Time `json:"at"`
 	}
 	if !decode(w, r, &req) {
 		return
@@ -598,7 +607,7 @@ func (h *handlers) transitionTicket(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		saved, err := h.svc.Transition(r.Context(), q, actorOf(p), ruleruns.Cause{}, row.ID, req.To)
+		saved, err := h.svc.TransitionAt(r.Context(), q, actorOf(p), ruleruns.Cause{}, row.ID, req.To, req.At)
 		if err != nil {
 			return err
 		}

@@ -104,7 +104,7 @@ func (q *Queries) InsertHistoryExclusion(ctx context.Context, arg InsertHistoryE
 }
 
 const listHistory = `-- name: ListHistory :many
-SELECT h.id, h.at, h.actor_id, a.name AS actor_name, a.app_name AS actor_app, h.on_behalf_of, b.name AS on_behalf_of_name,
+SELECT h.id, h.at, h.recorded_at, h.actor_id, a.name AS actor_name, a.app_name AS actor_app, h.on_behalf_of, b.name AS on_behalf_of_name,
        h.action, h.field, h.old, h.new
 FROM record_history h
 LEFT JOIN users a ON a.id = h.actor_id
@@ -123,6 +123,7 @@ type ListHistoryParams struct {
 type ListHistoryRow struct {
 	ID             int64              `json:"id"`
 	At             pgtype.Timestamptz `json:"at"`
+	RecordedAt     pgtype.Timestamptz `json:"recorded_at"`
 	ActorID        uuid.NullUUID      `json:"actor_id"`
 	ActorName      pgtype.Text        `json:"actor_name"`
 	ActorApp       pgtype.Text        `json:"actor_app"`
@@ -147,6 +148,7 @@ func (q *Queries) ListHistory(ctx context.Context, arg ListHistoryParams) ([]Lis
 		if err := rows.Scan(
 			&i.ID,
 			&i.At,
+			&i.RecordedAt,
 			&i.ActorID,
 			&i.ActorName,
 			&i.ActorApp,

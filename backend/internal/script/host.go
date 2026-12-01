@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"sort"
+	"strings"
 	"time"
 
 	sltime "go.starlark.net/lib/time"
@@ -420,8 +421,9 @@ func (h *host) update(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tup
 	var rec starlark.Value
 	var fields *starlark.Dict
 	var note starlark.Value = starlark.None
+	var when starlark.Value = starlark.None
 	internal := false
-	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "record", &rec, "fields", &fields, "comment?", &note, "internal?", &internal); err != nil {
+	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "record", &rec, "fields", &fields, "comment?", &note, "internal?", &internal, "at?", &when); err != nil {
 		return nil, err
 	}
 	id, err := h.recordID(rec)
@@ -441,6 +443,14 @@ func (h *host) update(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tup
 		return nil, err
 	}
 	u := Update{Record: id, Fields: g.(map[string]any), Internal: internal}
+	if when != starlark.None {
+		if u.At, err = changeTime(when); err != nil {
+			return nil, err
+		}
+		if u.At != nil && !h.env.Allow.Others {
+			return nil, fmt.Errorf("at= cannot be given here: a before rule's changes happen with the save they belong to")
+		}
+	}
 	if s, ok := u.Fields["status"]; ok {
 		status, ok := s.(string)
 		if !ok {
@@ -498,4 +508,21 @@ func (h *host) abort(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tupl
 		return nil, fmt.Errorf("abort() is not available here")
 	}
 	return nil, &Abort{Message: msg}
+}
+
+// changeTime reads update()'s at=: when the change happened, as RFC 3339 text (2026-03-02T09:00:00Z). Empty text is
+// no time. Whether the app may say so, and whether the time is allowed, is the save's to judge.
+func changeTime(v starlark.Value) (*time.Time, error) {
+	text, ok := starlark.AsString(v)
+	if !ok {
+		return nil, fmt.Errorf("at is a time in RFC 3339 text, such as \"2026-03-02T09:00:00Z\"")
+	}
+	if strings.TrimSpace(text) == "" {
+		return nil, nil
+	}
+	t, err := time.Parse(time.RFC3339, strings.TrimSpace(text))
+	if err != nil {
+		return nil, fmt.Errorf("at: %q is not a time in RFC 3339, such as \"2026-03-02T09:00:00Z\"", text)
+	}
+	return &t, nil
 }

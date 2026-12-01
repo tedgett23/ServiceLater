@@ -23,7 +23,7 @@
 	import { staff } from '$lib/staff.svelte';
 	import type { Comment, FieldValue, FormField, HistoryEntry, Status as StatusT, Ticket } from '$lib/types';
 	import { activityFeed, type ActivityMode as Show } from '$lib/activity';
-	import { long, what, who } from '$lib/history';
+	import { long, recorded, stamp, what, who } from '$lib/history';
 	import { can, canRecord, P } from '$lib/types';
 	import Avatar from './Avatar.svelte';
 	import MentionInput from './MentionInput.svelte';
@@ -404,7 +404,7 @@
 							{@const e = item.change}
 							<li class="change">
 								<span><strong>{who(e)}</strong> {what(e, `this ${lifecycle.typeLabel(ticket.type).toLowerCase()}`)}</span>
-								<time datetime={e.at}>{when(e.at)}</time>
+								<time datetime={e.at} title={recorded(e)}>{stamp(e)}</time>
 								{#if long(e)}
 									<details>
 										<summary>Show the change</summary>

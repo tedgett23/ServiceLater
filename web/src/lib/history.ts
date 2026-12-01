@@ -7,6 +7,26 @@ export function who(e: HistoryEntry): string {
 	return e.actor_name ?? 'ServiceLater';
 }
 
+/**
+ * When it happened. An app that imports history may say a change happened earlier than it was written down
+ * (`recorded_at`): the line then says both, and the year when it is not this one.
+ */
+export function stamp(e: HistoryEntry): string {
+	if (!e.recorded_at) return when(e.at);
+	const at = new Date(e.at);
+	const day =
+		at.getFullYear() === new Date().getFullYear()
+			? when(e.at)
+			: at.toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+	return `${day} · recorded ${when(e.recorded_at)}`;
+}
+
+/** The tooltip for a line written later than it happened: who wrote it down, and when. */
+export function recorded(e: HistoryEntry): string | undefined {
+	if (!e.recorded_at) return undefined;
+	return `Recorded ${new Date(e.recorded_at).toLocaleString()} by ${who(e)}`;
+}
+
 const value = (e: HistoryEntry, text: string) => (e.kind === 'time' && text ? when(text) : text);
 
 /**

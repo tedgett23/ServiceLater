@@ -164,6 +164,7 @@ func (s *Service) ApplyScript(ctx context.Context, q *dbgen.Queries, a Actor, ca
 				return fail(err)
 			}
 			if p := PatchBetween(t, want); !p.Empty() {
+				p.At = u.At
 				saved, err := s.Update(ctx, q, a, cause, t.ID, p)
 				if err != nil {
 					return fail(err)
@@ -172,7 +173,7 @@ func (s *Service) ApplyScript(ctx context.Context, q *dbgen.Queries, a Actor, ca
 			}
 		}
 		if u.Status != "" && u.Status != t.Status {
-			if _, err := s.Transition(ctx, q, a, cause, t.ID, u.Status); err != nil {
+			if _, err := s.TransitionAt(ctx, q, a, cause, t.ID, u.Status, u.At); err != nil {
 				return fail(err)
 			}
 		}

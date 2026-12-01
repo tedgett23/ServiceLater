@@ -148,6 +148,12 @@ func scalarText(v any) string {
 }
 
 // JSON Schema helpers.
+// For an import (records:backdate:<type>): when it really happened.
+const (
+	createdAtArg = "Only for an import, with records:backdate:<type>: when it was created, RFC 3339 (2026-03-02T09:00:00Z). History and SLA clocks start then. Leave out otherwise."
+	atArg        = "Only for an import, with records:backdate:<type>: when this change happened, RFC 3339. Not in the future, nor before the record's last change. Leave out otherwise."
+)
+
 func str(desc string) map[string]any { return map[string]any{"type": "string", "description": desc} }
 func integer(desc string) map[string]any {
 	return map[string]any{"type": "integer", "description": desc}
@@ -255,7 +261,8 @@ var mcpTools = []mcpTool{
 			"parent_id":           str("The record to file it under (a task under a request), by id."),
 			"assignment_group_id": str("The group to route it to, by id."),
 			"problem_id":          str("For an incident, the problem behind it; for a change, the problem it fixes (ids)."),
-			"incidents":           list("For a problem, incident ids to link to it.", map[string]any{"type": "string"})},
+			"incidents":           list("For a problem, incident ids to link to it.", map[string]any{"type": "string"}),
+			"created_at":          str(createdAtArg)},
 		Required: []string{"title"}},
 	{Name: "update_record", Title: "Update a record", AnyRecord: authz.Update, Method: http.MethodPatch, Path: "/tickets/{record}",
 		Description: "Change a record's fields. Leave out what should stay; null clears assignee_id, assignment_group_id or problem_id. Moving it to a group its assignee is not in unassigns it. Use move_record to change its status.",
@@ -263,11 +270,12 @@ var mcpTools = []mcpTool{
 			"record": str(recordArg), "title": str("New title."), "description": str("New description."), "priority": integer("1 to 4."),
 			"assignee_id": nullableStr("A user id, or null to unassign."), "assignment_group_id": nullableStr("A group id, or null."),
 			"resolution": str("Resolution notes."), "fields": object("Extra form fields by name; null clears one."),
-			"change": object("A change's own fields."), "problem_id": nullableStr("A problem's id, or null to unlink.")},
+			"change": object("A change's own fields."), "problem_id": nullableStr("A problem's id, or null to unlink."),
+			"at": str(atArg)},
 		Required: []string{"record"}},
 	{Name: "move_record", Title: "Move a record", AnyRecord: authz.Update, Method: http.MethodPost, Path: "/tickets/{record}/transitions",
 		Description: "Change a record's status by one of the moves get_record lists. A guard may refuse it, saying why.",
-		Args:        map[string]any{"record": str(recordArg), "to": str("The status id to move to.")}, Required: []string{"record", "to"}},
+		Args:        map[string]any{"record": str(recordArg), "to": str("The status id to move to."), "at": str(atArg)}, Required: []string{"record", "to"}},
 	{Name: "add_comment", Title: "Add a comment", Method: http.MethodPost, Path: "/tickets/{record}/comments",
 		Description: "Add a comment to a record. It is an internal note (staff only) unless internal is false, which this instance may not allow agents to do: a public comment is sent to the requester.",
 		Args: map[string]any{"record": str(recordArg), "body": str("The comment, plain text."),

@@ -1,6 +1,6 @@
 -- name: ListHistory :many
 -- A record's or an item's history, newest first, with who did it (an app's principal has app_name).
-SELECT h.id, h.at, h.actor_id, a.name AS actor_name, a.app_name AS actor_app, h.on_behalf_of, b.name AS on_behalf_of_name,
+SELECT h.id, h.at, h.recorded_at, h.actor_id, a.name AS actor_name, a.app_name AS actor_app, h.on_behalf_of, b.name AS on_behalf_of_name,
        h.action, h.field, h.old, h.new
 FROM record_history h
 LEFT JOIN users a ON a.id = h.actor_id

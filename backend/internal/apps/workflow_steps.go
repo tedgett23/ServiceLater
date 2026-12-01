@@ -347,8 +347,9 @@ func (s *Step) moreProblems(w *Workflow, unused func(...string), target func(str
 			add("query needs find: the record type and filters")
 		}
 	case StepRecordCreate:
-		unused("next", "record_type", "title", "description", "group", "fields", "parent")
+		unused("next", "record_type", "title", "description", "group", "fields", "parent", "created_at")
 		target("next", s.Next, true)
+		timeProblem("created_at", s.CreatedAt, add)
 		if !validTypeName(s.RecordType) || s.RecordType == "task" {
 			add("record.create needs record_type: the type of record to file")
 		}

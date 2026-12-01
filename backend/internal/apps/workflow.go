@@ -94,6 +94,12 @@ type Step struct {
 
 	To string `json:"to,omitempty"` // record.transition: the status to move to
 
+	// At is when a record.update or record.transition happened, and CreatedAt when a record.create's record was
+	// created: RFC 3339 text or an =expression giving it (or a timestamp). Only for an app holding
+	// records:backdate:<type> (checkBackdating); left out, the change happens now.
+	At        *Value `json:"at,omitempty"`
+	CreatedAt *Value `json:"created_at,omitempty"`
+
 	Body     *Value `json:"body,omitempty"` // comment.add
 	Internal bool   `json:"internal,omitempty"`
 
@@ -220,6 +226,8 @@ type stepFile struct {
 	OnTimeout  string            `yaml:"on_timeout"`
 	Set        orderedValues     `yaml:"set"`
 	To         string            `yaml:"to"`
+	At         *Value            `yaml:"at"`
+	CreatedAt  *Value            `yaml:"created_at"`
 	Body       *Value            `yaml:"body"`
 	Internal   bool              `yaml:"internal"`
 	Approvers  string            `yaml:"approvers"`
@@ -274,7 +282,8 @@ func (o *orderedSteps) UnmarshalYAML(n *yaml.Node) error {
 			Script: strings.TrimRight(f.Script, "\n"), Branches: f.Branches,
 			Workflow: f.Workflow, Inputs: f.Inputs, Record: f.Record, Items: f.Items, Each: f.Each, Parallel: f.Parallel, KeepGoing: f.KeepGoing,
 			OnError: f.OnError, Method: f.Method, URL: f.URL, Headers: f.Headers, Secret: f.Secret, Auth: f.Auth, AuthHeader: f.AuthHeader,
-			Retries: f.Retries, Find: f.Find, RecordType: f.RecordType, Fields: f.Fields, Parent: f.Parent, Template: f.Template, Recipients: f.Recipients})
+			Retries: f.Retries, Find: f.Find, RecordType: f.RecordType, Fields: f.Fields, Parent: f.Parent, Template: f.Template, Recipients: f.Recipients,
+			At: f.At, CreatedAt: f.CreatedAt})
 	}
 	return nil
 }
@@ -472,13 +481,13 @@ func (s *Step) structureProblems(w *Workflow, byID map[string]*Step) (out []stri
 			"parallel": s.Parallel != 0, "keep_going": s.KeepGoing, "on_error": s.OnError != "", "method": s.Method != "", "url": s.URL != nil,
 			"headers": len(s.Headers) > 0, "secret": s.Secret != "", "auth": s.Auth != "", "auth_header": s.AuthHeader != "", "retries": s.Retries != 0,
 			"find": s.Find != nil, "record_type": s.RecordType != "", "fields": len(s.Fields) > 0, "parent": s.Parent != nil,
-			"template": s.Template != "", "recipients": len(s.Recipients) > 0}
+			"template": s.Template != "", "recipients": len(s.Recipients) > 0, "at": s.At != nil, "created_at": s.CreatedAt != nil}
 		for _, u := range used {
 			delete(all, u)
 		}
 		for _, name := range []string{"next", "vars", "if", "then", "else", "for", "until", "timeout", "on_timeout", "set", "to", "body", "internal", "approvers", "groups", "rule", "title", "description", "group", "wait", "script", "branches",
 			"workflow", "inputs", "record", "items", "each", "parallel", "keep_going", "on_error", "method", "url", "headers", "secret", "auth",
-			"auth_header", "retries", "find", "record_type", "fields", "parent", "template", "recipients"} {
+			"auth_header", "retries", "find", "record_type", "fields", "parent", "template", "recipients", "at", "created_at"} {
 			forbid(name, all[name])
 		}
 	}
@@ -534,7 +543,8 @@ func (s *Step) structureProblems(w *Workflow, byID map[string]*Step) (out []stri
 			target("on_timeout", s.OnTimeout, false)
 		}
 	case StepRecordUpdate:
-		unused("next", "set")
+		unused("next", "set", "at")
+		timeProblem("at", s.At, add)
 		target("next", s.Next, true)
 		if len(s.Set) == 0 {
 			add("record.update needs set: the fields to change")
@@ -565,7 +575,8 @@ func (s *Step) structureProblems(w *Workflow, byID map[string]*Step) (out []stri
 			}
 		}
 	case StepRecordTransition:
-		unused("next", "to")
+		unused("next", "to", "at")
+		timeProblem("at", s.At, add)
 		target("next", s.Next, true)
 		switch {
 		case s.To == "":
@@ -795,6 +806,16 @@ func (w *Workflow) compile() {
 			val  *Value
 		}{{"title", s.Title}, {"description", s.Description}, {"group", s.Group}} {
 			v.val.compile(env, envErr, expr.String)
+			if v.val != nil {
+				fail(v.name, v.val.err)
+			}
+		}
+		// A time may be RFC 3339 text or a timestamp, so it is checked when the step runs (StepTime).
+		for _, v := range []struct {
+			name string
+			val  *Value
+		}{{"at", s.At}, {"created_at", s.CreatedAt}} {
+			v.val.compileAny(env, envErr)
 			if v.val != nil {
 				fail(v.name, v.val.err)
 			}

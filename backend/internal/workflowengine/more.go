@@ -115,6 +115,9 @@ func (e *Engine) doRecordCreate(ctx context.Context, q *dbgen.Queries, ex dbgen.
 		return out, err
 	}
 	input := records.CreateInput{Type: st.RecordType, Title: title, Description: desc}
+	if input.CreatedAt, err = stepTime(ctx, "created_at", st.CreatedAt, in); err != nil {
+		return out, err
+	}
 	if ex.StartedBy != uuid.Nil {
 		person := ex.StartedBy
 		input.RequesterID = &person

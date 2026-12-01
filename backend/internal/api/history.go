@@ -25,6 +25,9 @@ const maxHistory = 500
 type historyEntryDTO struct {
 	ID int64     `json:"id"`
 	At time.Time `json:"at"`
+	// RecordedAt is when it was written down, given only when that differs from At: an app (an import) said the
+	// change happened earlier (records:backdate).
+	RecordedAt *time.Time `json:"recorded_at,omitempty"`
 	// ActorName is who did it; ActorApp is set when an app did, for OnBehalfOfName. Both are empty for ServiceLater
 	// itself (the SLA timer, say).
 	ActorName      *string `json:"actor_name"`
@@ -236,6 +239,9 @@ func (h *handlers) toHistory(rows []dbgen.ListHistoryRow, describe func(r dbgen.
 		r := rows[i]
 		e := historyEntryDTO{ID: r.ID, At: r.At.Time, ActorName: textPtr(r.ActorName), ActorApp: textPtr(r.ActorApp),
 			OnBehalfOfName: textPtr(r.OnBehalfOfName), Action: r.Action, Field: r.Field, Old: decodeValue(r.Old), New: decodeValue(r.New)}
+		if r.RecordedAt.Valid && !r.RecordedAt.Time.Equal(r.At.Time) {
+			e.RecordedAt = &r.RecordedAt.Time
+		}
 		label, text, kind := describe(r)
 		e.Label, e.Kind = label, kind
 		e.OldText, e.NewText = text(e.Old), text(e.New)
