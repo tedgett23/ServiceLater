@@ -40,6 +40,7 @@ func (h *host) predeclared() starlark.StringDict {
 		"find_group":  starlark.NewBuiltin("find_group", h.findGroup),
 		"in_group":    starlark.NewBuiltin("in_group", h.inGroup),
 		"update":      starlark.NewBuiltin("update", h.update),
+		"create":      starlark.NewBuiltin("create", h.create),
 		"comment":     starlark.NewBuiltin("comment", h.comment),
 		"abort":       starlark.NewBuiltin("abort", h.abort),
 	}
@@ -245,6 +246,14 @@ func (h *host) recordID(v starlark.Value) (string, error) {
 		if h.env.Record != nil && (s == h.env.Record.ID || s == h.env.Record.Reference) {
 			return h.env.Record.ID, nil
 		}
+		if NewRef(s) {
+			for _, c := range h.res.Creates {
+				if c.Ref == s {
+					return s, nil
+				}
+			}
+			return "", fmt.Errorf("%s is not a record this script created", s)
+		}
 		if h.env.Reader == nil {
 			return "", fmt.Errorf("other records cannot be found here")
 		}
@@ -263,7 +272,7 @@ func (h *host) recordID(v starlark.Value) (string, error) {
 
 func (h *host) own(id string) bool { return h.env.Record != nil && id == h.env.Record.ID }
 
-func (h *host) effects() int { return len(h.res.Updates) + len(h.res.Comments) }
+func (h *host) effects() int { return len(h.res.Creates) + len(h.res.Updates) + len(h.res.Comments) }
 
 // children(record, open=False): the records under one, as the script's runner may see them.
 func (h *host) children(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
@@ -472,6 +481,80 @@ func (h *host) update(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tup
 	}
 	h.res.Updates = append(h.res.Updates, u)
 	return starlark.None, nil
+}
+
+// create(type, title, description="", fields={}, created_at=None, parent=None, assignment_group=None,
+// assignee_id=None): file a record when the script ends,
+// before its updates, as whoever the script runs as. It returns the record as it will start (its first status, no
+// reference yet, created_at as updated_at), which update() and parent= take, so one step can bring in a page of an
+// import: create the new ones, then update each. Only workflow steps may create.
+func (h *host) create(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var typ, title, description string
+	var fields *starlark.Dict
+	var when, parent, group, assignee starlark.Value = starlark.None, starlark.None, starlark.None, starlark.None
+	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "type", &typ, "title", &title, "description?", &description,
+		"fields?", &fields, "created_at?", &when, "parent?", &parent, "assignment_group?", &group, "assignee_id?", &assignee); err != nil {
+		return nil, err
+	}
+	switch {
+	case !h.env.Allow.Create || h.env.Initial == nil:
+		return nil, fmt.Errorf("create() is only available in a workflow's script step")
+	case h.effects() >= maxEffects:
+		return nil, fmt.Errorf("a script may make at most %d changes", maxEffects)
+	case strings.TrimSpace(typ) == "":
+		return nil, fmt.Errorf("create() needs the record type")
+	}
+	c := Create{Ref: fmt.Sprintf("%s%d", newPrefix, len(h.res.Creates)+1), Type: typ, Title: title, Description: description, Fields: map[string]any{}}
+	if fields != nil {
+		g, err := toGo(fields)
+		if err != nil {
+			return nil, err
+		}
+		c.Fields = g.(map[string]any)
+	}
+	if when != starlark.None {
+		at, err := changeTime(when)
+		if err != nil {
+			return nil, fmt.Errorf("created_at: %w", err)
+		}
+		c.CreatedAt = at
+	}
+	if parent != starlark.None {
+		id, err := h.recordID(parent)
+		if err != nil {
+			return nil, fmt.Errorf("parent: %w", err)
+		}
+		c.Parent = id
+	}
+	for _, x := range []struct {
+		name string
+		v    starlark.Value
+		dst  *string
+	}{{"assignment_group", group, &c.AssignmentGroup}, {"assignee_id", assignee, &c.AssigneeID}} {
+		if x.v == starlark.None {
+			continue
+		}
+		text, ok := starlark.AsString(x.v)
+		if !ok {
+			return nil, fmt.Errorf("%s is text", x.name)
+		}
+		*x.dst = text
+	}
+	h.res.Creates = append(h.res.Creates, c)
+	updated := h.env.Now
+	if c.CreatedAt != nil {
+		updated = *c.CreatedAt
+	}
+	if updated.IsZero() {
+		updated = time.Now()
+	}
+	fv, _ := toStarlark(c.Fields)
+	return starlarkstruct.FromStringDict(starlarkstruct.Default, starlark.StringDict{
+		"id": starlark.String(c.Ref), "reference": starlark.String(""), "type": starlark.String(typ),
+		"title": starlark.String(title), "status": starlark.String(h.env.Initial(typ)),
+		"assignment_group": starlark.String(c.AssignmentGroup), "assignee_id": starlark.String(c.AssigneeID),
+		"updated_at": sltime.Time(updated), "created_at": sltime.Time(updated), "fields": fv,
+	}), nil
 }
 
 // comment(record, text, internal=False): add a comment when the script ends.

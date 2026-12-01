@@ -96,6 +96,9 @@ type CreateInput struct {
 	ParentID *uuid.UUID
 	// AssignmentGroupID routes it to a team as it is filed.
 	AssignmentGroupID *uuid.UUID
+	// AssigneeID assigns it as it is filed: someone who works records of the type, active, and in the assignment group
+	// when there is one (as an update checks). Written with the row, so filing an assigned record is one write.
+	AssigneeID *uuid.UUID
 	// ProblemID links a new incident to the problem behind it.
 	ProblemID *uuid.UUID
 	// CatalogItem orders a request from the catalog: the item's form asks the questions (Fields), its title is the
@@ -376,6 +379,24 @@ func (s *Service) Create(ctx context.Context, q *dbgen.Queries, a Actor, cause r
 		}
 		next.AssignmentGroupID, next.AssignmentGroup = &g.ID, &g.Name
 	}
+	if in.AssigneeID != nil {
+		if !a.CanRecord(authz.Update, tt.Type) {
+			return Ticket{}, needs("assigning", tt.Type, authz.Update)
+		}
+		u, err := q.GetUser(ctx, *in.AssigneeID)
+		if err != nil {
+			return Ticket{}, Invalid("assignee does not exist")
+		}
+		if ok, err := assignable(ctx, q, u.ID, tt.Type); err != nil {
+			return Ticket{}, err
+		} else if !ok {
+			return Ticket{}, Invalid("assignee must be someone who works tickets of this type")
+		}
+		if u.DeactivatedAt.Valid {
+			return Ticket{}, Invalid("assignee is deactivated")
+		}
+		next.AssigneeID, next.Assignee = &u.ID, &u.Name
+	}
 	next.CatalogItem = in.CatalogItem
 	form := s.Apps.FormOf(tt.Type, in.CatalogItem)
 	next.Fields = form.Defaults()
@@ -410,6 +431,17 @@ func (s *Service) Create(ctx context.Context, q *dbgen.Queries, a Actor, cause r
 	if next, err = s.checkForm(ctx, q, a, apps.EventCreate, nil, next); err != nil {
 		return Ticket{}, err
 	}
+	// The assignee goes in with the row, so it must be in the group the row goes in with (a rule may have changed
+	// either); one set by a rule is checked the same way. Only for someone who may update records of the type: the
+	// insert's policy does not look at the assignee, so for anyone else it is written after the insert, where the
+	// update policy refuses it (a requester's rule cannot assign their ticket).
+	inserted := Ticket{}
+	if a.CanRecord(authz.Update, tt.Type) {
+		if next, err = reconcileAssignment(ctx, q, Ticket{}, next); err != nil {
+			return Ticket{}, err
+		}
+		inserted.AssigneeID = next.AssigneeID
+	}
 	// A ticket is a task plus its type's own row. Both are written in this transaction, or neither is. Its id is
 	// marked as being saved first, so a record filed straight into a restricted group still comes back to its filer.
 	newID := uuid.New()
@@ -426,7 +458,7 @@ func (s *Service) Create(ctx context.Context, q *dbgen.Queries, a Actor, cause r
 	t, err := q.CreateTask(ctx, dbgen.CreateTaskParams{
 		ID: uuid.NullUUID{UUID: newID, Valid: true}, Type: next.Type, Title: strings.TrimSpace(next.Title), Description: next.Description, Priority: next.Priority, RequesterID: requester,
 		Status: lc.Initial, StateCategory: string(category), AssignmentGroupID: nullUUID(next.AssignmentGroupID),
-		Fields: EncodeFields(next.Fields), ParentID: nullUUID(next.ParentID)})
+		AssigneeID: nullUUID(inserted.AssigneeID), Fields: EncodeFields(next.Fields), ParentID: nullUUID(next.ParentID)})
 	if err != nil {
 		return Ticket{}, err
 	}
@@ -1228,5 +1260,6 @@ func (s *Service) queueAsync(ctx context.Context, q *dbgen.Queries, a Actor, cau
 		slog.Error("async rule could not be evaluated", "rule", br.Rule, "ticket", saved.Reference, "err", br.Err)
 		ruleruns.Record(ctx, s.Pool, ruleruns.Run{App: br.App, Rule: br.Rule, Timing: apps.TimingAsync, Event: event, RecordID: &saved.ID, Outcome: ruleruns.Failed, Detail: br.Err.Error()})
 	}
-	return ruleruns.Enqueue(ctx, q, s.Pool, fired, event, saved.ID, a.ID, cause)
+	_, historical := givenTime(ctx)
+	return ruleruns.Enqueue(ctx, q, s.Pool, fired, event, saved.ID, a.ID, cause, historical)
 }

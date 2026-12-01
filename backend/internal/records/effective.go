@@ -44,6 +44,24 @@ func saveTime(ctx context.Context) time.Time {
 	return time.Now()
 }
 
+type historicalKey struct{}
+
+// Historical marks ctx as work set off by a save that said when it happened (an import), done later: an async rule
+// the save queued. Like the save itself, it notifies nobody (silent).
+func Historical(ctx context.Context) context.Context {
+	return context.WithValue(ctx, historicalKey{}, true)
+}
+
+// silent reports whether notifications are left out here: a save that says when it happened is history being
+// brought in, not news, as SLA alerts already in the past are recorded and never sent (docs §7.8).
+func silent(ctx context.Context) bool {
+	if _, given := givenTime(ctx); given {
+		return true
+	}
+	h, _ := ctx.Value(historicalKey{}).(bool)
+	return h
+}
+
 // stamp is how a time is written for display in a refusal.
 func stamp(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 

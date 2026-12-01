@@ -305,3 +305,38 @@ update("INC1", {"status": "closed"})`, env)
 		t.Errorf("at= in a before rule: %v", err)
 	}
 }
+
+// create() files records in a workflow step, in order, and hands back what update() and parent= take; nowhere else.
+func TestCreateAsksForRecords(t *testing.T) {
+	env := script.Env{Now: time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), Allow: script.Allow{Others: true, Create: true},
+		Initial: func(string) string { return "submitted" }}
+	res, err := run(t, `
+req = create("request", "A desk", created_at="2026-02-01T09:00:00Z", fields={"servicenow_sync_number": "RITM1"})
+task = create("work_task", "Deliver it", parent=req)
+update(task, {"status": "done"})
+update("new:1", {"title": "A standing desk"})
+return {"vars": {"status": req.status, "ref": req.reference, "when": str(req.updated_at.unix)}}
+`, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Creates) != 2 || res.Creates[1].Parent != "new:1" || res.Creates[0].Fields["servicenow_sync_number"] != "RITM1" ||
+		res.Creates[0].CreatedAt == nil || !res.Creates[0].CreatedAt.Equal(time.Date(2026, 2, 1, 9, 0, 0, 0, time.UTC)) {
+		t.Errorf("creates: %+v", res.Creates)
+	}
+	if len(res.Updates) != 2 || res.Updates[0].Record != "new:2" || res.Updates[0].Status != "done" || res.Updates[1].Record != "new:1" {
+		t.Errorf("updates: %+v", res.Updates)
+	}
+	if res.Vars["status"] != "submitted" || res.Vars["ref"] != "" || res.Vars["when"] != "1769936400" {
+		t.Errorf("what create() returned: %v", res.Vars)
+	}
+	for _, src := range []string{`update("new:7", {"title": "x"})`, `create("", "x")`} {
+		if _, err := run(t, src, env); err == nil {
+			t.Errorf("%s: no error", src)
+		}
+	}
+	// A rule's script may not file records.
+	if _, err := run(t, `create("incident", "x")`, script.Env{Allow: script.Allow{Others: true}}); err == nil || !strings.Contains(err.Error(), "only available in a workflow") {
+		t.Errorf("create() in a rule: %v", err)
+	}
+}

@@ -861,7 +861,12 @@ to looping and record editing**; HTTP is the dedicated `http.request` step, neve
   memory, like `set`; no status moves) or refuses the save; an async rule changes and comments on its record and
   others, made by the worker in its transaction as the app for the person; a workflow step does all of it in the
   step's transaction, so a refused change undoes the step's other changes. A step returns `{"vars": {...}, "next":
-  "branch"}` to set variables (lists and dicts allowed, 64 KB) and leave by one of its `branches`.
+  "branch"}` to set variables (lists and dicts allowed, 64 KB) and leave by one of its `branches`. A workflow's
+  script may also `create(type, title, description, fields, created_at, parent, assignment_group, assignee_id)`
+  (the assignment goes in with the row, for an app that may update the type): filed when it ends, before its
+  updates, which may name what it returns (so one step brings in a page of an import). A script step may have
+  `on_error`: when the script stops or a change is refused, none of its changes is made (a savepoint) and the run goes
+  there.
 - **Limits:** before rules 200k steps and 100 ms, async rules and steps 2M steps and 5 s; at most 1000 changes per
   run; errors fail closed (a before rule refuses the save, a step fails, an async run is not retried), with the line.
 - **Script files.** `scripts/<name>.star` in an app holds functions its scripts `load("helpers.star", "fn")`; files
@@ -1192,7 +1197,7 @@ Agreed with the user 2026-11-18, alongside scripts (§6.7). Each runs in the ste
   by an admin under Admin → Connections (`GET /connections`, `PUT /connections/{app}/secrets/{key}`; kept as
   `apps.<app>.<key>` in the secrets store), sent as `auth: bearer | basic | header` (`auth_header`). Connections are
   refused to loopback, private and link-local addresses at dial time (`SL_HTTP_ALLOW_PRIVATE=true` lifts it for tests
-  and private deployments); redirects are not followed; at most 1 MB is read and 64 KB kept. Each try carries
+  and private deployments); redirects are not followed; at most 1 MB is read and kept. Each try carries
   `Idempotency-Key: servicelater-<run>-<step>-<visit>`: calls are at least once (a job retried after a crash repeats
   the step), so the other side can tell a repeat. Results: `<step>_status`, `<step>_ok`, `<step>_body` (parsed JSON or
   text), `<step>_error`.
@@ -1236,6 +1241,12 @@ Agreed with the user 2026-11-18, alongside scripts (§6.7). Each runs in the ste
     or breach is sent. A clock still running (an incident open since March) is brought up to the present the same
     way, so it may already be breached, quietly; anything falling due after the save is sent as usual. A later save of
     the same import that says the record was resolved before a breach recorded that way takes the breach back.
+  - **Notifications** (2026-12-01, the user's call): a save that says when it happened notifies nobody: its rules'
+    `notify` actions are left out, and so are those of the async rules it sets off (`ruleruns.Payload.Historical`,
+    `records.Historical`). History brought in is not news; a later save without a time notifies as usual.
+  - **Pages at once**: a workflow's script step may `create()` records and `update()` them in one transaction, with
+    `on_error` going to a fallback (one run per row) when any change is refused; see Scripts above. An import of
+    millions of records then costs a run per page rather than per record.
 - **`notify`** sends one of the app's templates (`template`, checked at install) to `recipients` (assignee,
   requester, assignment_group, or =an expression giving user ids), exactly as a rule's notify does.
 - **Schedules**: a workflow may have `schedule: {cron, timezone, for_each, overlap}` (five-field cron in an IANA zone). The

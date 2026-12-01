@@ -28,9 +28,10 @@ import (
 )
 
 const (
-	// maxHTTPAnswer is the most of an answer read; maxHTTPKept the most kept in vars.
+	// maxHTTPAnswer is the most of an answer read; maxHTTPKept the most kept in vars (a page of an import: 100 rows
+	// with their descriptions come to a few hundred KB).
 	maxHTTPAnswer = 1 << 20
-	maxHTTPKept   = 64 << 10
+	maxHTTPKept   = 1 << 20
 	// httpBudget bounds an http.request with its retries, inside the step's own time limit.
 	httpBudget = 25 * time.Second
 )

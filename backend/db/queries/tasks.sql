@@ -7,9 +7,9 @@
 -- The id is chosen by the save path, which marks it as being saved first (app_mark_saving): a record filed into a
 -- restricted group the filer is not in must still come back to them.
 -- name: CreateTask :one
-INSERT INTO tasks (id, type, title, description, priority, requester_id, status, state_category, assignment_group_id, fields, parent_id)
+INSERT INTO tasks (id, type, title, description, priority, requester_id, status, state_category, assignment_group_id, assignee_id, fields, parent_id)
 VALUES (COALESCE(sqlc.narg('id')::uuid, gen_random_uuid()), sqlc.arg('type'), sqlc.arg('title'), sqlc.arg('description'), sqlc.arg('priority'), sqlc.arg('requester_id'),
-        sqlc.arg('status'), sqlc.arg('state_category'), sqlc.narg('assignment_group_id'),
+        sqlc.arg('status'), sqlc.arg('state_category'), sqlc.narg('assignment_group_id'), sqlc.narg('assignee_id'),
         COALESCE(sqlc.narg('fields')::jsonb, '{}'::jsonb), sqlc.narg('parent_id'))
 RETURNING *;
 
@@ -95,7 +95,8 @@ SELECT sqlc.embed(t), tt.prefix AS type_prefix, (tt.prefix || t.number::text)::t
        COALESCE(c.backout_plan, '')::text AS backout_plan, COALESCE(c.test_plan, '')::text AS test_plan,
        COALESCE(rq.catalog_item, '')::text AS catalog_item, r.manager_id AS requester_manager_id, COALESCE(pt.prefix || p.number, '')::text AS parent_reference,
        (SELECT count(*) FROM tasks k WHERE k.parent_id = t.id AND k.state_category IN ('open', 'waiting')) AS open_tasks,
-       COALESCE(i.problem_id, c.problem_id) AS problem_id, COALESCE(prt.prefix || pr.number, '')::text AS problem_reference, COALESCE(pr.title, '')::text AS problem_title,
+       COALESCE(i.problem_id, c.problem_id) AS problem_id, COALESCE(prt.prefix || COALESCE(pri.number, prc.number), '')::text AS problem_reference,
+       COALESCE(pri.title, prc.title, '')::text AS problem_title,
        (SELECT count(*) FROM incidents x JOIN tasks y ON y.id = x.task_id
          WHERE x.problem_id = t.id AND y.state_category IN ('open', 'waiting')) AS open_incidents
 FROM tasks t
@@ -108,8 +109,11 @@ LEFT JOIN changes c ON c.task_id = t.id
 LEFT JOIN requests rq ON rq.task_id = t.id
 LEFT JOIN tasks p ON p.id = t.parent_id
 LEFT JOIN task_types pt ON pt.type = p.type
-LEFT JOIN tasks pr ON pr.id = COALESCE(i.problem_id, c.problem_id)
-LEFT JOIN task_types prt ON prt.type = pr.type
+-- The problem, by two joins on plain columns: joined on COALESCE(...), row-level security made the planner read every
+-- task to find it (a load got slower with every record; 58 ms at 23,000).
+LEFT JOIN tasks pri ON pri.id = i.problem_id
+LEFT JOIN tasks prc ON prc.id = c.problem_id
+LEFT JOIN task_types prt ON prt.type = COALESCE(pri.type, prc.type)
 WHERE t.id = $1;
 
 -- The queue works on tasks alone, whatever their type, so it never needs the extension tables.

@@ -51,7 +51,7 @@ const entry = "__script__"
 // Names a script can use without defining them.
 var predeclared = map[string]bool{
 	"record": true, "vars": true, "user": true, "now": true,
-	"children": true, "get": true, "count": true, "update": true, "comment": true, "abort": true,
+	"children": true, "get": true, "count": true, "update": true, "comment": true, "abort": true, "create": true,
 	"find_person": true, "find_group": true, "in_group": true,
 	"json": true, "math": true, "time": true,
 }
@@ -351,8 +351,8 @@ type Reader = expr.RecordReader
 // Allow says what a script may ask for where it runs.
 type Allow struct {
 	// Own: changes to the record it runs for. Others: changes and comments on other records. Comments: comments on
-	// its own record. Abort: abort() (refuse the save, or fail the step).
-	Own, Others, Comments, Abort bool
+	// its own record. Abort: abort() (refuse the save, or fail the step). Create: create() (workflow steps only).
+	Own, Others, Comments, Abort, Create bool
 }
 
 // Env is what one run of a script sees and may do.
@@ -366,6 +366,9 @@ type Env struct {
 	Count  func(ctx context.Context, target string, filters []expr.Filter) (int64, error)
 	Limits Limits
 	Allow  Allow
+	// Initial is the status a new record of a type starts in, for what create() returns; nil where create() is not
+	// available.
+	Initial func(recordType string) string
 }
 
 // Update is a change a script asked for: fields to set (as record.update names them: title, priority,
@@ -380,6 +383,28 @@ type Update struct {
 	At *time.Time `json:",omitempty"`
 }
 
+// Create is a record a script asked to file (create()): made first when the script ends, in order. Ref ("new:1") is
+// the id the script holds for it until then; update() and parent= may name it.
+type Create struct {
+	Ref         string
+	Type        string
+	Title       string
+	Description string
+	Fields      map[string]any
+	// CreatedAt is when it was created (created_at=), for an app holding records:backdate:<type>; nil is now.
+	CreatedAt *time.Time `json:",omitempty"`
+	// Parent is the record it is part of (a task under a request): an id, a reference, or another create's Ref.
+	Parent string `json:",omitempty"`
+	// AssignmentGroup (a group's name) and AssigneeID route and assign it as it is filed.
+	AssignmentGroup string `json:",omitempty"`
+	AssigneeID      string `json:",omitempty"`
+}
+
+// NewRef reports whether id is a record create() asked for, not yet filed.
+func NewRef(id string) bool { return strings.HasPrefix(id, newPrefix) }
+
+const newPrefix = "new:"
+
 // Comment is a comment a script asked for on a record.
 type Comment struct {
 	Record   string
@@ -389,6 +414,8 @@ type Comment struct {
 
 // Result is what a run asked for, in order, for the caller to apply.
 type Result struct {
+	// Creates are the records create() asked for, filed before Updates, which may name them by their Ref.
+	Creates  []Create
 	Updates  []Update
 	Comments []Comment
 	// Vars are a workflow step's new variables; Next the exit it took (empty: the step's next).

@@ -247,7 +247,7 @@ func TestQueueingRollsBackWithTheSave(t *testing.T) {
 	}
 	boom := errors.New("the save failed")
 	err := db.WithUser(ctx, w.pool, w.agent, func(tx pgx.Tx) error {
-		if err := ruleruns.Enqueue(ctx, dbgen.New(tx), w.pool, fired, "update", w.ticket, w.agent, ruleruns.Cause{}); err != nil {
+		if err := ruleruns.Enqueue(ctx, dbgen.New(tx), w.pool, fired, "update", w.ticket, w.agent, ruleruns.Cause{}, false); err != nil {
 			return err
 		}
 		return boom
@@ -256,7 +256,7 @@ func TestQueueingRollsBackWithTheSave(t *testing.T) {
 		t.Fatalf("a rolled back save queued %d jobs (%v)", count(), err)
 	}
 	if err := db.WithUser(ctx, w.pool, w.agent, func(tx pgx.Tx) error {
-		return ruleruns.Enqueue(ctx, dbgen.New(tx), w.pool, fired, "update", w.ticket, w.agent, ruleruns.Cause{})
+		return ruleruns.Enqueue(ctx, dbgen.New(tx), w.pool, fired, "update", w.ticket, w.agent, ruleruns.Cause{}, false)
 	}); err != nil || count() != 1 {
 		t.Fatalf("a committed save queued %d jobs (%v)", count(), err)
 	}

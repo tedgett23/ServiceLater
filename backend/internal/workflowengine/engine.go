@@ -150,12 +150,16 @@ func (e *Engine) inTx(ctx context.Context, who runAs, fn func(pgx.Tx) error) err
 	return db.WithPrincipal(ctx, e.Pool, who.principal.UUID, who.person, marked)
 }
 
+// stepTxKey holds the step's transaction in its context.
+type stepTxKey struct{}
+
 // step runs the execution's current step in one transaction. It reports whether the execution has more to do right now.
 func (e *Engine) step(ctx context.Context, owner runAs, id uuid.UUID, last bool) (more bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, stepTimeout)
 	defer cancel()
 	err = e.inTx(ctx, owner, func(tx pgx.Tx) error {
 		q := dbgen.New(tx)
+		ctx := context.WithValue(ctx, stepTxKey{}, tx) // for a step that keeps its changes apart (a script's savepoint)
 		ex, err := q.GetExecutionForUpdate(ctx, id)
 		if err != nil {
 			return err

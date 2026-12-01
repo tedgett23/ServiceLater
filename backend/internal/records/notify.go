@@ -19,6 +19,9 @@ import (
 // template was there when the rule was installed, so this is an app changed since, and the audit says so.
 // app_notify decides who actually gets one (not the actor, nobody deactivated, nobody who cannot see the ticket).
 func (s *Service) notifyFromRule(ctx context.Context, q *dbgen.Queries, timing string, t Ticket, n rules.Notify) error {
+	if silent(ctx) {
+		return nil // history being imported, not news
+	}
 	run := ruleruns.Run{App: n.App, Rule: n.Rule, Timing: timing, Event: "notify", RecordID: &t.ID}
 	if s.Apps.Notification(n.App, n.Template) == nil {
 		run.Outcome, run.Detail = ruleruns.Failed, "the notification template "+n.Template+" is not installed"

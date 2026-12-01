@@ -55,6 +55,9 @@ func Handler(pool *pgxpool.Pool, reg *apps.Registry) jobs.Handler {
 		if rule == nil || rule.Timing != apps.TimingAsync {
 			return done(ruleruns.Skipped, "the rule is no longer installed", nil)
 		}
+		if p.Historical {
+			ctx = records.Historical(ctx) // set off by an import's save: it notifies nobody
+		}
 		outcome, detail, err := Outcome(Run(ctx, pool, svc, rule, p.RecordID, p.UserID, p.Event, p.Cause))
 		return done(outcome, detail, err)
 	}

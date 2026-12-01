@@ -6,6 +6,8 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/servicelater/servicelater/backend/internal/apps"
 	"github.com/servicelater/servicelater/backend/internal/db/dbgen"
 	"github.com/servicelater/servicelater/backend/internal/expr"
@@ -14,8 +16,12 @@ import (
 	"github.com/servicelater/servicelater/backend/internal/script"
 )
 
-// maxScriptVars is the most a script's variables may come to, as JSON.
-const maxScriptVars = 64 << 10
+// maxScriptVars is the most the variables a script sets may come to, as JSON, and maxRunVars the most all of a run's
+// may (an http.request's answer of up to maxHTTPKept among them).
+const (
+	maxScriptVars = 64 << 10
+	maxRunVars    = maxHTTPKept + 256<<10
+)
 
 // doScript runs a script step: the script reads what it needs and asks for changes, which are made here, in the
 // step's transaction, as the run's actor (so a retry after a failure never makes them twice, and a refused change
@@ -26,18 +32,34 @@ func (e *Engine) doScript(ctx context.Context, q *dbgen.Queries, ex dbgen.Workfl
 		return out, failf("the script cannot run: %v", err)
 	}
 	env := script.Env{User: in.User, Vars: in.Vars, Now: in.Now, Reader: records.ScriptReader(q), Count: records.Counter(q),
-		Limits: script.RunLimits, Allow: script.Allow{Own: ticket != nil, Others: true, Comments: true, Abort: true}}
+		Limits: script.RunLimits, Allow: script.Allow{Own: ticket != nil, Others: true, Comments: true, Abort: true, Create: true},
+		Initial: func(recordType string) string {
+			if lc := e.Svc.Apps.Lifecycle(recordType); lc != nil {
+				return lc.Initial
+			}
+			return ""
+		}}
 	if ticket != nil {
 		env.Record = in.Record
+	}
+	// A step with on_error leaves by it when the script stops or a change it asked for is refused, with none of its
+	// changes made (they are kept apart in a savepoint until all of them succeed).
+	failed := func(f error) (outcome, error) {
+		var sf *stepFailure
+		if st.OnError == "" || !errors.As(f, &sf) {
+			return out, f
+		}
+		out.kind, out.next, out.detail["error"] = "failed", st.OnError, sf.msg
+		return out, nil
 	}
 	res, err := prog.Run(ctx, env)
 	var ab *script.Abort
 	var se *script.Error
 	switch {
 	case errors.As(err, &ab):
-		return out, failf("the script stopped: %s", ab.Message)
+		return failed(failf("the script stopped: %s", ab.Message))
 	case errors.As(err, &se):
-		return out, failf("the script failed at %v", se)
+		return failed(failf("the script failed at %v", se))
 	case err != nil:
 		return out, err // our side (the database): try again
 	}
@@ -45,6 +67,9 @@ func (e *Engine) doScript(ctx context.Context, q *dbgen.Queries, ex dbgen.Workfl
 		out.detail["printed"] = res.Printed[:min(len(res.Printed), 20)]
 	}
 	out.detail["changes"], out.detail["comments"] = len(res.Updates), len(res.Comments)
+	if len(res.Creates) > 0 {
+		out.detail["created"] = len(res.Creates)
+	}
 
 	if res.Next != "" {
 		to, ok := st.Branches[res.Next]
@@ -61,13 +86,16 @@ func (e *Engine) doScript(ctx context.Context, q *dbgen.Queries, ex dbgen.Workfl
 		for k, v := range res.Vars {
 			next[k] = v
 		}
-		if raw, err := json.Marshal(next); err != nil || len(raw) > maxScriptVars {
-			return out, failf("the script's variables come to more than %d KB", maxScriptVars>>10)
+		if raw, err := json.Marshal(res.Vars); err != nil || len(raw) > maxScriptVars {
+			return failed(failf("the script's variables come to more than %d KB", maxScriptVars>>10))
+		}
+		if raw, err := json.Marshal(next); err != nil || len(raw) > maxRunVars {
+			return failed(failf("the run's variables come to more than %d KB", maxRunVars>>10))
 		}
 		out.vars, out.detail["set"] = next, res.Vars
 	}
 
-	if len(res.Updates)+len(res.Comments) == 0 {
+	if len(res.Creates)+len(res.Updates)+len(res.Comments) == 0 {
 		return out, nil
 	}
 	var cause ruleruns.Cause
@@ -80,20 +108,41 @@ func (e *Engine) doScript(ctx context.Context, q *dbgen.Queries, ex dbgen.Workfl
 	if err != nil {
 		return out, err
 	}
-	if err := e.Svc.ApplyScript(ctx, q, actor, cause, res); err != nil {
+	apply := func(q *dbgen.Queries) error {
+		err := e.Svc.ApplyScript(ctx, q, actor, cause, res)
+		if err == nil {
+			return nil
+		}
 		var sc *records.ScriptError
 		var re *records.Error
 		switch {
 		case errors.As(err, &re):
-			return out, failf("the script's change to %s was refused: %s", refOf(err), re.Msg)
+			return failf("the script's change to %s was refused: %s", refOf(err), re.Msg)
 		case isForbidden(err):
-			return out, failf("the %s app may not make the script's change to %s: add the permission it needs to its manifest", ex.App, refOf(err))
+			return failf("the %s app may not make the script's change to %s: add the permission it needs to its manifest", ex.App, refOf(err))
 		case errors.As(err, &sc):
-			return out, failf("the script's change to %s failed: %v", sc.Reference, sc.Err)
+			return failf("the script's change to %s failed: %v", sc.Reference, sc.Err)
 		}
+		return err
+	}
+	tx, _ := ctx.Value(stepTxKey{}).(pgx.Tx)
+	if st.OnError == "" || tx == nil {
+		if err := apply(q); err != nil {
+			return out, err
+		}
+		return out, nil
+	}
+	sp, err := tx.Begin(ctx) // a savepoint
+	if err != nil {
 		return out, err
 	}
-	return out, nil
+	if err := apply(dbgen.New(sp)); err != nil {
+		if rbErr := sp.Rollback(ctx); rbErr != nil {
+			return out, rbErr
+		}
+		return failed(err)
+	}
+	return out, sp.Commit(ctx)
 }
 
 func refOf(err error) string {

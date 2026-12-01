@@ -147,10 +147,10 @@ func (q *Queries) CreateRequest(ctx context.Context, arg CreateRequestParams) er
 
 const createTask = `-- name: CreateTask :one
 
-INSERT INTO tasks (id, type, title, description, priority, requester_id, status, state_category, assignment_group_id, fields, parent_id)
+INSERT INTO tasks (id, type, title, description, priority, requester_id, status, state_category, assignment_group_id, assignee_id, fields, parent_id)
 VALUES (COALESCE($1::uuid, gen_random_uuid()), $2, $3, $4, $5, $6,
-        $7, $8, $9,
-        COALESCE($10::jsonb, '{}'::jsonb), $11)
+        $7, $8, $9, $10,
+        COALESCE($11::jsonb, '{}'::jsonb), $12)
 RETURNING id, type, number, title, description, status, state_category, priority, requester_id, assignee_id, assignment_group_id, parent_id, fields, created_at, updated_at
 `
 
@@ -164,6 +164,7 @@ type CreateTaskParams struct {
 	Status            string        `json:"status"`
 	StateCategory     string        `json:"state_category"`
 	AssignmentGroupID uuid.NullUUID `json:"assignment_group_id"`
+	AssigneeID        uuid.NullUUID `json:"assignee_id"`
 	Fields            []byte        `json:"fields"`
 	ParentID          uuid.NullUUID `json:"parent_id"`
 }
@@ -186,6 +187,7 @@ func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (Task, e
 		arg.Status,
 		arg.StateCategory,
 		arg.AssignmentGroupID,
+		arg.AssigneeID,
 		arg.Fields,
 		arg.ParentID,
 	)
@@ -430,7 +432,8 @@ SELECT t.id, t.type, t.number, t.title, t.description, t.status, t.state_categor
        COALESCE(c.backout_plan, '')::text AS backout_plan, COALESCE(c.test_plan, '')::text AS test_plan,
        COALESCE(rq.catalog_item, '')::text AS catalog_item, r.manager_id AS requester_manager_id, COALESCE(pt.prefix || p.number, '')::text AS parent_reference,
        (SELECT count(*) FROM tasks k WHERE k.parent_id = t.id AND k.state_category IN ('open', 'waiting')) AS open_tasks,
-       COALESCE(i.problem_id, c.problem_id) AS problem_id, COALESCE(prt.prefix || pr.number, '')::text AS problem_reference, COALESCE(pr.title, '')::text AS problem_title,
+       COALESCE(i.problem_id, c.problem_id) AS problem_id, COALESCE(prt.prefix || COALESCE(pri.number, prc.number), '')::text AS problem_reference,
+       COALESCE(pri.title, prc.title, '')::text AS problem_title,
        (SELECT count(*) FROM incidents x JOIN tasks y ON y.id = x.task_id
          WHERE x.problem_id = t.id AND y.state_category IN ('open', 'waiting')) AS open_incidents
 FROM tasks t
@@ -443,8 +446,9 @@ LEFT JOIN changes c ON c.task_id = t.id
 LEFT JOIN requests rq ON rq.task_id = t.id
 LEFT JOIN tasks p ON p.id = t.parent_id
 LEFT JOIN task_types pt ON pt.type = p.type
-LEFT JOIN tasks pr ON pr.id = COALESCE(i.problem_id, c.problem_id)
-LEFT JOIN task_types prt ON prt.type = pr.type
+LEFT JOIN tasks pri ON pri.id = i.problem_id
+LEFT JOIN tasks prc ON prc.id = c.problem_id
+LEFT JOIN task_types prt ON prt.type = COALESCE(pri.type, prc.type)
 WHERE t.id = $1
 `
 
@@ -476,6 +480,8 @@ type GetTicketViewRow struct {
 
 // A ticket as clients see it: the task, display names, the type's prefix, and the type's own columns. Plain joins,
 // not a view: views run with their owner's rights and skip RLS. Each type with an extension table adds one LEFT JOIN.
+// The problem, by two joins on plain columns: joined on COALESCE(...), row-level security made the planner read every
+// task to find it (a load got slower with every record; 58 ms at 23,000).
 func (q *Queries) GetTicketView(ctx context.Context, id uuid.UUID) (GetTicketViewRow, error) {
 	row := q.db.QueryRow(ctx, getTicketView, id)
 	var i GetTicketViewRow

@@ -223,6 +223,13 @@ const automationGuide = "# Writing ServiceLater automation\n\n" +
 	"`in_group(name, user_id)` (check it before setting an assignee with an assignment group: the assignee must be in " +
 	"it). The record being saved is `record`. Scripts cannot reach the network, " +
 	"files or the database directly. A new or changed script needs scripts:edit.\n\n" +
+	"A workflow's script step may also `create(type, title, description=\"\", fields={}, created_at=None, parent=None, " +
+	"assignment_group=None, assignee_id=None)`: " +
+	"the record is filed when the script ends, before its updates, and create() returns it as it will start (its first " +
+	"status, no reference yet) for update() and parent=. One step can so bring in a whole page of an import in one " +
+	"transaction (up to 1000 changes). A script step may have `on_error:`: when the script stops or one of its changes " +
+	"is refused, none of them is made and the run goes there (vars.<step>_... are not set), for example to a foreach " +
+	"that brings the page in one row at a time.\n\n" +
 	"## Workflows\n\n" +
 	"get_workflow shows a workflow's steps in the shape save_workflow takes: a start step id and a list of steps, each " +
 	"{id, type, next, ...}. Step types: set, condition, wait, record.update, record.transition, comment.add, approval, " +
@@ -242,4 +249,5 @@ const automationGuide = "# Writing ServiceLater automation\n\n" +
 	"when it runs (scripts). A time may not be in the future, before the record was created, or before its last " +
 	"change: give changes in the order they happened (status moves, then fields last if their time is the latest). A " +
 	"change that alters nothing is never refused for its time. History and SLA clocks follow the times given; alerts " +
-	"already in the past are recorded but not sent.\n"
+	"already in the past are recorded but not sent, and a save that says when it happened notifies nobody (nor do the " +
+	"async rules it sets off).\n"

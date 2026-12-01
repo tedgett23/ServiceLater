@@ -52,6 +52,7 @@ const builtins: { label: string; detail: string; info: string; type: string }[] 
 	{ label: 'find_person', detail: 'find_person("ana@example.com")', info: 'An active person by email (id, name, email, role), or None; needs users:read', type: 'function' },
 	{ label: 'find_group', detail: 'find_group("Service Desk")', info: 'A group by name (id, name, restricted), or None', type: 'function' },
 	{ label: 'in_group', detail: 'in_group("Service Desk", person.id)', info: 'Whether a person is a member of a group', type: 'function' },
+	{ label: 'create', detail: 'create(type, title, description="", fields={}, created_at=None, parent=None, assignment_group=None, assignee_id=None)', info: 'File a record when the script ends, before its updates (workflow steps only). Returns it as it will start, for update() and parent=. created_at says when it was created (imports, records:backdate)', type: 'function' },
 	{ label: 'update', detail: 'update(record, {"field": value}, comment=None, at=None)', info: 'Change a record when the script ends; "status" moves it. at="2026-03-02T09:00:00Z" says when it happened (imports, records:backdate)', type: 'function' },
 	{ label: 'comment', detail: 'comment(record, "text", internal=False)', info: 'Add a comment when the script ends', type: 'function' },
 	{ label: 'abort', detail: 'abort("message")', info: 'Stop: refuse the save, or fail the step', type: 'function' },

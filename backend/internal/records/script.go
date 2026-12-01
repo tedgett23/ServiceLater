@@ -142,10 +142,57 @@ func (e *ScriptError) Unwrap() error { return e.Err }
 // fields as one edit, then the move to a status (guards and all), then its comment; then the comments. A refused
 // change is a *ScriptError naming the record, and the caller's transaction undoes the rest.
 func (s *Service) ApplyScript(ctx context.Context, q *dbgen.Queries, a Actor, cause ruleruns.Cause, res *script.Result) error {
-	for _, u := range res.Updates {
-		id, err := uuid.Parse(u.Record)
+	// Records the script created come first, in order: its updates and comments may name them by their new: ref.
+	made := map[string]uuid.UUID{}
+	idOf := func(ref string) (uuid.UUID, error) {
+		if script.NewRef(ref) {
+			if id, ok := made[ref]; ok {
+				return id, nil
+			}
+			return uuid.Nil, fmt.Errorf("script: %s is not a record it created", ref)
+		}
+		if id, err := uuid.Parse(ref); err == nil {
+			return id, nil
+		}
+		id, err := scriptReader{q}.resolve(ctx, ref)
+		if err == nil && id == uuid.Nil {
+			err = fmt.Errorf("script: there is no record %s, or it cannot be seen", ref)
+		}
+		return id, err
+	}
+	for _, c := range res.Creates {
+		in := CreateInput{Type: c.Type, Title: c.Title, Description: c.Description, Fields: c.Fields, CreatedAt: c.CreatedAt}
+		if c.AssignmentGroup != "" {
+			g, err := q.GetGroupByName(ctx, c.AssignmentGroup)
+			if err != nil {
+				return &ScriptError{Reference: "a new " + c.Type + " (" + c.Title + ")", Err: fmt.Errorf("there is no group %q: %w", c.AssignmentGroup, err)}
+			}
+			in.AssignmentGroupID = &g.ID
+		}
+		if c.AssigneeID != "" {
+			id, err := uuid.Parse(c.AssigneeID)
+			if err != nil {
+				return &ScriptError{Reference: "a new " + c.Type + " (" + c.Title + ")", Err: fmt.Errorf("assignee_id %q is not a user id", c.AssigneeID)}
+			}
+			in.AssigneeID = &id
+		}
+		if c.Parent != "" {
+			parent, err := idOf(c.Parent)
+			if err != nil {
+				return &ScriptError{Reference: "a new " + c.Type, Err: err}
+			}
+			in.ParentID = &parent
+		}
+		t, err := s.Create(ctx, q, a, cause, in)
 		if err != nil {
-			return fmt.Errorf("script: %q is not a record id", u.Record)
+			return &ScriptError{Reference: "a new " + c.Type + " (" + c.Title + ")", Err: err}
+		}
+		made[c.Ref] = t.ID
+	}
+	for _, u := range res.Updates {
+		id, err := idOf(u.Record)
+		if err != nil {
+			return err
 		}
 		t, err := Load(ctx, q, id)
 		if err != nil {
@@ -184,9 +231,9 @@ func (s *Service) ApplyScript(ctx context.Context, q *dbgen.Queries, a Actor, ca
 		}
 	}
 	for _, c := range res.Comments {
-		id, err := uuid.Parse(c.Record)
+		id, err := idOf(c.Record)
 		if err != nil {
-			return fmt.Errorf("script: %q is not a record id", c.Record)
+			return err
 		}
 		if err := scriptComment(ctx, q, a, id, c.Body, c.Internal); err != nil {
 			return &ScriptError{Reference: c.Record, Err: err}

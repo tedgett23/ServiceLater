@@ -46,6 +46,8 @@ type Payload struct {
 	UserID   uuid.UUID `json:"user_id"`
 	// Cause is the chain this run belongs to: what set it off, and what set that off. Anything the run saves carries it.
 	Cause Cause `json:"cause"`
+	// Historical is set when the save that queued it said when it happened (an import): the run notifies nobody.
+	Historical bool `json:"historical,omitempty"`
 }
 
 // MaxDepth is how many async runs may be chained, each caused by the save of the one before.
@@ -99,13 +101,13 @@ func (c Cause) through(r *apps.Rule) Cause {
 //
 // Rules the cause blocks are not queued: each is recorded as skipped, with the reason, so a loop that is being cut
 // leaves a trace instead of vanishing.
-func Enqueue(ctx context.Context, q *dbgen.Queries, pool *pgxpool.Pool, fired []*apps.Rule, event string, recordID, userID uuid.UUID, cause Cause) error {
+func Enqueue(ctx context.Context, q *dbgen.Queries, pool *pgxpool.Pool, fired []*apps.Rule, event string, recordID, userID uuid.UUID, cause Cause, historical bool) error {
 	for _, r := range fired {
 		if why := cause.Blocks(r); why != "" {
 			Record(ctx, pool, Run{App: r.App, Rule: r.Name, Timing: apps.TimingAsync, Event: event, RecordID: &recordID, Outcome: Skipped, Detail: "not run: " + why})
 			continue
 		}
-		p := Payload{App: r.App, Rule: r.Name, RecordID: recordID, Event: event, UserID: userID, Cause: cause.through(r)}
+		p := Payload{App: r.App, Rule: r.Name, RecordID: recordID, Event: event, UserID: userID, Cause: cause.through(r), Historical: historical}
 		if _, err := jobs.Enqueue(ctx, q, Kind, p, jobs.EnqueueOptions{}); err != nil {
 			return fmt.Errorf("queueing rule %s: %w", r.Name, err)
 		}

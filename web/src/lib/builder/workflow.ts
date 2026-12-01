@@ -201,8 +201,11 @@ export const stepTypes: { type: StepType; label: string; help: string; exits: Ex
 	{
 		type: 'script',
 		label: 'Run a script',
-		help: 'Starlark that loops over records and changes them; it can set vars and choose one of its branches.',
-		exits: [{ key: 'next', label: 'next' }]
+		help: 'Starlark that loops over records, files and changes them; it can set vars and choose one of its branches.',
+		exits: [
+			{ key: 'next', label: 'next' },
+			{ key: 'on_error', label: 'on error' }
+		]
 	},
 	{
 		type: 'subflow',
@@ -306,7 +309,7 @@ export function tidy(s: Step): Step {
 		'comment.add': ['next', 'body', 'internal'],
 		approval: ['next', 'approvers', 'groups', 'rule', 'timeout', 'on_timeout'],
 		'task.create': ['next', 'title', 'description', 'group', 'wait', 'timeout', 'on_timeout'],
-		script: ['next', 'script', 'branches'],
+		script: ['next', 'script', 'branches', 'on_error'],
 		subflow: ['next', 'workflow', 'inputs', 'record', 'timeout', 'on_timeout', 'on_error'],
 		foreach: ['next', 'workflow', 'items', 'each', 'parallel', 'keep_going', 'inputs', 'timeout', 'on_timeout', 'on_error'],
 		'http.request': ['next', 'method', 'url', 'headers', 'body', 'secret', 'auth', 'auth_header', 'retries', 'timeout', 'on_error'],

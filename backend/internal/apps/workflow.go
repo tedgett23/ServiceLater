@@ -608,8 +608,9 @@ func (s *Step) structureProblems(w *Workflow, byID map[string]*Step) (out []stri
 			}
 		}
 	case StepScript:
-		unused("next", "script", "branches")
+		unused("next", "script", "branches", "on_error")
 		target("next", s.Next, true)
+		target("on_error", s.OnError, false)
 		if strings.TrimSpace(s.Script) == "" {
 			add("script needs script: the Starlark to run")
 		}
