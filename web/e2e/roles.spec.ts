@@ -21,7 +21,9 @@ test('an admin grants a role from the admin section, and it changes what that pe
 	try {
 		await admin.page.getByLabel('Grant to someone').fill('Marcus');
 		await admin.page.getByRole('button', { name: `Grant to ${USERS.marcus.name}` }).click();
-		await expect(admin.page.locator('.grants li', { hasText: USERS.marcus.name })).toBeVisible();
+		// Wait for the saved grant, not the search result Marcus was picked from (also a .grants li with his name): that
+		// passed at once, and his request raced the grant (CI, v0.5.1).
+		await expect(admin.page.getByRole('button', { name: `Revoke from ${USERS.marcus.name}` })).toBeVisible();
 
 		// Marcus now sees everyone's tickets, and the app shows him the queue like staff, but he cannot edit.
 		expect((await marcus.context.request.get(`/api/v1/tickets/${t.id}`)).status()).toBe(200);
