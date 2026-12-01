@@ -26,7 +26,7 @@ states:
 
 Apply the change with `docker compose exec app /servicelater app sync` or restart the app. In a development checkout, save the file under `apps-local/` and run `make sync-apps`. Mappings merge by key. Lists and scalar values replace the shipped value.
 
-Use `servicelater app validate <folder>` to check an app without a database or `servicelater app pack <folder>` to package its shipped layer. To change which apps install on startup, set `SL_BUNDLED_APPS` in the app service's environment to `all`, `none`, or a comma-separated list of app names.
+Use `servicelater app validate <folder>` to check an app without a database or `servicelater app pack <folder>` to package its shipped layer. To write your own app, see [Developing apps](../docs/developing-apps.md). To change which apps install on startup, set `SL_BUNDLED_APPS` in the app service's environment to `all`, `none`, or a comma-separated list of app names.
 
 ## Add fields from your own app
 

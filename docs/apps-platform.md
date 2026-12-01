@@ -2117,7 +2117,8 @@ explicit `migrate:` block), so no ticket is ever left in a state that no longer 
 for a retention period.
 
 **Other commands**: `app validate` (used in CI, no database needed), `app pack`, `app list`, and `app dev` (reload on
-save, not built yet). `app install` takes several paths and installs dependencies first.
+save, §4.6). `app install` takes several paths and installs dependencies first. The working loop for app authors is
+in [Developing apps](developing-apps.md).
 
 ## 11. Security model
 
