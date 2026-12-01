@@ -4,18 +4,18 @@ Follow the [Docker quickstart](../README.md#quickstart-with-docker) through firs
 
 ## Install without a checkout
 
-On a machine with Docker Compose v2, curl, OpenSSL, and port 8080 available, download the two installation files into a new directory. These URLs use the published `v0.5.0` tag, so the commands are the same as in a checkout.
+On a machine with Docker Compose v2, curl, OpenSSL, and port 8080 available, download the two installation files into a new directory. These URLs use the published `v0.5.1` tag, so the commands are the same as in a checkout.
 
 ```sh
 mkdir servicelater && cd servicelater
-release=https://raw.githubusercontent.com/tedgett23/ServiceLater/v0.5.0
+release=https://raw.githubusercontent.com/tedgett23/ServiceLater/v0.5.1
 curl -fsSLo compose.yaml "$release/compose.yaml"
 (umask 077 && curl -fsSLo .env "$release/.env.example")
 ```
 
 Continue at **step 2** of the [quickstart](../README.md#quickstart-with-docker). Replace the example database password in the downloaded file.
 
-With podman-compose, set `SL_IMAGE=ghcr.io/tedgett23/servicelater:0.5.0` explicitly in `.env` and keep `SL_TLS=off` and `SL_DOMAIN=` present. Use `podman-compose -f "$PWD/compose.yaml" --env-file "$PWD/.env"` in place of `docker compose`. After changing the admin password, leave the two bootstrap settings empty.
+With podman-compose, set `SL_IMAGE=ghcr.io/tedgett23/servicelater:0.5.1` explicitly in `.env` and keep `SL_TLS=off` and `SL_DOMAIN=` present. Use `podman-compose -f "$PWD/compose.yaml" --env-file "$PWD/.env"` in place of `docker compose`. After changing the admin password, leave the two bootstrap settings empty.
 
 ## HTTPS
 
