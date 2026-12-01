@@ -12,7 +12,7 @@ import (
 // Saying when a change happened (docs/apps-platform.md §7.8, "Importing history"). An actor holding
 // records:backdate:<type> may give the time a record was created or a change was made, as an import from another
 // system does. For that one save the time is "now": rules and guards see it, the record's created_at or updated_at and
-// its history carry it (00021_effective_time sets them from app.effective_at), and SLA clocks move at it, with alerts
+// its history carry it (00007_records and 00013_history set them from app.effective_at), and SLA clocks move at it, with alerts
 // that were owed before the save recorded but not sent (trackSLAs).
 
 // Drift is how far ahead of the server's clock a given time may be.

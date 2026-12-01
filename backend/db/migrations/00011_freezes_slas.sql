@@ -96,6 +96,18 @@ BEGIN
         RAISE EXCEPTION 'lookup filters must be an array' USING ERRCODE = '22023';
     END IF;
     FOR f IN SELECT value FROM jsonb_array_elements(p_filters) LOOP
+        IF (f ->> 'field') LIKE 'fields.%' AND p_target <> 'freeze_window' THEN
+            IF NOT f ->> 'op' = ANY (ARRAY['eq', 'ne', 'lt', 'lte', 'gt', 'gte', 'in']) THEN
+                RAISE EXCEPTION '% is not a lookup operator', f ->> 'op' USING ERRCODE = '22023';
+            END IF;
+            IF f ->> 'op' IN ('eq', 'in') THEN
+                conds := conds || app_form_field_ids(p_target, f ->> 'field', f ->> 'op', i);
+            ELSE
+                conds := conds || app_form_field_condition(f ->> 'field', f ->> 'kind', f ->> 'op', i);
+            END IF;
+            i := i + 1;
+            CONTINUE;
+        END IF;
         IF NOT fields ? (f ->> 'field') THEN
             RAISE EXCEPTION '% cannot be filtered by %', p_target, f ->> 'field' USING ERRCODE = '22023';
         END IF;

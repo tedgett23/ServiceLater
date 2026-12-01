@@ -9,7 +9,8 @@ CREATE TABLE record_history (
     -- setting: a change to the history settings themselves, so a gap can be told from a quiet record.
     subject      text NOT NULL CHECK (subject IN ('task', 'ci', 'setting')),
     subject_id   uuid NOT NULL,
-    at           timestamptz NOT NULL DEFAULT now(),
+    -- When it happened: now, or the time a save gave (an import, app_effective_at); recorded_at is when it was written.
+    at           timestamptz NOT NULL DEFAULT app_effective_at(),
     -- Who did it: the person, or an app's principal; NULL is the system (the SLA timer).
     actor_id     uuid,
     -- The person an app acted for, when it was an app.
@@ -19,7 +20,8 @@ CREATE TABLE record_history (
     -- ticket, relationship, attachment).
     field        text NOT NULL DEFAULT '',
     old          jsonb,
-    new          jsonb
+    new          jsonb,
+    recorded_at  timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX record_history_subject_idx ON record_history (subject, subject_id, id);
 ALTER TABLE record_history ENABLE ROW LEVEL SECURITY;

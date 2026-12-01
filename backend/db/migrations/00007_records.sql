@@ -222,16 +222,39 @@ END
 $$;
 -- +goose StatementEnd
 
--- Realtime hints carry ids only, never content (clients refetch through the API, so RLS stays the one authority), plus
+-- The time the change being saved happened: the one the save gave (app.effective_at, set by the save path for an app
+-- holding records:backdate:<type>, docs/apps-platform.md §7.8 "Importing history"), else now.
+-- +goose StatementBegin
+CREATE FUNCTION app_effective_at() RETURNS timestamptz
+    LANGUAGE sql STABLE
+    AS $$ SELECT coalesce(nullif(current_setting('app.effective_at', true), '')::timestamptz, now()) $$;
+-- +goose StatementEnd
+
+-- A given time (app.effective_at) is the record's created_at (a new record) or updated_at; the save path checks it first
+-- and says what is wrong, and this refuses what it should never be handed. Realtime hints carry ids only, never content (clients refetch through the API, so RLS stays the one authority), plus
 -- what routing needs: the type and who requested it and is assigned. Trigger names run in alphabetical order, so the
 -- number is assigned before the notification is built.
 -- +goose StatementBegin
 CREATE FUNCTION tasks_touch_and_notify() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
+DECLARE
+    given timestamptz := nullif(current_setting('app.effective_at', true), '')::timestamptz;
 BEGIN
+    IF given IS NOT NULL THEN
+        IF NOT app_can_record('backdate', NEW.type) THEN
+            RAISE EXCEPTION 'saying when a change happened needs the records:backdate:% permission', NEW.type
+                USING ERRCODE = '42501';
+        END IF;
+        IF given > now() + interval '1 minute' THEN
+            RAISE EXCEPTION 'a change cannot happen in the future' USING ERRCODE = '23514';
+        END IF;
+    END IF;
     IF TG_OP = 'UPDATE' THEN
-        NEW.updated_at = now();
+        NEW.updated_at = coalesce(given, now());
+    ELSIF given IS NOT NULL THEN
+        NEW.created_at = given;
+        NEW.updated_at = given;
     END IF;
     PERFORM pg_notify('ticket_changes', json_build_object(
         'op', TG_OP, 'id', NEW.id, 'type', NEW.type, 'number', NEW.number, 'status', NEW.status,
@@ -286,13 +309,14 @@ $$;
 CREATE TRIGGER tasks_notify_parent AFTER INSERT OR UPDATE ON tasks
     FOR EACH ROW WHEN (NEW.parent_id IS NOT NULL) EXECUTE FUNCTION tasks_notify_parent();
 
--- Changing an extension row is a change to the record: bump updated_at and notify, through the task's own trigger.
+-- Changing an extension row is a change to the record, at the time the save gives: bump updated_at and notify,
+-- through the task's own trigger.
 -- +goose StatementBegin
 CREATE FUNCTION extension_touch_task() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
     AS $$
 BEGIN
-    UPDATE tasks SET updated_at = now() WHERE id = NEW.task_id;
+    UPDATE tasks SET updated_at = app_effective_at() WHERE id = NEW.task_id;
     RETURN NEW;
 END
 $$;
@@ -462,7 +486,125 @@ CREATE POLICY comment_mentions_select ON task_comment_mentions FOR SELECT TO ser
 CREATE POLICY comment_mentions_insert ON task_comment_mentions FOR INSERT TO servicelater_app
     WITH CHECK (EXISTS (SELECT 1 FROM task_comments c WHERE c.id = comment_id AND c.author_id = app_current_user_id()));
 
+-- Finding and counting records by their form fields (docs/apps-platform.md §5 and §7.8): a query step's or a
+-- schedule's where, a rule's or guard's lookups and a script's count() may name fields.<name>, an extra field the
+-- record type's form declares. Install checks the name against the form and the operators against its type
+-- (internal/apps/formfilter.go); these functions check the name again and quote it, and compare as the value Go
+-- sends says (expr.Filter's kind). RLS is unchanged: both functions run as the caller.
+--
+-- tasks_fields_path_idx serves equality and in (x.fields @> {name: value}) for every field of every type, so
+-- "is this ServiceNow number already here" reads a few index entries, not every incident. Ranges (lt, gt...) on a
+-- form field read the records of the type.
+CREATE INDEX tasks_fields_path_idx ON tasks USING gin (fields jsonb_path_ops);
+
+-- +goose StatementBegin
+-- Text as a number, or null when it is not one ("42" and "-1.5" are; "INC42" is not). A function, so the planner
+-- cannot fold a cast of text that is no number into an error before the check that leaves it out.
+CREATE FUNCTION app_text_number(p text) RETURNS numeric
+    LANGUAGE plpgsql IMMUTABLE SET search_path = public
+    AS $$
+BEGIN
+    IF p ~ '^-?[0-9]{1,30}(\.[0-9]{1,30})?$' THEN
+        RETURN p::numeric;
+    END IF;
+    RETURN NULL;
+END
+$$;
+-- +goose StatementEnd
+
+-- +goose StatementBegin
+-- The condition for one filter on a form field (fields.<name>), against tasks x and the filters in $1: the field's
+-- value in x.fields compared with $1 -> p_i -> 'value'. The name is checked here as well as at install, and is only
+-- ever quoted into the SQL (%L), never pasted.
+--
+-- eq, ne and in compare values: text, or a number when the text is one ("42" finds a number field holding 42), as
+-- x.fields @> {name: value}, which tasks_fields_path_idx serves. A record without the field is not equal to anything,
+-- as a column that is null is. Ranges compare as p_kind says, which Go works out from the value it sends
+-- (expr.Filter): number, or time (dates are kept as YYYY-MM-DD, midnight UTC as expressions see them; times as RFC
+-- 3339). Comparing times for equality uses the time too, so 2026-01-01T00:00:00Z equals the date 2026-01-01.
+CREATE FUNCTION app_form_field_condition(p_field text, p_kind text, p_op text, p_i integer) RETURNS text
+    LANGUAGE plpgsql IMMUTABLE SET search_path = public
+    AS $$
+DECLARE
+    name  text := substr(p_field, length('fields.') + 1);
+    op    text;
+    val   text := format('($1 -> %s -> ''value'')', p_i);
+    elems text;
+    cands text;
+    tim   text;
+BEGIN
+    IF p_field NOT LIKE 'fields.%' OR name !~ '^[a-z][a-z0-9_]{0,62}$' THEN
+        RAISE EXCEPTION '% is not a form field (fields.<name>, lowercase letters, digits and underscores)', p_field USING ERRCODE = '22023';
+    END IF;
+    IF coalesce(p_kind, 'text') NOT IN ('text', 'number', 'time') THEN
+        RAISE EXCEPTION '% is not a kind of form field value', p_kind USING ERRCODE = '22023';
+    END IF;
+    op := CASE p_op WHEN 'lt' THEN '<' WHEN 'lte' THEN '<=' WHEN 'gt' THEN '>' WHEN 'gte' THEN '>=' END;
+    IF p_kind = 'time' AND (op IS NOT NULL OR p_op IN ('eq', 'ne')) THEN
+        tim := format('(CASE WHEN (x.fields ->> %L) ~ ''^\d{4}-\d{2}-\d{2}$'' THEN ((x.fields ->> %L) || ''T00:00:00Z'')::timestamptz
+                             WHEN (x.fields ->> %L) ~ ''^\d{4}-\d{2}-\d{2}T'' THEN (x.fields ->> %L)::timestamptz END)', name, name, name, name);
+        RETURN format('%s %s (%s #>> ''{}'')::timestamptz', tim, coalesce(op, CASE p_op WHEN 'eq' THEN '=' ELSE 'IS DISTINCT FROM' END), val);
+    ELSIF p_kind = 'number' AND op IS NOT NULL THEN
+        RETURN format('(CASE WHEN jsonb_typeof(x.fields -> %L) = ''number'' THEN (x.fields ->> %L)::numeric END) %s (%s #>> ''{}'')::numeric',
+                      name, name, op, val);
+    ELSIF p_op IN ('eq', 'ne', 'in') THEN
+        elems := CASE p_op WHEN 'in' THEN format('jsonb_array_elements_text(%s)', val) ELSE format('(SELECT %s #>> ''{}'')', val) END;
+        cands := format('ARRAY(SELECT jsonb_build_object(%L, to_jsonb(e)) FROM %s AS v(e)
+                               UNION ALL SELECT jsonb_build_object(%L, n) FROM (SELECT app_text_number(e) FROM %s AS v(e)) AS w(n) WHERE n IS NOT NULL)',
+                        name, elems, name, elems);
+        RETURN CASE p_op WHEN 'ne' THEN format('NOT (x.fields @> ANY (%s))', cands) ELSE format('x.fields @> ANY (%s)', cands) END;
+    END IF;
+    RAISE EXCEPTION '% cannot be compared with % (a % value): ranges take a number or a time', p_field, p_op, coalesce(p_kind, 'text') USING ERRCODE = '22023';
+END
+$$;
+-- +goose StatementEnd
+
+-- Finding records by a form field's value (an import matching ServiceNow numbers: query steps, lookups, count()) used
+-- the GIN index on tasks.fields as the table's owner, but not as the app: row-level security checks every row of the
+-- type before the field, so each lookup read every record of the type (seconds per page at a million incidents).
+-- eq and in now find the candidates through the index in app_task_ids_matching, which keeps only what the caller may
+-- see (app_sees_task, the read policy itself), and the query reads just those rows.
+-- +goose StatementBegin
+CREATE FUNCTION app_task_ids_matching(p_type text, p_cands jsonb[]) RETURNS SETOF uuid
+    LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
+    AS $$
+    SELECT t.id FROM tasks t
+    WHERE t.type = p_type AND t.fields @> ANY (p_cands)
+      AND app_sees_task(t.id, t.type, t.requester_id, t.assignee_id, t.assignment_group_id, true);
+$$;
+-- +goose StatementEnd
+
+-- The condition for fields.<name> eq/in on records of p_type: the ids app_task_ids_matching finds, for candidates
+-- built as app_form_field_condition builds them (text, and a number for text that is one).
+-- +goose StatementBegin
+CREATE FUNCTION app_form_field_ids(p_type text, p_field text, p_op text, p_i integer) RETURNS text
+    LANGUAGE plpgsql IMMUTABLE SET search_path = public
+    AS $$
+DECLARE
+    name  text := substr(p_field, length('fields.') + 1);
+    val   text := format('($1 -> %s -> ''value'')', p_i);
+    elems text;
+BEGIN
+    IF p_field NOT LIKE 'fields.%' OR name !~ '^[a-z][a-z0-9_]{0,62}$' THEN
+        RAISE EXCEPTION '% is not a form field (fields.<name>, lowercase letters, digits and underscores)', p_field USING ERRCODE = '22023';
+    END IF;
+    IF p_op NOT IN ('eq', 'in') THEN
+        RAISE EXCEPTION 'app_form_field_ids takes eq or in, not %', p_op USING ERRCODE = '22023';
+    END IF;
+    elems := CASE p_op WHEN 'in' THEN format('jsonb_array_elements_text(%s)', val) ELSE format('(SELECT %s #>> ''{}'')', val) END;
+    -- An array, not IN (subquery): the planner then reads those rows by their key instead of every row of the type.
+    RETURN format('x.id = ANY (ARRAY(SELECT app_task_ids_matching(%L, ARRAY(SELECT jsonb_build_object(%L, to_jsonb(e)) FROM %s AS v(e)
+                   UNION ALL SELECT jsonb_build_object(%L, n) FROM (SELECT app_text_number(e) FROM %s AS v(e)) AS w(n) WHERE n IS NOT NULL))))',
+                  p_type, name, elems, name, elems);
+END
+$$;
+-- +goose StatementEnd
+
 -- +goose Down
+DROP FUNCTION app_form_field_ids(text, text, text, integer);
+DROP FUNCTION app_task_ids_matching(text, jsonb[]);
+DROP FUNCTION app_form_field_condition(text, text, text, integer);
+DROP FUNCTION app_text_number(text);
 DROP TABLE task_comment_mentions;
 DROP TABLE task_comments;
 DROP FUNCTION comments_notify();
@@ -477,6 +619,7 @@ DROP FUNCTION tasks_notify_parent();
 DROP FUNCTION task_link_notify();
 DROP FUNCTION task_notify(uuid);
 DROP FUNCTION tasks_touch_and_notify();
+DROP FUNCTION app_effective_at();
 DROP FUNCTION tasks_assign_number();
 DROP FUNCTION app_user_sees_task(uuid, text, uuid, uuid, uuid);
 DROP FUNCTION app_sees_task(uuid, text, uuid, uuid, uuid, boolean);

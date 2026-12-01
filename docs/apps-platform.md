@@ -458,7 +458,7 @@ The field must be on the type's form as installed (the app's own form while it c
 number fields all seven; date and date-time fields all but `in`; yes/no fields none. A literal value must have the
 field's type; an `=expression` is checked when it runs. `eq`, `ne` and `in` compare the value as text, or as a number
 when it is one (`"42"` finds a number field holding 42), and are served by a GIN index on `tasks.fields`
-(`00019_find_by_fields`); ranges compare numbers or times and read every record of the type. A record without the
+(`00007_records`); ranges compare numbers or times and read every record of the type. A record without the
 field is `ne` anything, as a record with an empty column is. Names are checked again in SQL
 (`app_form_field_condition`) and only ever quoted into it. A field later removed from the form finds nothing; nothing
 is checked again until the app is installed.
@@ -1203,7 +1203,7 @@ Agreed with the user 2026-11-18, alongside scripts (§6.7). Each runs in the ste
   text), `<step>_error`.
 - **`query`** finds records: `find: {type, where: {field: {op: value}}, limit}` (the lookup syntax and operators; the
   fields are a lookup's plus `parent_id`, `created_at`, `updated_at`: `apps.QueryFields`, mirrored by the SQL function
-  `app_find_records`, `00008_workflows` and `00019_find_by_fields`, kept in step by `TestQueryFieldsMatchTheDatabase`;
+  `app_find_records`, `00008_workflows` and `00007_records`, kept in step by `TestQueryFieldsMatchTheDatabase`;
   and any extra field of the type's form as `fields.<name>`, §5), as the actor under RLS, oldest first, at most 1000
   (100 unless `limit` says). `in` takes a list of text, so one step can look up 100 values. Results: `<step>_ids`,
   `<step>_references`, `<step>_count`, and `<step>_records`: each record's `id` and `reference`, with `fields` holding
@@ -1257,7 +1257,7 @@ Agreed with the user 2026-11-18, alongside scripts (§6.7). Each runs in the ste
   due time is skipped, and logged, rather than starting a second copy (with `for_each`, per record: the records whose
   run is still going are left out). A slow sync never runs twice at once, and nothing piles up behind it.
   `overlap: allow` starts another anyway, for a workflow that waits on purpose. Scheduled runs carry the due time that
-  started them (`workflow_executions.scheduled_for`, `00020_schedule_overlap`).
+  started them (`workflow_executions.scheduled_for`, `00008_workflows`).
 - **Webhooks** (built 2026-11-24; the user chose a header token or an HMAC signature, never a token in the URL): a
   workflow may have `webhook: {secret, auth, signature_header, signature_prefix, dedupe_header}`. Another system calls
   `POST /api/v1/hooks/{app}/{workflow}` with no session. `secret` names one the app declares (manifest `config`, type
@@ -1830,7 +1830,7 @@ assignee and assignment group; an item's creation, deletion and status. Beyond t
 One function decides (`app_history_on`, called by `app_history` for every entry the triggers make), at the cost of
 an indexed lookup or two per change.
 
-**When it happened and when it was written** (`00021_effective_time`): `at` is when the change happened, and
+**When it happened and when it was written** (`00013_history`): `at` is when the change happened, and
 `recorded_at` when the row was written. They differ only for an import that says when (records:backdate, §7.8
 "Importing history"); the API gives `recorded_at` only then, and Activity shows both.
 

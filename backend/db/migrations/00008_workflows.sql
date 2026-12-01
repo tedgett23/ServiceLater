@@ -40,10 +40,16 @@ CREATE TABLE workflow_executions (
     error           text NOT NULL DEFAULT '',
     created_at      timestamptz NOT NULL DEFAULT now(),
     updated_at      timestamptz NOT NULL DEFAULT now(),
-    finished_at     timestamptz
+    finished_at     timestamptz,
+    -- The due time a scheduled run started for, so a schedule can leave a time out while its last run is still going
+    -- (overlap: skip, docs/apps-platform.md §7.8): a sync running longer than its interval would start a second copy.
+    scheduled_for   timestamptz
 );
 CREATE INDEX workflow_executions_created_idx ON workflow_executions (created_at DESC);
 CREATE INDEX workflow_executions_record_idx ON workflow_executions (record_id, created_at DESC);
+-- A workflow's scheduled runs in flight.
+CREATE INDEX workflow_executions_scheduled_idx ON workflow_executions (app, workflow, record_id)
+    WHERE scheduled_for IS NOT NULL AND status IN ('queued', 'running', 'waiting');
 CREATE INDEX workflow_executions_run_as_idx ON workflow_executions (run_as) WHERE run_as IS NOT NULL;
 CREATE INDEX workflow_executions_parent_idx ON workflow_executions (parent_id, parent_step) WHERE parent_id IS NOT NULL;
 -- The timer's query: sleeping executions whose time has come.
@@ -265,6 +271,11 @@ CREATE FUNCTION workflow_executions_family() RETURNS trigger
 BEGIN
     IF NEW.status IN ('done', 'failed', 'cancelled') AND OLD.status NOT IN ('done', 'failed', 'cancelled') THEN
         IF NEW.parent_id IS NOT NULL THEN
+            -- Lock the parent first. Its step may be counting its children right now, before this commit is visible:
+            -- holding its row makes the step wait for this one, or this wait for the step, so the parent either
+            -- sees this child finished or is waiting when it is woken here. (Waking only a waiting parent lost the
+            -- wake-up when the last child finished during the parent's step: it then slept for ever.)
+            PERFORM 1 FROM workflow_executions WHERE id = NEW.parent_id FOR UPDATE;
             UPDATE workflow_executions SET wake_at = now() WHERE id = NEW.parent_id AND status = 'waiting';
         END IF;
         IF NEW.status IN ('failed', 'cancelled') THEN
@@ -322,6 +333,18 @@ BEGIN
         RAISE EXCEPTION 'filters must be an array' USING ERRCODE = '22023';
     END IF;
     FOR f IN SELECT value FROM jsonb_array_elements(p_filters) LOOP
+        IF (f ->> 'field') LIKE 'fields.%' THEN
+            IF NOT f ->> 'op' = ANY (ARRAY['eq', 'ne', 'lt', 'lte', 'gt', 'gte', 'in']) THEN
+                RAISE EXCEPTION '% is not an operator', f ->> 'op' USING ERRCODE = '22023';
+            END IF;
+            IF f ->> 'op' IN ('eq', 'in') THEN
+                conds := conds || app_form_field_ids(p_type, f ->> 'field', f ->> 'op', i);
+            ELSE
+                conds := conds || app_form_field_condition(f ->> 'field', f ->> 'kind', f ->> 'op', i);
+            END IF;
+            i := i + 1;
+            CONTINUE;
+        END IF;
         IF NOT fields ? (f ->> 'field') THEN
             RAISE EXCEPTION '% cannot be filtered by %', p_type, f ->> 'field' USING ERRCODE = '22023';
         END IF;
