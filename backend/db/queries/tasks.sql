@@ -158,6 +158,7 @@ WHERE tt.retired_at IS NULL
   AND (sqlc.narg('search')::text IS NULL OR t.title ILIKE '%' || sqlc.narg('search') || '%' ESCAPE '\')
   AND (NOT sqlc.arg('breached')::bool OR sla.breached)
   AND (sqlc.narg('fields')::jsonb IS NULL OR t.fields @> sqlc.narg('fields')::jsonb)
+  AND (sqlc.narg('ids')::uuid[] IS NULL OR t.id = ANY(sqlc.narg('ids')::uuid[]))
 -- sort names one key (the handler checks it), descending when sort_desc; ties fall back to newest first.
 -- due: breached first, then the soonest due. field: an extra field's value (jsonb orders numbers as numbers).
 -- Text sorts by the database's collation, so tests must not compare it with Go's order.
@@ -382,3 +383,10 @@ LIMIT 20;
 -- saying when (records:backdate:<type>; 00007_records). The save path checks it first.
 -- name: SetEffectiveAt :exec
 SELECT set_config('app.effective_at', sqlc.arg('at')::text, true);
+
+-- A comment's new text, by its author (comments_update; comments_guard marks it edited).
+-- name: UpdateCommentBody :one
+UPDATE task_comments SET body = sqlc.arg('body') WHERE id = sqlc.arg('id') AND task_id = sqlc.arg('task_id') RETURNING *;
+
+-- name: DeleteComment :execrows
+DELETE FROM task_comments WHERE id = sqlc.arg('id') AND task_id = sqlc.arg('task_id');

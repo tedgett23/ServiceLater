@@ -24,7 +24,7 @@ type stepDataDTO struct {
 	Seq        int32           `json:"seq"`
 	StepID     string          `json:"step_id"`
 	Type       string          `json:"type"`
-	Outcome    string          `json:"outcome"`
+	Outcome    string          `json:"outcome" enum:"ok,waiting,timeout,failed"`
 	Detail     json.RawMessage `json:"detail"`
 	Error      string          `json:"error"`
 	DurationMs int32           `json:"duration_ms"`

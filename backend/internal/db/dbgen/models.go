@@ -750,6 +750,18 @@ type RateLimit struct {
 	WindowStart pgtype.Timestamptz `json:"window_start"`
 }
 
+type RecordDeletion struct {
+	ID         int64              `json:"id"`
+	TaskID     uuid.UUID          `json:"task_id"`
+	Type       string             `json:"type"`
+	Reference  string             `json:"reference"`
+	Title      string             `json:"title"`
+	Record     []byte             `json:"record"`
+	DeletedBy  uuid.NullUUID      `json:"deleted_by"`
+	OnBehalfOf uuid.NullUUID      `json:"on_behalf_of"`
+	DeletedAt  pgtype.Timestamptz `json:"deleted_at"`
+}
+
 type RecordHistory struct {
 	ID         int64              `json:"id"`
 	Subject    string             `json:"subject"`
@@ -931,6 +943,7 @@ type TaskComment struct {
 	Body       string             `json:"body"`
 	Internal   bool               `json:"internal"`
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	EditedAt   pgtype.Timestamptz `json:"edited_at"`
 }
 
 type TaskCommentMention struct {

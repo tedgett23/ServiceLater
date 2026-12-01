@@ -38,6 +38,8 @@ type ticketEvent struct {
 	Type   string    `json:"type"` // ticket.changed
 	ID     uuid.UUID `json:"id"`
 	Number int64     `json:"number"`
+	// Deleted says the record is gone: lists drop it, and a page showing it says so.
+	Deleted bool `json:"deleted,omitempty"`
 }
 
 type commentEvent struct {
@@ -71,10 +73,14 @@ type ciEvent struct {
 
 // Notification payloads produced by the triggers in migrations/00007_records.sql.
 type ticketNote struct {
+	Op          string    `json:"op"`
 	ID          uuid.UUID `json:"id"`
 	Type        string    `json:"type"`
 	Number      int64     `json:"number"`
 	RequesterID uuid.UUID `json:"requester_id"`
+	// On a delete: the assignee, and whether it was routed to a restricted group (gone now, so not looked up).
+	AssigneeID *uuid.UUID `json:"assignee_id"`
+	Restricted bool       `json:"restricted"`
 }
 
 type commentNote struct {
@@ -250,6 +256,19 @@ func (h *Hub) onTicket(payload string) {
 	var n ticketNote
 	if err := json.Unmarshal([]byte(payload), &n); err != nil {
 		slog.Error("realtime: bad ticket notification", "err", err)
+		return
+	}
+	if n.Op == "DELETE" {
+		// The record is gone, so its audience cannot be looked up: a restricted one is told only to its requester, its
+		// assignee and those who hold restricted:read (the group's other members see it go when they next look).
+		sees := func(c *client) bool { return visibleTo(c, n.Type, n.RequesterID) }
+		if n.Restricted {
+			sees = func(c *client) bool {
+				return c.userID == n.RequesterID || (c.perms.CanRecord(authz.Read, n.Type) &&
+					((n.AssigneeID != nil && c.userID == *n.AssigneeID) || c.perms.Has(authz.RestrictedRead)))
+			}
+		}
+		h.broadcast(mustJSON(ticketEvent{Type: "ticket.changed", ID: n.ID, Number: n.Number, Deleted: true}), sees)
 		return
 	}
 	h.broadcast(mustJSON(ticketEvent{Type: "ticket.changed", ID: n.ID, Number: n.Number}), h.recordAudience(n.ID, n.Type, n.RequesterID))

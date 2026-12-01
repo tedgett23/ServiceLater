@@ -311,6 +311,8 @@ export interface Comment {
 	body: string;
 	internal: boolean;
 	created_at: string;
+	/** When its author last changed its text, if they did. */
+	edited_at?: string;
 	/** The people it @mentions; the body names each as @ and their name. */
 	mentions: { id: string; name: string }[];
 	pending?: boolean;
@@ -319,6 +321,8 @@ export interface Comment {
 /** Permission names, as the server checks them (internal/authz). */
 export const P = {
 	commentsInternal: 'comments:internal',
+	commentsDelete: 'comments:delete',
+	workflowsRun: 'workflows:run',
 	workflowsReadAll: 'workflows:read_all',
 	usersManage: 'users:manage',
 	usersRead: 'users:read',
@@ -599,6 +603,8 @@ export interface RoleInfo {
 	/** Base roles are set on each person, never granted. */
 	built_in: boolean;
 	grants: number;
+	/** Made or changed here (Admin → Roles), in its app's studio layer. */
+	edited?: boolean;
 }
 
 export interface Grant {

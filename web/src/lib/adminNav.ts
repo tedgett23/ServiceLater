@@ -1,4 +1,4 @@
-import { can, P, type User } from './types';
+import { can, canRecordAny, P, type User } from './types';
 
 /** An admin page and who sees it. */
 export interface AdminPage {
@@ -27,7 +27,8 @@ export function adminGroups(user: User | null | undefined): { label: string; pag
 				can(user, P.catalogManage) && { href: '/admin/catalog', label: 'Catalog' },
 				can(user, P.formsManage) && { href: '/admin/forms', label: 'Forms' },
 				can(user, P.calendarsManage) && { href: '/admin/calendars', label: 'Calendars' },
-				can(user, P.slasManage) && { href: '/admin/slas', label: 'SLAs' }
+				can(user, P.slasManage) && { href: '/admin/slas', label: 'SLAs' },
+				canRecordAny(user, 'delete') && { href: '/admin/deleted', label: 'Deleted records' }
 			]
 		},
 		{

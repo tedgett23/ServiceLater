@@ -447,6 +447,36 @@ func (q *Queries) ListCurrentDefinitions(ctx context.Context) ([]AppDefinition, 
 	return items, nil
 }
 
+const listStudioPaths = `-- name: ListStudioPaths :many
+SELECT app_name, path FROM app_overrides WHERE path LIKE $1::text || '%' ORDER BY app_name, path
+`
+
+type ListStudioPathsRow struct {
+	AppName string `json:"app_name"`
+	Path    string `json:"path"`
+}
+
+// Which apps' studio layers hold a file under a folder (roles/): what was edited in ServiceLater.
+func (q *Queries) ListStudioPaths(ctx context.Context, prefix string) ([]ListStudioPathsRow, error) {
+	rows, err := q.db.Query(ctx, listStudioPaths, prefix)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListStudioPathsRow
+	for rows.Next() {
+		var i ListStudioPathsRow
+		if err := rows.Scan(&i.AppName, &i.Path); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTaskStatusCounts = `-- name: ListTaskStatusCounts :many
 SELECT type, status, count(*)::bigint AS n FROM tasks GROUP BY type, status
 `

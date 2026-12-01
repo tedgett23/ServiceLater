@@ -28,7 +28,7 @@ type calendarEntryDTO struct {
 	Reference     string  `json:"reference"`
 	Title         string  `json:"title"`
 	Status        string  `json:"status"`
-	StateCategory string  `json:"state_category"`
+	StateCategory string  `json:"state_category" enum:"open,waiting,done,closed"`
 	Priority      int16   `json:"priority"`
 	AssigneeName  *string `json:"assignee_name"`
 	// ChangeType and Risk are the change's own fields (standard, normal or emergency; low, medium, high or "").

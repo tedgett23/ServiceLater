@@ -163,6 +163,8 @@ func writeAppError(w http.ResponseWriter, err error) {
 
 // POST /apps/plan (apps:manage) with a .swapp as the body: what installing it would do (new, an update, or no
 // change), checked against this instance as an install checks it, writing nothing. 422 lists every problem.
+//
+// Body: application/zip
 func (h *handlers) planApp(w http.ResponseWriter, r *http.Request) {
 	c, err := h.uploadedApp(r, w)
 	if err != nil {
@@ -182,6 +184,8 @@ func (h *handlers) planApp(w http.ResponseWriter, r *http.Request) {
 // approve_permissions=true, which also needs roles:manage (an app can be given anything). dev=true is a
 // development reload (servicelater app dev): refused unless this instance is marked development. An app older than
 // the installed one is refused here; the command line can roll back.
+//
+// Body: application/zip
 func (h *handlers) installApp(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFrom(r.Context())
 	approve := r.URL.Query().Get("approve_permissions") == "true"

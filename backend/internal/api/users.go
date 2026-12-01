@@ -26,7 +26,7 @@ type personDTO struct {
 	Email string    `json:"email"`
 	Name  string    `json:"name"`
 	// Role is admin, agent or end_user.
-	Role      string    `json:"role"`
+	Role      string    `json:"role" enum:"admin,agent,end_user"`
 	CreatedAt time.Time `json:"created_at"`
 	// DeactivatedAt is set when an admin deactivated them: they cannot sign in, and pickers leave them out.
 	DeactivatedAt *time.Time `json:"deactivated_at"`

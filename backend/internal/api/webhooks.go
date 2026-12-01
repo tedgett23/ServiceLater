@@ -47,6 +47,8 @@ type webhookStarted struct {
 // A call repeating the value of the webhook's dedupe header (Idempotency-Key unless it names another) gets the first
 // call's run back with 200 and starts nothing. Every call is logged without its body (GET
 // /workflows/{app}/{name}/deliveries).
+//
+// Body: application/json
 func (h *handlers) receiveWebhook(w http.ResponseWriter, r *http.Request) {
 	app, name := chi.URLParam(r, "app"), chi.URLParam(r, "workflow")
 	wf := h.apps.Workflow(app, name)

@@ -98,3 +98,7 @@ SELECT type, label, plural FROM task_types WHERE owner_app = $1 AND retired_at I
 
 -- name: RoleNames :many
 SELECT name FROM roles ORDER BY name;
+
+-- Which apps' studio layers hold a file under a folder (roles/): what was edited in ServiceLater.
+-- name: ListStudioPaths :many
+SELECT app_name, path FROM app_overrides WHERE path LIKE sqlc.arg('prefix')::text || '%' ORDER BY app_name, path;

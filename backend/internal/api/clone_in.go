@@ -209,6 +209,8 @@ func (h *handlers) unkeepOnClone(w http.ResponseWriter, r *http.Request) {
 
 // POST /clone-in/upload (instance:clone) with a clone package as the body: keep it here to preview and apply. Only
 // its header is read now; nothing changes until it is applied.
+//
+// Body: application/octet-stream
 func (h *handlers) uploadCloneLoad(w http.ResponseWriter, r *http.Request) {
 	id, name, ok := h.whoName(w, r)
 	if !ok {

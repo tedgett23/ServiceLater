@@ -108,7 +108,8 @@
 					<section class="tag" aria-labelledby="tag-{tag}">
 						<h2 id="tag-{tag}">{tag}</h2>
 						{#each eps as e (e.op.operationId)}
-							{@const req = e.op.requestBody?.content['application/json'].schema}
+							{@const req = e.op.requestBody?.content?.['application/json']?.schema}
+							{@const raw = e.op.requestBody && !req ? Object.keys(e.op.requestBody.content ?? {}) : []}
 							<article id={e.op.operationId} aria-labelledby="{e.op.operationId}-h">
 								<h3 id="{e.op.operationId}-h">{e.op.summary}</h3>
 								<p class="route"><span class="m">{e.method}</span> <code>{e.path}</code></p>
@@ -121,11 +122,21 @@
 										{#each e.op.parameters as p (p.in + p.name)}
 											<div>
 												<dt><code>{p.name}</code> <span class="type">{typeName(p.schema)}, in the {p.in}</span></dt>
+												{#if p.description || p.schema?.enum}
+													<dd>
+														{p.description ?? ''}
+														{#if p.schema?.enum}<span class="type">One of {p.schema.enum.join(', ')}.</span>{/if}
+													</dd>
+												{/if}
 											</div>
 										{/each}
 									</dl>
 								{/if}
 
+								{#if raw.length}
+									<h4>Request body</h4>
+									<p>The file itself, as <code>{raw.join('</code> or <code>')}</code>.</p>
+								{/if}
 								{#if req}
 									<h4>Request body</h4>
 									{#if referenced(req)}
@@ -137,7 +148,7 @@
 
 								<h4>Responses</h4>
 								{#each Object.entries(e.op.responses).filter(([c]) => ok(c)) as [code, r] (code)}
-									{@const body = r.content?.['application/json'].schema}
+									{@const body = r.content?.['application/json']?.schema}
 									<p class="status"><strong>{code}</strong> {r.description}{#if body && referenced(body)}: <a href="#schema-{referenced(body)}">{typeName(body)}</a>{/if}</p>
 									{#if body && !referenced(body) && inlineObject(body)}
 										<SchemaFields schema={inlineObject(body)!} />

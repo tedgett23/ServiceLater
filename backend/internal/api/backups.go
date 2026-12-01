@@ -295,6 +295,8 @@ func (h *handlers) takeSnapshot(w http.ResponseWriter, r *http.Request) {
 // POST /backups/upload (instance:backup) with a snapshot file as the body: keep a snapshot made elsewhere (another
 // instance, or `servicelater snapshot create`), to restore it here. It must open with this server's secrets key and
 // match its own totals.
+//
+// Body: application/octet-stream
 func (h *handlers) uploadSnapshot(w http.ResponseWriter, r *http.Request) {
 	id, name, ok := h.whoName(w, r)
 	if !ok {

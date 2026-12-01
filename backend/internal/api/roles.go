@@ -29,6 +29,8 @@ type roleDTO struct {
 	BuiltIn bool `json:"built_in"`
 	// Grants is how many people and groups the role is granted to.
 	Grants int64 `json:"grants"`
+	// Edited says it was created or changed here (Admin → Roles), in its app's studio layer.
+	Edited bool `json:"edited"`
 }
 
 // grantDTO is a role given to a person or to a group (everyone in it).
@@ -99,7 +101,21 @@ func (h *handlers) listRoles(w http.ResponseWriter, r *http.Request) {
 	}) {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": out})
+	edited, err := h.editedRoles(r)
+	if err != nil {
+		writeDBError(w, err)
+		return
+	}
+	for i := range out {
+		out[i].Edited = edited[out[i].Name]
+	}
+	// The installed apps, which a new role can go in.
+	installed := []string{}
+	for _, a := range h.apps.Apps() {
+		installed = append(installed, a.Name)
+	}
+	slices.Sort(installed)
+	writeJSON(w, http.StatusOK, map[string]any{"items": out, "apps": installed})
 }
 
 // GET /roles/{name}: a role and everyone it is granted to.
@@ -124,6 +140,12 @@ func (h *handlers) getRole(w http.ResponseWriter, r *http.Request) {
 	}) {
 		return
 	}
+	edited, err := h.editedRoles(r)
+	if err != nil {
+		writeDBError(w, err)
+		return
+	}
+	out.Edited = edited[name]
 	writeJSON(w, http.StatusOK, out)
 }
 

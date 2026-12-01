@@ -164,6 +164,8 @@ func (h *handlers) exportCIs(w http.ResponseWriter, r *http.Request) {
 // field cells take what the class's fields take, or a choice's label. Without apply=true nothing is written: the
 // answer says what each row would do. With it, the import happens in one transaction, and only if no row has a
 // problem (422 with the report otherwise), unless skip_errors=true, which imports the other rows.
+//
+// Body: text/csv
 func (h *handlers) importCIs(w http.ResponseWriter, r *http.Request) {
 	class := h.apps.Class(chi.URLParam(r, "class"))
 	if class == nil {
@@ -486,6 +488,8 @@ func (h *handlers) exportCIRelationships(w http.ResponseWriter, r *http.Request)
 // relationship per row, reading "from <type> to". Items are named by class (name or label) and name, and must exist
 // already (import the items first); the type is its name or how it reads ("depends on"). A relationship already
 // there is left alone; an import never removes one. apply and skip_errors work as for items.
+//
+// Body: text/csv
 func (h *handlers) importCIRelationships(w http.ResponseWriter, r *http.Request) {
 	header, rows, ok := readImport(w, r)
 	if !ok {

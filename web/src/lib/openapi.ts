@@ -11,12 +11,15 @@ export interface Schema {
 	$ref?: string;
 	anyOf?: Schema[];
 	allOf?: Schema[];
+	/** The values a field or parameter may take. */
+	enum?: string[];
 }
 
 export interface Parameter {
 	name: string;
 	in: 'path' | 'query';
 	required?: boolean;
+	description?: string;
 	schema: Schema;
 }
 
@@ -26,8 +29,9 @@ export interface Operation {
 	description?: string;
 	tags: string[];
 	parameters?: Parameter[];
-	requestBody?: { content: { 'application/json': { schema: Schema } } };
-	responses: Record<string, { description: string; content?: { 'application/json': { schema: Schema } } }>;
+	/** JSON, or for a raw upload the file's content type (text/csv, application/zip…). */
+	requestBody?: { content: Record<string, { schema: Schema }> };
+	responses: Record<string, { description: string; content?: Record<string, { schema: Schema }> }>;
 	security: Record<string, string[]>[];
 	'x-permissions'?: string[];
 }

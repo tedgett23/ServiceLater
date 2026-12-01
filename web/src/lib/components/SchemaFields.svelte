@@ -27,6 +27,9 @@
 				{#if field.description || unwrap(field).schema.description}
 					<dd>{field.description ?? unwrap(field).schema.description}</dd>
 				{/if}
+				{#if field.enum}
+					<dd class="type">One of {field.enum.join(', ')}.</dd>
+				{/if}
 				{#if inner && !ref}
 					<dd class="nested"><SchemaFields schema={inner} {request} /></dd>
 				{/if}

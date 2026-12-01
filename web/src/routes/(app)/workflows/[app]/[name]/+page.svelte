@@ -4,6 +4,7 @@
 	import { api, ApiError } from '$lib/api';
 	import WorkflowBuilder from '$lib/builder/WorkflowBuilder.svelte';
 	import WorkflowRuns from '$lib/builder/WorkflowRuns.svelte';
+	import RunDialog from '$lib/builder/RunDialog.svelte';
 	import type { WorkflowActivity, WorkflowDef, WorkflowSave } from '$lib/builder/workflow';
 	import { realtime } from '$lib/realtime.svelte';
 	import { when } from '$lib/format';
@@ -78,6 +79,9 @@
 	}
 	/** Bumped when one of the workflow's runs starts, moves or ends, for the Runs tab. */
 	let runsTick = $state(0);
+	// Running it by hand (workflows:run), once it is saved.
+	const canRun = $derived(can(data.user, P.workflowsRun));
+	let running = $state(false);
 
 	async function load() {
 		try {
@@ -187,6 +191,12 @@
 				<button aria-pressed={view === 'yaml'} onclick={() => show('yaml')}>YAML</button>
 			</div>
 			<div class="reset">
+				{#if canRun && (def.shipped || def.edited)}
+					<button class="btn primary run" onclick={() => (running = true)}>
+						<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M7 5l11 7-11 7z" fill="currentColor" /></svg>
+						Run
+					</button>
+				{/if}
 				{#if editable && def.edited}
 					{#if confirmingReset}
 						<button class="btn reject" onclick={reset}>{def.shipped ? "Go back to the app's version" : 'Delete this workflow'}</button>
@@ -197,6 +207,20 @@
 				{/if}
 			</div>
 		</div>
+		{#if running}
+			<RunDialog
+				{app}
+				{name}
+				recordType={def.record_type}
+				webhook={!!def.webhook}
+				onstarted={(r) => {
+					running = false;
+					ui.announce = `${name} started`;
+					show('runs', r.id);
+				}}
+				onclose={() => (running = false)}
+			/>
+		{/if}
 		{#if !editable && view === 'editor'}<p class="hint">You can look at this workflow; changing it needs the workflows:edit permission.</p>{/if}
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
 
@@ -293,6 +317,14 @@
 	}
 	.reset {
 		justify-self: end;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+	}
+	.run {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
 	}
 	.tab {
 		flex: 1 1 auto;

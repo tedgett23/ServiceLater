@@ -651,6 +651,11 @@ their incident is put on hold (`notify-requester-on-hold`) and when it is resolv
 (`notify-requester-resolved`). An operator rewords a template or changes who is told in `local/`, like any other
 definition.
 
+**Correcting and removing comments** (2026-12-01, `00022_comment_edits`): a comment's author changes its text
+(`PATCH /tickets/{id}/comments/{commentId}` with `body`; `edited_at` marks it, shown as "edited"); nothing else about it
+changes (`comments_guard`), and nobody is told again. `comments:delete` (admins) removes one (`DELETE`). Open records
+refetch their comments on either (`comments_notify_change`). Tests: `internal/api/comment_edit_test.go`.
+
 **Comments and @mentions (2026-11-24, `00007_records`, `00009_notifications`).** A person's comment, in the app or by replying
 to a notification email, is an event: after rules `on: [comment]` run in the comment's transaction (only after rules:
 before a comment there is nothing to set) and read the comment as `comment` (`id`, `body`, `internal`, `author_id`,
@@ -1335,6 +1340,9 @@ look at the runs. Redesigned 2026-12-01 after n8n (the user chose option B of tw
   a tree (`JsonTree.svelte`); a variable's name is the path an expression reads (`vars.fetch_body.result`): drag it
   into a field or click to copy it. The window has its own Save, steps to the step before and after, and the runs at
   the step now. On a phone it fills the screen, settings first.
+- **Running it by hand**: the Run button (`workflows:run`, `RunDialog.svelte`) starts the saved version on a record
+  of its type or on none, with variables as JSON (`POST /workflow-runs` takes `ticket` optionally and `vars`, at most
+  64 KB), and opens the run in the Runs view.
 - **Workflow settings** (`WorkflowSettings.svelte`): the start step, schedule, webhook, what the app may do and the
   runs in flight, in a sheet beside the canvas (the Settings button, or the When started node).
 - **The Runs view** (`WorkflowRuns.svelte`): the workflow's newest runs (`GET /workflow-runs?app=&workflow=`) beside
@@ -2033,6 +2041,23 @@ What the link does is app content, decided with the user: **resolving a problem 
 note** (`rules/resolve-linked-incidents.yaml`: the fix as each resolution, a comment, the Resolve move) and marking a
 known error comments the workaround on them (`rules/share-workaround.yaml`), both through `linked.update` (§6.4).
 
+### 9.8 Deleting and querying records (built 2026-12-01)
+
+- **Deleting is for good** (the user's call: a hard delete, refused while linked, audited). `DELETE /tickets/{id}` with
+  `records:delete:<type>` (admins hold `records:delete:*`) goes through `records.Service.Delete`: 409 while other
+  records point at it (its tasks; incidents or changes linked to it as a problem), naming them. Comments, links,
+  files (purged by the attachment trigger), clocks and notifications go with it. The trigger `tasks_deleted`
+  (`00021_record_deletions`) keeps the record as it was, with its extension row, in `record_deletions` (read by those
+  who may delete the type: `GET /record-deletions`, Admin → Deleted records), cancels its runs, and sends
+  `ticket.changed` with `deleted: true` (a restricted record's hint only to its requester, assignee and
+  `restricted:read`), so lists drop it and an open page says so. Rules do not run on a delete. Web: "Delete record"
+  in the record's side panel. Tests: `internal/api/record_delete_test.go`.
+- **Querying records** (`QUERY /tickets`, `POST /tickets/query` for networks that drop QUERY): the saved views'
+  structured filter (§ docs/query.md: and/or/not, 13 operators) over a record's own columns and its form fields
+  (`fields.<name>`, numbers and true/false compared as such), as the caller may see them, sorted and paged like
+  `GET /tickets` and in its shape. `query.FilterSQL` builds the condition; the matching ids (at most 10,000) are read
+  under RLS and handed to `ListTickets` (`ids`). Tests: `internal/api/record_query_test.go`.
+
 ### 9.6 App sections in the navigation (built 2026-11-29)
 
 Decided with the user on 2026-11-17 from three mockups (accordion, icon rail with a panel, app switcher): **the
@@ -2227,6 +2252,12 @@ in [Developing apps](developing-apps.md).
   ```
 
   Admins grant them from the admin section. Role names are global, so two apps cannot define the same one.
+  **Roles are made and changed in Admin → Roles too** (2026-12-01, the user's call: anything an app can do, the UI can,
+  as a Splunk app is made from the UI): `PUT /roles/{name}` (`roles:manage`, `internal/api/role_editor.go`) writes the
+  role into its app's studio layer (a new one into the app chosen; over a role the app ships, only the keys that
+  differ), installs it at once, and `DELETE /roles/{name}/edits` undoes it (removing one made here, with its grants).
+  Roles carry `edited`; `export-local` writes them out with the app's other changes. Web: `RoleEditor.svelte`,
+  `/admin/roles/new`. Tests: `internal/api/role_editor_test.go`.
   Escalation guards: changing who is in a group that holds a role, and making someone an admin, both need
   `roles:manage`.
 - **Service principals.** Each installed app is an identity of its own (a `users` row with `app_name`, which cannot

@@ -31,7 +31,7 @@ type runDTO struct {
 	TicketID    *uuid.UUID `json:"ticket_id"`
 	Reference   string     `json:"reference"`
 	StartedBy   uuid.UUID  `json:"started_by"`
-	Status      string     `json:"status"`
+	Status      string     `json:"status" enum:"queued,running,waiting,done,failed,cancelled"`
 	CurrentStep string     `json:"current_step"`
 	StepsRun    int32      `json:"steps_run"`
 	// Iteration is the pass a run that repeats is on (0 for the first, and for every run without a repeat step).
@@ -60,7 +60,7 @@ type runDTO struct {
 type childRunDTO struct {
 	ID       uuid.UUID `json:"id"`
 	Workflow string    `json:"workflow"`
-	Status   string    `json:"status"`
+	Status   string    `json:"status" enum:"queued,running,waiting,done,failed,cancelled"`
 	Step     string    `json:"step"`
 	Index    int32     `json:"index"`
 }
@@ -88,7 +88,7 @@ type stepDTO struct {
 	Seq        int32           `json:"seq"`
 	StepID     string          `json:"step_id"`
 	Type       string          `json:"type"`
-	Outcome    string          `json:"outcome"`
+	Outcome    string          `json:"outcome" enum:"ok,waiting,timeout,failed"`
 	Detail     json.RawMessage `json:"detail"`
 	Error      string          `json:"error"`
 	DurationMs int32           `json:"duration_ms"`
@@ -297,18 +297,29 @@ func (h *handlers) getRun(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// POST /workflow-runs (staff) with {"workflow": "app/name", "ticket": "<id or reference>"}.
+// maxStartVars is the most the variables a run is started with may come to, as JSON.
+const maxStartVars = 64 << 10
+
+// POST /workflow-runs (workflows:run) with {"workflow": "app/name", "ticket": "<id or reference>", "vars": {...}}:
+// start a workflow by hand, for you. ticket is the record it runs on (one of the workflow's type), or left out for a
+// workflow that works without one (as its schedule or webhook would start it); vars are its variables to begin with
+// (an object, at most 64 KB, read as vars.<name>; a webhook's body is vars.payload).
 func (h *handlers) startRun(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Workflow string `json:"workflow"`
-		Ticket   string `json:"ticket"`
+		Workflow string         `json:"workflow"`
+		Ticket   string         `json:"ticket"`
+		Vars     map[string]any `json:"vars"`
 	}
 	if !decode(w, r, &req) {
 		return
 	}
 	app, name, ok := strings.Cut(req.Workflow, "/")
-	if !ok || app == "" || name == "" || req.Ticket == "" {
-		writeError(w, http.StatusBadRequest, `both "workflow" (as "app/name") and "ticket" are required`)
+	if !ok || app == "" || name == "" {
+		writeError(w, http.StatusBadRequest, `"workflow" is required, as "app/name"`)
+		return
+	}
+	if raw, _ := json.Marshal(req.Vars); len(raw) > maxStartVars {
+		writeError(w, http.StatusUnprocessableEntity, "vars come to more than 64 KB")
 		return
 	}
 	var out runDTO
@@ -317,15 +328,19 @@ func (h *handlers) startRun(w http.ResponseWriter, r *http.Request) {
 		if wf == nil {
 			return notFound()
 		}
-		row, err := resolveTicket(r.Context(), q, req.Ticket)
-		if err != nil {
-			return err
+		var t *records.Ticket
+		if req.Ticket != "" {
+			row, err := resolveTicket(r.Context(), q, req.Ticket)
+			if err != nil {
+				return err
+			}
+			loaded, err := records.Load(r.Context(), q, row.ID)
+			if err != nil {
+				return err
+			}
+			t = &loaded
 		}
-		t, err := records.Load(r.Context(), q, row.ID)
-		if err != nil {
-			return err
-		}
-		id, err := h.svc.StartWorkflow(r.Context(), q, actorOf(p), ruleruns.Cause{}, t, wf)
+		id, err := h.svc.StartRun(r.Context(), q, actorOf(p), ruleruns.Cause{}, t, wf, req.Vars)
 		if err != nil {
 			return err
 		}

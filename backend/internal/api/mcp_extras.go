@@ -241,6 +241,9 @@ const automationGuide = "# Writing ServiceLater automation\n\n" +
 	"start step with its variables kept and these set, and vars.iteration is the pass number. Leave the loop by a " +
 	"branch to an end step. A foreach gives parallelism over a list known up front; a repeat inside each gives the " +
 	"sequence.\n\n" +
+	"start_workflow runs one by hand, on a record or none, with vars to begin with (a webhook's body is vars.payload); " +
+	"get_step_last_run shows what a step's expressions work with: every variable as the newest run found them, and " +
+	"what the step set. Write expressions against that.\n\n" +
 	"A query step: `{id: existing, type: query, find: {type: incident, where: {fields.servicenow_number: {in: \"=vars.numbers\"}}, " +
 	"limit: 100}}` sets `existing_ids`, `existing_references`, `existing_count` and `existing_records` (each {id, " +
 	"reference, fields: the extra fields filtered on}), so a workflow can tell which record has which value. A schedule " +

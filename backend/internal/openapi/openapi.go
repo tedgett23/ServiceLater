@@ -27,7 +27,9 @@ import (
 	"go/token"
 	"go/types"
 	"net/http"
+	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -77,6 +79,7 @@ type gen struct {
 	request    bool                  // building a request body's schema
 	codes      map[*types.Func][]int // error statuses a function can write, memoised
 	visiting   map[*types.Func]bool
+	maps       map[string]map[string]string // package-level string maps read (paramDocs, paramSchemas)
 }
 
 // Route is one registered endpoint, as the router's source declares it.
@@ -378,25 +381,53 @@ func (g *gen) operation(rt Route) (map[string]any, error) {
 	}
 
 	var params []map[string]any
+	segment := tagOf(rt.Path)
 	for _, m := range pathParam.FindAllStringSubmatch(rt.Path, -1) {
 		s := schema{"type": "string"}
 		if a.uuidParams[m[1]] {
 			s["format"] = "uuid"
 		}
-		params = append(params, map[string]any{"name": m[1], "in": "path", "required": true, "schema": s})
+		p := map[string]any{"name": m[1], "in": "path", "required": true, "schema": g.paramSchema(name, segment, m[1], s)}
+		if d := g.paramDoc(name, segment, m[1]); d != "" {
+			p["description"] = d
+		}
+		params = append(params, p)
 	}
 	for _, q := range a.query {
 		s := schema{"type": "string"}
 		if a.intQuery[q] {
 			s = schema{"type": "integer"}
 		}
-		params = append(params, map[string]any{"name": q, "in": "query", "schema": s})
+		p := map[string]any{"name": q, "in": "query", "schema": g.paramSchema(name, segment, q, s)}
+		if d := g.paramDoc(name, segment, q); d != "" {
+			p["description"] = d
+		}
+		params = append(params, p)
+	}
+	// Parameters the code reads by a pattern (fields.<name>), which paramDocs adds as "operation.+name".
+	extra := []string{}
+	for k := range g.stringMap("paramDocs") {
+		if strings.HasPrefix(k, name+".+") {
+			extra = append(extra, k)
+		}
+	}
+	slices.Sort(extra)
+	for _, k := range extra {
+		params = append(params, map[string]any{"name": strings.TrimPrefix(k, name+".+"), "in": "query", "schema": schema{"type": "string"},
+			"description": g.stringMap("paramDocs")[k]})
 	}
 	if len(params) > 0 {
 		op["parameters"] = params
 	}
 	if a.request != nil {
 		op["requestBody"] = map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": a.request}}}
+	} else if m := rawBody.FindStringSubmatch(doc); m != nil {
+		// A raw upload: the doc comment's "Body: <content type>" line says what it takes.
+		content := map[string]any{}
+		for _, ct := range strings.Split(m[1], ",") {
+			content[strings.TrimSpace(ct)] = map[string]any{"schema": schema{"type": "string", "format": "binary"}}
+		}
+		op["requestBody"] = map[string]any{"required": true, "content": content}
 	}
 
 	if len(a.success) == 0 {
@@ -429,6 +460,85 @@ func (g *gen) operation(rt Route) (map[string]any, error) {
 	}
 	op["responses"] = responses
 	return op, nil
+}
+
+// rawBody is a handler doc comment's "Body: text/csv" line: the content type of a body that is not JSON.
+var rawBody = regexp.MustCompile(`(?m)^Body: ([\w/.+*-]+(?:, *[\w/.+*-]+)*)`)
+
+// paramDoc describes a parameter from the package's paramDocs: by operation (getRun.id), by the path's first segment
+// (tickets/id), or by name alone.
+func (g *gen) paramDoc(op, segment, name string) string {
+	docs := g.stringMap("paramDocs")
+	for _, k := range []string{op + "." + name, segment + "/" + name, name} {
+		if d, ok := docs[k]; ok {
+			return d
+		}
+	}
+	return ""
+}
+
+// paramSchema refines a parameter's schema by the package's paramSchemas (keyed like paramDocs): boolean, integer,
+// uuid, date-time, date, or enum:a|b|c.
+func (g *gen) paramSchema(op, segment, name string, s schema) schema {
+	hints := g.stringMap("paramSchemas")
+	for _, k := range []string{op + "." + name, segment + "/" + name, name} {
+		h, ok := hints[k]
+		if !ok {
+			continue
+		}
+		switch {
+		case h == "boolean" || h == "integer":
+			return schema{"type": h}
+		case h == "uuid" || h == "date-time" || h == "date":
+			return schema{"type": "string", "format": h}
+		case strings.HasPrefix(h, "enum:"):
+			return schema{"type": "string", "enum": strings.Split(strings.TrimPrefix(h, "enum:"), "|")}
+		}
+		return s
+	}
+	return s
+}
+
+// stringMap reads a package-level map[string]string literal of the package by its name (paramDocs), once.
+func (g *gen) stringMap(name string) map[string]string {
+	if m, ok := g.maps[name]; ok {
+		return m
+	}
+	if g.maps == nil {
+		g.maps = map[string]map[string]string{}
+	}
+	out := map[string]string{}
+	for _, f := range g.pkg.Syntax {
+		for _, d := range f.Decls {
+			gd, ok := d.(*ast.GenDecl)
+			if !ok || gd.Tok != token.VAR {
+				continue
+			}
+			for _, spec := range gd.Specs {
+				vs, ok := spec.(*ast.ValueSpec)
+				if !ok || len(vs.Names) != 1 || vs.Names[0].Name != name || len(vs.Values) != 1 {
+					continue
+				}
+				lit, ok := vs.Values[0].(*ast.CompositeLit)
+				if !ok {
+					continue
+				}
+				for _, el := range lit.Elts {
+					kv, ok := el.(*ast.KeyValueExpr)
+					if !ok {
+						continue
+					}
+					k, err1 := g.stringLit(kv.Key)
+					v, err2 := g.stringLit(kv.Value)
+					if err1 == nil && err2 == nil {
+						out[k] = v
+					}
+				}
+			}
+		}
+	}
+	g.maps[name] = out
+	return out
 }
 
 // handler finds the body and doc comment of a route's handler: a method or function of the package, or an inline
@@ -592,7 +702,88 @@ func (g *gen) analyse(body *ast.BlockStmt) analysis {
 		}
 		return true
 	})
+	g.followHelpers(body, &a, map[*types.Func]bool{})
 	a.errors = g.errorCodes(body)
+	return a
+}
+
+// followHelpers reads what a handler leaves to the package's own functions: the query parameters a function given the
+// request's url.Values reads (qs.Get, intParam), and the request body a function given the *http.Request decodes, when
+// the handler decodes none itself. It follows them down, each function once.
+func (g *gen) followHelpers(body ast.Node, a *analysis, seen map[*types.Func]bool) {
+	ast.Inspect(body, func(n ast.Node) bool {
+		c, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		fn := g.calledLocalFunc(c)
+		if fn == nil || seen[fn] {
+			return true
+		}
+		values, request := false, false
+		for _, arg := range c.Args {
+			// The request's own query (qs), not values the handler builds itself (url.Values{...} from its body).
+			if _, built := arg.(*ast.CompositeLit); g.isQueryValues(arg) && !built {
+				values = true
+			}
+			if t := g.pkg.TypesInfo.TypeOf(arg); t != nil && t.String() == "*net/http.Request" {
+				request = true
+			}
+		}
+		if !values && !request {
+			return true
+		}
+		decl := g.declOf(fn)
+		if decl == nil || decl.Body == nil {
+			return true
+		}
+		seen[fn] = true
+		inner := g.analyseShallow(decl.Body)
+		if values || request {
+			for _, q := range inner.query {
+				if !slices.Contains(a.query, q) {
+					a.query = append(a.query, q)
+				}
+				if inner.intQuery[q] {
+					a.intQuery[q] = true
+				}
+			}
+		}
+		if request && a.request == nil && inner.request != nil {
+			a.request = inner.request
+		}
+		g.followHelpers(decl.Body, a, seen)
+		return true
+	})
+}
+
+// analyseShallow is analyse for a helper: its query parameters and the body it decodes, without its responses.
+func (g *gen) analyseShallow(body *ast.BlockStmt) analysis {
+	a := analysis{success: map[int]schema{}, intQuery: map[string]bool{}, uuidParams: map[string]bool{}}
+	ast.Inspect(body, func(n ast.Node) bool {
+		c, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		switch {
+		case g.isLocal(c, "decode") && len(c.Args) == 3:
+			if u, ok := c.Args[2].(*ast.UnaryExpr); ok && u.Op == token.AND {
+				g.request = true
+				a.request = g.schemaOf(g.pkg.TypesInfo.TypeOf(u.X))
+				g.request = false
+			}
+		case g.isLocal(c, "intParam") && len(c.Args) >= 2:
+			if inner, ok := c.Args[1].(*ast.CallExpr); ok {
+				if name, ok := g.queryGet(inner); ok {
+					a.intQuery[name] = true
+				}
+			}
+		}
+		if name, ok := g.queryGet(c); ok && !slices.Contains(a.query, name) {
+			a.query = append(a.query, name)
+		}
+		return true
+	})
 	return a
 }
 
@@ -975,6 +1166,11 @@ func (g *gen) fields(st *types.Struct, props schema, required *[]string) {
 			name = f.Name()
 		}
 		s := g.schemaOf(f.Type())
+		// A field that holds one of fixed values says so in its tag: enum:"ok,waiting,timeout,failed".
+		if values := reflect.StructTag(st.Tag(i)).Get("enum"); values != "" {
+			s = copySchema(s)
+			s["enum"] = strings.Split(values, ",")
+		}
 		if d := stripName(g.docAt(f.Pos(), true), f.Name()); d != "" {
 			if _, isRef := s["$ref"]; isRef {
 				s = schema{"allOf": []schema{s}, "description": d}

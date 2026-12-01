@@ -90,7 +90,7 @@ func (q *Queries) CreateChange(ctx context.Context, taskID uuid.UUID) error {
 const createComment = `-- name: CreateComment :one
 INSERT INTO task_comments (task_id, author_id, body, internal)
 VALUES ($1, $2, $3, $4)
-RETURNING id, task_id, author_id, on_behalf_of, body, internal, created_at
+RETURNING id, task_id, author_id, on_behalf_of, body, internal, created_at, edited_at
 `
 
 type CreateCommentParams struct {
@@ -116,6 +116,7 @@ func (q *Queries) CreateComment(ctx context.Context, arg CreateCommentParams) (T
 		&i.Body,
 		&i.Internal,
 		&i.CreatedAt,
+		&i.EditedAt,
 	)
 	return i, err
 }
@@ -212,8 +213,25 @@ func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (Task, e
 	return i, err
 }
 
+const deleteComment = `-- name: DeleteComment :execrows
+DELETE FROM task_comments WHERE id = $1 AND task_id = $2
+`
+
+type DeleteCommentParams struct {
+	ID     uuid.UUID `json:"id"`
+	TaskID uuid.UUID `json:"task_id"`
+}
+
+func (q *Queries) DeleteComment(ctx context.Context, arg DeleteCommentParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteComment, arg.ID, arg.TaskID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getCommentView = `-- name: GetCommentView :one
-SELECT c.id, c.task_id, c.author_id, c.on_behalf_of, c.body, c.internal, c.created_at, u.name AS author_name, b.name AS on_behalf_of_name
+SELECT c.id, c.task_id, c.author_id, c.on_behalf_of, c.body, c.internal, c.created_at, c.edited_at, u.name AS author_name, b.name AS on_behalf_of_name
 FROM task_comments c JOIN users u ON u.id = c.author_id LEFT JOIN users b ON b.id = c.on_behalf_of
 WHERE c.id = $1
 `
@@ -235,6 +253,7 @@ func (q *Queries) GetCommentView(ctx context.Context, id uuid.UUID) (GetCommentV
 		&i.TaskComment.Body,
 		&i.TaskComment.Internal,
 		&i.TaskComment.CreatedAt,
+		&i.TaskComment.EditedAt,
 		&i.AuthorName,
 		&i.OnBehalfOfName,
 	)
@@ -621,7 +640,7 @@ func (q *Queries) ListCommentMentions(ctx context.Context, taskID uuid.UUID) ([]
 }
 
 const listComments = `-- name: ListComments :many
-SELECT c.id, c.task_id, c.author_id, c.on_behalf_of, c.body, c.internal, c.created_at, u.name AS author_name, b.name AS on_behalf_of_name
+SELECT c.id, c.task_id, c.author_id, c.on_behalf_of, c.body, c.internal, c.created_at, c.edited_at, u.name AS author_name, b.name AS on_behalf_of_name
 FROM task_comments c JOIN users u ON u.id = c.author_id LEFT JOIN users b ON b.id = c.on_behalf_of
 WHERE c.task_id = $1
 ORDER BY c.created_at, c.id
@@ -650,6 +669,7 @@ func (q *Queries) ListComments(ctx context.Context, taskID uuid.UUID) ([]ListCom
 			&i.TaskComment.Body,
 			&i.TaskComment.Internal,
 			&i.TaskComment.CreatedAt,
+			&i.TaskComment.EditedAt,
 			&i.AuthorName,
 			&i.OnBehalfOfName,
 		); err != nil {
@@ -1010,27 +1030,28 @@ WHERE tt.retired_at IS NULL
   AND ($16::text IS NULL OR t.title ILIKE '%' || $16 || '%' ESCAPE '\')
   AND (NOT $17::bool OR sla.breached)
   AND ($18::jsonb IS NULL OR t.fields @> $18::jsonb)
-ORDER BY CASE WHEN $19::text = 'due' THEN NOT COALESCE(sla.breached, false) END,
-         CASE WHEN $19 = 'due' THEN sla.due_at END ASC NULLS LAST,
-         CASE WHEN $19 = 'created' AND NOT $20::bool THEN t.created_at END ASC,
-         CASE WHEN $19 = 'updated' AND $20 THEN t.updated_at END DESC,
-         CASE WHEN $19 = 'updated' AND NOT $20 THEN t.updated_at END ASC,
-         CASE WHEN $19 = 'number' AND $20 THEN t.number END DESC,
-         CASE WHEN $19 = 'number' AND NOT $20 THEN t.number END ASC,
-         CASE WHEN $19 = 'priority' AND $20 THEN t.priority END DESC,
-         CASE WHEN $19 = 'priority' AND NOT $20 THEN t.priority END ASC,
-         CASE WHEN $19 IN ('status', 'title', 'requester', 'assignee', 'group', 'type') AND $20 THEN
-              CASE $19 WHEN 'status' THEN (CASE t.state_category WHEN 'open' THEN '1' WHEN 'waiting' THEN '2' WHEN 'done' THEN '3' ELSE '4' END) || t.status
+  AND ($19::uuid[] IS NULL OR t.id = ANY($19::uuid[]))
+ORDER BY CASE WHEN $20::text = 'due' THEN NOT COALESCE(sla.breached, false) END,
+         CASE WHEN $20 = 'due' THEN sla.due_at END ASC NULLS LAST,
+         CASE WHEN $20 = 'created' AND NOT $21::bool THEN t.created_at END ASC,
+         CASE WHEN $20 = 'updated' AND $21 THEN t.updated_at END DESC,
+         CASE WHEN $20 = 'updated' AND NOT $21 THEN t.updated_at END ASC,
+         CASE WHEN $20 = 'number' AND $21 THEN t.number END DESC,
+         CASE WHEN $20 = 'number' AND NOT $21 THEN t.number END ASC,
+         CASE WHEN $20 = 'priority' AND $21 THEN t.priority END DESC,
+         CASE WHEN $20 = 'priority' AND NOT $21 THEN t.priority END ASC,
+         CASE WHEN $20 IN ('status', 'title', 'requester', 'assignee', 'group', 'type') AND $21 THEN
+              CASE $20 WHEN 'status' THEN (CASE t.state_category WHEN 'open' THEN '1' WHEN 'waiting' THEN '2' WHEN 'done' THEN '3' ELSE '4' END) || t.status
                    WHEN 'title' THEN lower(t.title) WHEN 'requester' THEN lower(r.name) WHEN 'assignee' THEN lower(a.name)
                    WHEN 'group' THEN lower(g.name) ELSE t.type END END DESC NULLS LAST,
-         CASE WHEN $19 IN ('status', 'title', 'requester', 'assignee', 'group', 'type') AND NOT $20 THEN
-              CASE $19 WHEN 'status' THEN (CASE t.state_category WHEN 'open' THEN '1' WHEN 'waiting' THEN '2' WHEN 'done' THEN '3' ELSE '4' END) || t.status
+         CASE WHEN $20 IN ('status', 'title', 'requester', 'assignee', 'group', 'type') AND NOT $21 THEN
+              CASE $20 WHEN 'status' THEN (CASE t.state_category WHEN 'open' THEN '1' WHEN 'waiting' THEN '2' WHEN 'done' THEN '3' ELSE '4' END) || t.status
                    WHEN 'title' THEN lower(t.title) WHEN 'requester' THEN lower(r.name) WHEN 'assignee' THEN lower(a.name)
                    WHEN 'group' THEN lower(g.name) ELSE t.type END END ASC NULLS LAST,
-         CASE WHEN $19 = 'field' AND $20 THEN t.fields -> $21::text END DESC NULLS LAST,
-         CASE WHEN $19 = 'field' AND NOT $20 THEN t.fields -> $21 END ASC NULLS LAST,
+         CASE WHEN $20 = 'field' AND $21 THEN t.fields -> $22::text END DESC NULLS LAST,
+         CASE WHEN $20 = 'field' AND NOT $21 THEN t.fields -> $22 END ASC NULLS LAST,
          t.created_at DESC, t.id DESC
-LIMIT $23 OFFSET $22
+LIMIT $24 OFFSET $23
 `
 
 type ListTicketsParams struct {
@@ -1052,6 +1073,7 @@ type ListTicketsParams struct {
 	Search            pgtype.Text        `json:"search"`
 	Breached          bool               `json:"breached"`
 	Fields            []byte             `json:"fields"`
+	Ids               []uuid.UUID        `json:"ids"`
 	Sort              string             `json:"sort"`
 	SortDesc          bool               `json:"sort_desc"`
 	SortField         string             `json:"sort_field"`
@@ -1099,6 +1121,7 @@ func (q *Queries) ListTickets(ctx context.Context, arg ListTicketsParams) ([]Lis
 		arg.Search,
 		arg.Breached,
 		arg.Fields,
+		arg.Ids,
 		arg.Sort,
 		arg.SortDesc,
 		arg.SortField,
@@ -1474,6 +1497,33 @@ func (q *Queries) UpdateChange(ctx context.Context, arg UpdateChangeParams) erro
 		arg.TaskID,
 	)
 	return err
+}
+
+const updateCommentBody = `-- name: UpdateCommentBody :one
+UPDATE task_comments SET body = $1 WHERE id = $2 AND task_id = $3 RETURNING id, task_id, author_id, on_behalf_of, body, internal, created_at, edited_at
+`
+
+type UpdateCommentBodyParams struct {
+	Body   string    `json:"body"`
+	ID     uuid.UUID `json:"id"`
+	TaskID uuid.UUID `json:"task_id"`
+}
+
+// A comment's new text, by its author (comments_update; comments_guard marks it edited).
+func (q *Queries) UpdateCommentBody(ctx context.Context, arg UpdateCommentBodyParams) (TaskComment, error) {
+	row := q.db.QueryRow(ctx, updateCommentBody, arg.Body, arg.ID, arg.TaskID)
+	var i TaskComment
+	err := row.Scan(
+		&i.ID,
+		&i.TaskID,
+		&i.AuthorID,
+		&i.OnBehalfOf,
+		&i.Body,
+		&i.Internal,
+		&i.CreatedAt,
+		&i.EditedAt,
+	)
+	return i, err
 }
 
 const updateIncident = `-- name: UpdateIncident :exec

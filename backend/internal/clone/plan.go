@@ -37,6 +37,8 @@ var never = []string{
 	"clone_pull_keys", "clone_pulls",
 	"settings", "secrets", "sso_providers", "sso_group_maps", "user_identities", "query_keys", "api_keys",
 	"workflow_schedules", "workflow_webhook_deliveries",
+	// An instance's own audit of what was deleted from it.
+	"record_deletions",
 }
 
 const masked = "'Masked text.'"

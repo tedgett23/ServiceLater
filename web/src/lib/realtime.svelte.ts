@@ -2,7 +2,7 @@ import { api, ApiError } from './api';
 
 /** Events are hints that carry ids only; handlers refetch through the REST API. */
 export type RealtimeEvent =
-	| { type: 'ticket.changed'; id: string; number: number }
+	| { type: 'ticket.changed'; id: string; number: number; deleted?: boolean }
 	| { type: 'comment.added'; ticket_id: string }
 	| { type: 'notification.changed' }
 	| { type: 'freeze.changed'; id: string }

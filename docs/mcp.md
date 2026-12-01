@@ -122,6 +122,24 @@ accepts. Each tool is marked `readOnlyHint` or not, and `destructiveHint` where 
 | `update_record` | `PATCH /tickets/{id}` | `records:update:<type>` |
 | `move_record` | `POST /tickets/{id}/transitions` | `records:update:<type>`; offered moves are in `get_record`'s `moves` |
 | `add_comment` | `POST /tickets/{id}/comments` | internal unless `mcp.public_comments` |
+| `edit_comment` / `delete_comment` | `PATCH|DELETE /tickets/{id}/comments/{commentId}` | its author / `comments:delete` |
+| `delete_record` | `DELETE /tickets/{id}` | `records:delete:<type>`; 409 while records point at it |
+| `link_item` / `unlink_item` | `PUT|DELETE /tickets/{id}/cis/{ciId}` | `cmdb:read`, `records:update:<type>` |
+| `link_article` / `unlink_article` | `PUT|DELETE /tickets/{id}/articles/{articleId}` | `records:update:<type>` |
+| `order_catalog_item` | `POST /catalog/{name}/request` | who the item is available to |
+| `create_item` / `update_item` / `delete_item`, `add_relationship` / `remove_relationship` | `/cis…` | `cmdb:manage` |
+| `create_article` / `update_article` / `set_article_status` / `delete_article` | `/kb/articles…` | `knowledge:write` (publishing and deleting: `knowledge:publish`) |
+| `create_group` / `update_group` / `delete_group`, `add_group_member` / `remove_group_member` | `/groups…` | `groups:manage` |
+| `create_freeze_window` / `update_freeze_window` / `delete_freeze_window` | `/freeze-windows…` | `freezes:manage` |
+| `save_view` / `delete_view` | `PUT|DELETE /views/{name}` | `query:run` |
+| `mark_notification_read` | `POST /notifications/{id}/read` | |
+
+**More reading** (2026-12-01, so an agent can do what the UI does): `query_records` (`POST /tickets/query`, the
+structured filter of saved views over records and their form fields), `list_deleted_records`, `record_impact`,
+`record_suggestions`, `list_catalog`, `get_cmdb_model`, `item_history`, `list_article_versions`, `list_group_members`,
+`get_change_calendar`, `list_freeze_windows`, `list_views` / `get_view` / `read_view` (`QUERY /views/{name}/rows`),
+`list_notifications`, `list_permissions`, `list_roles` / `get_role`. A test (`TestEveryMCPToolCallsARealRoute`)
+checks each tool against the OpenAPI document, so none can call a route that does not exist.
 
 Deciding approvals is deliberately **not** a tool: an approval is a person's judgement and stays with people.
 
@@ -132,6 +150,9 @@ Deciding approvals is deliberately **not** a tool: an approval is a person's jud
 | `list_workflows` / `get_workflow` | `GET /workflows…` | `workflows:read_all` or `workflows:edit` |
 | `save_workflow` / `reset_workflow` | `PUT /workflows/{app}/{name}`, `DELETE …/edits` | `workflows:edit` (+ `scripts:edit` for script steps) |
 | `list_workflow_runs` / `get_workflow_run` | `GET /workflow-runs…` | `workflows:read_all` |
+| `start_workflow` / `cancel_workflow_run` | `POST /workflow-runs`, `POST …/{id}/cancel` | `workflows:run`; a run may have no record, and takes `vars` |
+| `get_run_step` / `get_step_last_run` / `workflow_activity` | `GET /workflow-runs/{id}/steps/{seq}`, `GET /workflows/{app}/{name}/steps/{step}/last`, `…/activity` | `workflows:read_all` |
+| `save_role` / `reset_role`, `grant_role` / `revoke_role` | `PUT /roles/{name}`, `DELETE …/edits`, `/roles/{name}/grants…` | `roles:manage` |
 | `list_rules` / `get_rule` / `get_rule_options` | `GET /rules…`, `GET /rules/{app}` | `workflows:read_all` or `rules:edit` |
 | `check_rule` / `save_rule` / `reset_rule` | `POST /rules/{app}/{name}/check`, `PUT`, `DELETE …/edits` | `rules:edit` (+ `scripts:edit` for script actions) |
 | `list_script_files` / `get_script_file` | `GET /scripts…` | `workflows:read_all` or `workflows:edit` |

@@ -542,6 +542,12 @@
             "type": "string"
           },
           "outcome": {
+            "enum": [
+              "ok",
+              "waiting",
+              "timeout",
+              "failed"
+            ],
             "type": "string"
           },
           "seq": {
@@ -864,6 +870,10 @@
         "properties": {
           "audience": {
             "description": "Everyone (anyone signed in) or internal (staff, with knowledge:read_internal).",
+            "enum": [
+              "everyone",
+              "internal"
+            ],
             "type": "string"
           },
           "author_name": {
@@ -911,6 +921,12 @@
           },
           "status": {
             "description": "Draft, review, published or retired.",
+            "enum": [
+              "draft",
+              "review",
+              "published",
+              "retired"
+            ],
             "type": "string"
           },
           "tags": {
@@ -968,6 +984,10 @@
         "description": "An article in a list or search result.",
         "properties": {
           "audience": {
+            "enum": [
+              "everyone",
+              "internal"
+            ],
             "type": "string"
           },
           "category": {
@@ -985,6 +1005,12 @@
             "type": "string"
           },
           "status": {
+            "enum": [
+              "draft",
+              "review",
+              "published",
+              "retired"
+            ],
             "type": "string"
           },
           "tags": {
@@ -1018,6 +1044,10 @@
         "description": "An article linked to a record.",
         "properties": {
           "audience": {
+            "enum": [
+              "everyone",
+              "internal"
+            ],
             "type": "string"
           },
           "id": {
@@ -1028,6 +1058,12 @@
             "type": "string"
           },
           "status": {
+            "enum": [
+              "draft",
+              "review",
+              "published",
+              "retired"
+            ],
             "type": "string"
           },
           "title": {
@@ -1107,6 +1143,12 @@
             "type": "string"
           },
           "status": {
+            "enum": [
+              "draft",
+              "review",
+              "published",
+              "retired"
+            ],
             "type": "string"
           },
           "title": {
@@ -1155,6 +1197,12 @@
             ]
           },
           "status": {
+            "enum": [
+              "draft",
+              "review",
+              "published",
+              "retired"
+            ],
             "type": "string"
           },
           "tags": {
@@ -1227,6 +1275,10 @@
           },
           "status": {
             "description": "Pending while the upload is in flight (only its uploader sees it), then ready.",
+            "enum": [
+              "pending",
+              "ready"
+            ],
             "type": "string"
           },
           "task_id": {
@@ -1481,6 +1533,12 @@
             "type": "string"
           },
           "state_category": {
+            "enum": [
+              "open",
+              "waiting",
+              "done",
+              "closed"
+            ],
             "type": "string"
           },
           "status": {
@@ -2040,6 +2098,14 @@
             "type": "integer"
           },
           "status": {
+            "enum": [
+              "queued",
+              "running",
+              "waiting",
+              "done",
+              "failed",
+              "cancelled"
+            ],
             "type": "string"
           },
           "step": {
@@ -3069,6 +3135,14 @@
           "created_at": {
             "format": "date-time",
             "type": "string"
+          },
+          "edited_at": {
+            "description": "When its author last changed its text (absent if never).",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "id": {
             "format": "uuid",
@@ -5725,6 +5799,11 @@
           },
           "role": {
             "description": "Admin, agent or end_user.",
+            "enum": [
+              "admin",
+              "agent",
+              "end_user"
+            ],
             "type": "string"
           },
           "service_account": {
@@ -6030,6 +6109,57 @@
         ],
         "type": "object"
       },
+      "RecordDeletion": {
+        "description": "A deleted record: what it was, who deleted it and when.",
+        "properties": {
+          "deleted_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "deleted_by": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deleted_by_name": {
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "record": {
+            "description": "The record's row as it was, with its incident, change or request fields under that name."
+          },
+          "record_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "deleted_at",
+          "deleted_by",
+          "deleted_by_name",
+          "id",
+          "record",
+          "record_id",
+          "reference",
+          "title",
+          "type"
+        ],
+        "type": "object"
+      },
       "RecordQuery": {
         "properties": {
           "limit": {
@@ -6059,6 +6189,38 @@
         "required": [
           "type"
         ],
+        "type": "object"
+      },
+      "RecordQueryRequest": {
+        "description": "A structured search over records.",
+        "properties": {
+          "dir": {
+            "type": "string"
+          },
+          "limit": {
+            "description": "(1-200, default 50) and Offset page it.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "offset": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "sort": {
+            "description": "And Dir order it as GET /tickets?sort=\u0026dir= do.",
+            "type": "string"
+          },
+          "types": {
+            "description": "Limits it to these record types (default: every type in use).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "where": {
+            "description": "The filter, the grammar of saved views' rows: {\"and\": [...]}, {\"or\": [...]}, {\"not\": {...}} or {\"column\": {\"op\": value}} with eq, ne, lt, lte, gt, gte, in, not_in, between, like, ilike, is_null, and contains (on fields, JSON). Columns: id, reference, number, type, title, description, status, state_category, priority, requester_id, assignee_id, assignment_group_id, parent_id, created_at, updated_at, fields, and fields.\u003cname\u003e for the form fields of the types searched (numbers and true/false compare as such, the rest as text)."
+          }
+        },
         "type": "object"
       },
       "RecordType": {
@@ -6337,6 +6499,10 @@
           "description": {
             "type": "string"
           },
+          "edited": {
+            "description": "Says it was created or changed here (Admin → Roles), in its app's studio layer.",
+            "type": "boolean"
+          },
           "grants": {
             "description": "How many people and groups the role is granted to.",
             "format": "int64",
@@ -6359,6 +6525,7 @@
           "app",
           "built_in",
           "description",
+          "edited",
           "grants",
           "label",
           "name",
@@ -6379,6 +6546,10 @@
           },
           "description": {
             "type": "string"
+          },
+          "edited": {
+            "description": "Says it was created or changed here (Admin → Roles), in its app's studio layer.",
+            "type": "boolean"
           },
           "granted_to": {
             "items": {
@@ -6408,12 +6579,35 @@
           "app",
           "built_in",
           "description",
+          "edited",
           "granted_to",
           "grants",
           "label",
           "name",
           "permissions"
         ],
+        "type": "object"
+      },
+      "RoleSaveRequest": {
+        "description": "A role as the role editor sends it.",
+        "properties": {
+          "app": {
+            "description": "The app a new role goes in (any installed app); a role that exists stays in its own app.",
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "permissions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
         "type": "object"
       },
       "Rule": {
@@ -6737,6 +6931,27 @@
         ],
         "type": "object"
       },
+      "RuleSaveRequest": {
+        "description": "A rule, as YAML or as structure (one of the two).",
+        "properties": {
+          "rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Rule"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The rule as structure, as GET gives it (the editor's form); its name is the URL's."
+          },
+          "yaml": {
+            "description": "The whole rule file. name may be left out (it is the URL's); kind, if given, must be rule.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "RuleSummary": {
         "description": "One installed rule as a list shows it.",
         "properties": {
@@ -6861,6 +7076,14 @@
             "type": "string"
           },
           "status": {
+            "enum": [
+              "queued",
+              "running",
+              "waiting",
+              "done",
+              "failed",
+              "cancelled"
+            ],
             "type": "string"
           },
           "steps": {
@@ -8795,6 +9018,12 @@
             "type": "object"
           },
           "outcome": {
+            "enum": [
+              "ok",
+              "waiting",
+              "timeout",
+              "failed"
+            ],
             "type": "string"
           },
           "pass": {
@@ -9397,6 +9626,12 @@
             "type": "array"
           },
           "state_category": {
+            "enum": [
+              "open",
+              "waiting",
+              "done",
+              "closed"
+            ],
             "type": "string"
           },
           "status": {
@@ -9584,6 +9819,11 @@
           },
           "role": {
             "description": "Admin, agent or end_user.",
+            "enum": [
+              "admin",
+              "agent",
+              "end_user"
+            ],
             "type": "string"
           },
           "roles": {
@@ -10819,6 +11059,7 @@
         "operationId": "decideApproval",
         "parameters": [
           {
+            "description": "The approval request's id (GET /approvals).",
             "in": "path",
             "name": "id",
             "required": true,
@@ -11080,24 +11321,37 @@
     },
     "/api/v1/apps/install": {
       "post": {
-        "description": "(apps:manage) with a .swapp as the body: install or update it, in one transaction, and answer with what was done. New permissions the app asks for are refused unless approve_permissions=true, which also needs roles:manage (an app can be given anything). dev=true is a development reload (servicelater app dev): refused unless this instance is marked development. An app older than the installed one is refused here; the command line can roll back.\n\nRequires the `apps:manage` permission.",
+        "description": "(apps:manage) with a .swapp as the body: install or update it, in one transaction, and answer with what was done. New permissions the app asks for are refused unless approve_permissions=true, which also needs roles:manage (an app can be given anything). dev=true is a development reload (servicelater app dev): refused unless this instance is marked development. An app older than the installed one is refused here; the command line can roll back.\n\nBody: application/zip\n\nRequires the `apps:manage` permission.",
         "operationId": "installApp",
         "parameters": [
           {
+            "description": "true to approve what the app asks to be allowed to do (needs roles:manage); an install asking for new permissions is refused without it.",
             "in": "query",
             "name": "approve_permissions",
             "schema": {
-              "type": "string"
+              "type": "boolean"
             }
           },
           {
+            "description": "true to install over the same version, for an instance marked development (app dev).",
             "in": "query",
             "name": "dev",
             "schema": {
-              "type": "string"
+              "type": "boolean"
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/zip": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -11199,8 +11453,19 @@
     },
     "/api/v1/apps/plan": {
       "post": {
-        "description": "(apps:manage) with a .swapp as the body: what installing it would do (new, an update, or no change), checked against this instance as an install checks it, writing nothing. 422 lists every problem.\n\nRequires the `apps:manage` permission.",
+        "description": "(apps:manage) with a .swapp as the body: what installing it would do (new, an update, or no change), checked against this instance as an install checks it, writing nothing. 422 lists every problem.\n\nBody: application/zip\n\nRequires the `apps:manage` permission.",
         "operationId": "planApp",
+        "requestBody": {
+          "content": {
+            "application/zip": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -11306,6 +11571,7 @@
         "operationId": "uninstallApp",
         "parameters": [
           {
+            "description": "The app's name, such as incident-management.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -11314,6 +11580,7 @@
             }
           },
           {
+            "description": "The app's name again, to confirm removing it and everything it defines.",
             "in": "query",
             "name": "confirm",
             "schema": {
@@ -11419,6 +11686,7 @@
         "operationId": "getAppAccess",
         "parameters": [
           {
+            "description": "The app's name, such as incident-management.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -11530,6 +11798,7 @@
         "operationId": "putAppAccess",
         "parameters": [
           {
+            "description": "The app's name, such as incident-management.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -11653,6 +11922,7 @@
         "operationId": "deleteAttachment",
         "parameters": [
           {
+            "description": "The attachment's id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -11757,6 +12027,7 @@
         "operationId": "completeAttachment",
         "parameters": [
           {
+            "description": "The attachment's id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -11887,6 +12158,7 @@
         "operationId": "downloadAttachment",
         "parameters": [
           {
+            "description": "The attachment's id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -11896,10 +12168,11 @@
             }
           },
           {
+            "description": "true to show a picture in the browser instead of downloading it (raster images only).",
             "in": "query",
             "name": "inline",
             "schema": {
-              "type": "string"
+              "type": "boolean"
             }
           }
         ],
@@ -12015,6 +12288,7 @@
         "operationId": "serveAttachment",
         "parameters": [
           {
+            "description": "The attachment's id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -12024,6 +12298,7 @@
             }
           },
           {
+            "description": "The signed token in the address POST /attachments/{id}/parts or the download gave.",
             "in": "query",
             "name": "token",
             "schema": {
@@ -12122,6 +12397,7 @@
         "operationId": "attachmentPartURLs",
         "parameters": [
           {
+            "description": "The attachment's id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -12259,10 +12535,11 @@
     },
     "/api/v1/attachments/{id}/parts/{n}": {
       "put": {
-        "description": "With the part's bytes as the body (a URL from POST /attachments/{id}/parts, no sign-in): store one part of an upload in flight. Answers its ETag, also as the ETag header.",
+        "description": "With the part's bytes as the body (a URL from POST /attachments/{id}/parts, no sign-in): store one part of an upload in flight. Answers its ETag, also as the ETag header.\n\nBody: application/octet-stream",
         "operationId": "putAttachmentPart",
         "parameters": [
           {
+            "description": "The attachment's id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -12272,14 +12549,16 @@
             }
           },
           {
+            "description": "The part's number, from 1, as POST /attachments/{id}/parts gave it.",
             "in": "path",
             "name": "n",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer"
             }
           },
           {
+            "description": "The signed token in the address POST /attachments/{id}/parts or the download gave.",
             "in": "query",
             "name": "token",
             "schema": {
@@ -12287,6 +12566,17 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -12685,6 +12975,7 @@
         "operationId": "ssoCallback",
         "parameters": [
           {
+            "description": "The single sign-on provider's id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -12693,6 +12984,7 @@
             }
           },
           {
+            "description": "The identity provider's error, when it refused.",
             "in": "query",
             "name": "error",
             "schema": {
@@ -12700,6 +12992,7 @@
             }
           },
           {
+            "description": "The identity provider's authorization code.",
             "in": "query",
             "name": "code",
             "schema": {
@@ -12707,6 +13000,7 @@
             }
           },
           {
+            "description": "The state the start of sign-in set, checked against its cookie.",
             "in": "query",
             "name": "state",
             "schema": {
@@ -12732,6 +13026,7 @@
         "operationId": "ssoStart",
         "parameters": [
           {
+            "description": "The single sign-on provider's id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -12740,6 +13035,7 @@
             }
           },
           {
+            "description": "Where to go after signing in: a path on this site.",
             "in": "query",
             "name": "next",
             "schema": {
@@ -13078,8 +13374,19 @@
     },
     "/api/v1/backups/upload": {
       "post": {
-        "description": "(instance:backup) with a snapshot file as the body: keep a snapshot made elsewhere (another instance, or `servicelater snapshot create`), to restore it here. It must open with this server's secrets key and match its own totals.\n\nRequires the `instance:backup` permission.",
+        "description": "(instance:backup) with a snapshot file as the body: keep a snapshot made elsewhere (another instance, or `servicelater snapshot create`), to restore it here. It must open with this server's secrets key and match its own totals.\n\nBody: application/octet-stream\n\nRequires the `instance:backup` permission.",
         "operationId": "uploadSnapshot",
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "201": {
             "content": {
@@ -13185,6 +13492,7 @@
         "operationId": "deleteSnapshot",
         "parameters": [
           {
+            "description": "The snapshot's id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -13291,6 +13599,7 @@
         "operationId": "downloadSnapshot",
         "parameters": [
           {
+            "description": "The snapshot's id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -13400,6 +13709,7 @@
         "operationId": "restoreSnapshot",
         "parameters": [
           {
+            "description": "The snapshot's id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -13745,6 +14055,7 @@
         "operationId": "deleteBusinessCalendar",
         "parameters": [
           {
+            "description": "The business calendar's id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -13850,6 +14161,7 @@
         "operationId": "getBusinessCalendar",
         "parameters": [
           {
+            "description": "The business calendar's id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -13959,6 +14271,7 @@
         "operationId": "updateBusinessCalendar",
         "parameters": [
           {
+            "description": "The business calendar's id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -14081,6 +14394,26 @@
       "get": {
         "description": "The records whose planned window overlaps from..to (RFC 3339 times, at most 92 days apart), as the caller may see them, ordered by start, with the overlaps between them, and the change freezes in the range. Only changes have a planned window so far. truncated says more than 500 records matched and only the first 500 are listed.",
         "operationId": "listCalendar",
+        "parameters": [
+          {
+            "description": "The start of the time range (RFC 3339).",
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The end of the time range (RFC 3339).",
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -14447,6 +14780,7 @@
         "operationId": "getCatalogItemDef",
         "parameters": [
           {
+            "description": "The catalog item's name.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -14558,6 +14892,7 @@
         "operationId": "putCatalogItemDef",
         "parameters": [
           {
+            "description": "The catalog item's name.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -14681,6 +15016,7 @@
         "operationId": "resetCatalogItemDef",
         "parameters": [
           {
+            "description": "The catalog item's name.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -14797,6 +15133,7 @@
         "operationId": "getCatalogItem",
         "parameters": [
           {
+            "description": "The catalog item's name.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -14907,6 +15244,7 @@
         "operationId": "orderCatalogItem",
         "parameters": [
           {
+            "description": "The catalog item's name.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -15027,6 +15365,7 @@
         "operationId": "catalogStates",
         "parameters": [
           {
+            "description": "The catalog item's name.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -15147,6 +15486,7 @@
         "operationId": "listCIs",
         "parameters": [
           {
+            "description": "How many to return (default 50, at most 200).",
             "in": "query",
             "name": "limit",
             "schema": {
@@ -15154,6 +15494,7 @@
             }
           },
           {
+            "description": "How many to skip, for the next page.",
             "in": "query",
             "name": "offset",
             "schema": {
@@ -15161,13 +15502,15 @@
             }
           },
           {
+            "description": "true to list retired items too.",
             "in": "query",
             "name": "include_retired",
             "schema": {
-              "type": "string"
+              "type": "boolean"
             }
           },
           {
+            "description": "Text to look for: in titles and names, or as the search says.",
             "in": "query",
             "name": "q",
             "schema": {
@@ -15175,6 +15518,7 @@
             }
           },
           {
+            "description": "Only items of this class (and its subclasses).",
             "in": "query",
             "name": "class",
             "schema": {
@@ -15182,13 +15526,21 @@
             }
           },
           {
+            "description": "Only items in this state.",
             "in": "query",
             "name": "status",
             "schema": {
+              "enum": [
+                "planned",
+                "active",
+                "maintenance",
+                "retired"
+              ],
               "type": "string"
             }
           },
           {
+            "description": "Only items supported by this group (an id), or \"none\".",
             "in": "query",
             "name": "support_group",
             "schema": {
@@ -15427,6 +15779,7 @@
         "operationId": "deleteCI",
         "parameters": [
           {
+            "description": "The configuration item's id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -15532,6 +15885,7 @@
         "operationId": "getCI",
         "parameters": [
           {
+            "description": "The configuration item's id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -15644,6 +15998,7 @@
         "operationId": "updateCI",
         "parameters": [
           {
+            "description": "The configuration item's id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -15768,6 +16123,7 @@
         "operationId": "getCIHistory",
         "parameters": [
           {
+            "description": "The configuration item's id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -15893,6 +16249,7 @@
         "operationId": "getCIImpact",
         "parameters": [
           {
+            "description": "The configuration item's id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -16007,6 +16364,7 @@
         "operationId": "createCIRelationship",
         "parameters": [
           {
+            "description": "The configuration item's id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -16131,6 +16489,7 @@
         "operationId": "deleteCIRelationship",
         "parameters": [
           {
+            "description": "The configuration item's id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -16140,6 +16499,7 @@
             }
           },
           {
+            "description": "The relationship's id (GET /cis/{id} lists them).",
             "in": "path",
             "name": "relId",
             "required": true,
@@ -16350,6 +16710,7 @@
         "operationId": "unkeepOnClone",
         "parameters": [
           {
+            "description": "The person's id.",
             "in": "path",
             "name": "userId",
             "required": true,
@@ -16455,6 +16816,7 @@
         "operationId": "keepOnClone",
         "parameters": [
           {
+            "description": "The person's id.",
             "in": "path",
             "name": "userId",
             "required": true,
@@ -17010,8 +17372,19 @@
     },
     "/api/v1/clone-in/upload": {
       "post": {
-        "description": "(instance:clone) with a clone package as the body: keep it here to preview and apply. Only its header is read now; nothing changes until it is applied.\n\nRequires the `instance:clone` permission.",
+        "description": "(instance:clone) with a clone package as the body: keep it here to preview and apply. Only its header is read now; nothing changes until it is applied.\n\nBody: application/octet-stream\n\nRequires the `instance:clone` permission.",
         "operationId": "uploadCloneLoad",
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "201": {
             "content": {
@@ -17117,6 +17490,7 @@
         "operationId": "deleteCloneLoad",
         "parameters": [
           {
+            "description": "The clone package's id on this instance.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -17223,6 +17597,7 @@
         "operationId": "applyCloneLoad",
         "parameters": [
           {
+            "description": "The clone package's id on this instance.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -17339,6 +17714,7 @@
         "operationId": "previewCloneLoad",
         "parameters": [
           {
+            "description": "The clone package's id on this instance.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -17685,6 +18061,7 @@
         "operationId": "deleteClonePackage",
         "parameters": [
           {
+            "description": "The clone package's id, or for a pull key the key's id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -17791,6 +18168,7 @@
         "operationId": "downloadClonePackage",
         "parameters": [
           {
+            "description": "The clone package's id, or for a pull key the key's id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -18103,6 +18481,7 @@
         "operationId": "deleteCloneProfile",
         "parameters": [
           {
+            "description": "The clone profile's name.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -18207,6 +18586,7 @@
         "operationId": "updateCloneProfile",
         "parameters": [
           {
+            "description": "The clone profile's name.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -18330,6 +18710,7 @@
         "operationId": "makePullKey",
         "parameters": [
           {
+            "description": "The clone profile's name.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -18453,6 +18834,7 @@
         "operationId": "revokePullKey",
         "parameters": [
           {
+            "description": "The clone profile's name.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -18461,6 +18843,7 @@
             }
           },
           {
+            "description": "The clone package's id, or for a pull key the key's id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -18568,6 +18951,7 @@
         "operationId": "exportCIs",
         "parameters": [
           {
+            "description": "The item class whose family the file covers, such as server.",
             "in": "path",
             "name": "class",
             "required": true,
@@ -18576,10 +18960,11 @@
             }
           },
           {
+            "description": "true for an empty file with only the header row.",
             "in": "query",
             "name": "template",
             "schema": {
-              "type": "string"
+              "type": "boolean"
             }
           }
         ],
@@ -18675,10 +19060,11 @@
         ]
       },
       "post": {
-        "description": "(cmdb:manage) with a CSV file as the body: import items of a class and of the classes extending it. A row's class is its class cell (a name or label in the family; empty is the file's class). Each row is matched to an item of its class by name (case aside): a new name adds an item, a known one updates it, and an empty cell leaves that value as it is (an import never clears a value, removes an item or moves one to another class). A new name that another class of the family already has is a problem, not a second item: set the class to update that one. Groups are named; field cells take what the class's fields take, or a choice's label. Without apply=true nothing is written: the answer says what each row would do. With it, the import happens in one transaction, and only if no row has a problem (422 with the report otherwise), unless skip_errors=true, which imports the other rows.\n\nRequires the `cmdb:manage` permission.",
+        "description": "(cmdb:manage) with a CSV file as the body: import items of a class and of the classes extending it. A row's class is its class cell (a name or label in the family; empty is the file's class). Each row is matched to an item of its class by name (case aside): a new name adds an item, a known one updates it, and an empty cell leaves that value as it is (an import never clears a value, removes an item or moves one to another class). A new name that another class of the family already has is a problem, not a second item: set the class to update that one. Groups are named; field cells take what the class's fields take, or a choice's label. Without apply=true nothing is written: the answer says what each row would do. With it, the import happens in one transaction, and only if no row has a problem (422 with the report otherwise), unless skip_errors=true, which imports the other rows.\n\nBody: text/csv\n\nRequires the `cmdb:manage` permission.",
         "operationId": "importCIs",
         "parameters": [
           {
+            "description": "The item class whose family the file covers, such as server.",
             "in": "path",
             "name": "class",
             "required": true,
@@ -18687,20 +19073,33 @@
             }
           },
           {
+            "description": "true to import; otherwise it is a preview and changes nothing.",
             "in": "query",
             "name": "apply",
             "schema": {
-              "type": "string"
+              "type": "boolean"
             }
           },
           {
+            "description": "true to import the rows that are fine and report the rest; otherwise any problem refuses the whole file.",
             "in": "query",
             "name": "skip_errors",
             "schema": {
-              "type": "string"
+              "type": "boolean"
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "text/csv": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -18816,10 +19215,11 @@
         "operationId": "exportCIRelationships",
         "parameters": [
           {
+            "description": "true for an empty file with only the header row.",
             "in": "query",
             "name": "template",
             "schema": {
-              "type": "string"
+              "type": "boolean"
             }
           }
         ],
@@ -18915,24 +19315,37 @@
         ]
       },
       "post": {
-        "description": "(cmdb:manage) with a CSV file as the body: relate items, one relationship per row, reading \"from \u003ctype\u003e to\". Items are named by class (name or label) and name, and must exist already (import the items first); the type is its name or how it reads (\"depends on\"). A relationship already there is left alone; an import never removes one. apply and skip_errors work as for items.\n\nRequires the `cmdb:manage` permission.",
+        "description": "(cmdb:manage) with a CSV file as the body: relate items, one relationship per row, reading \"from \u003ctype\u003e to\". Items are named by class (name or label) and name, and must exist already (import the items first); the type is its name or how it reads (\"depends on\"). A relationship already there is left alone; an import never removes one. apply and skip_errors work as for items.\n\nBody: text/csv\n\nRequires the `cmdb:manage` permission.",
         "operationId": "importCIRelationships",
         "parameters": [
           {
+            "description": "true to import; otherwise it is a preview and changes nothing.",
             "in": "query",
             "name": "apply",
             "schema": {
-              "type": "string"
+              "type": "boolean"
             }
           },
           {
+            "description": "true to import the rows that are fine and report the rest; otherwise any problem refuses the whole file.",
             "in": "query",
             "name": "skip_errors",
             "schema": {
-              "type": "string"
+              "type": "boolean"
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "text/csv": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -19336,6 +19749,7 @@
         "operationId": "putConnectionSecret",
         "parameters": [
           {
+            "description": "The app's name.",
             "in": "path",
             "name": "app",
             "required": true,
@@ -19344,6 +19758,7 @@
             }
           },
           {
+            "description": "The secret's key, as the app's manifest declares it.",
             "in": "path",
             "name": "key",
             "required": true,
@@ -19574,6 +19989,7 @@
         "operationId": "getForm",
         "parameters": [
           {
+            "description": "The record type, such as incident.",
             "in": "path",
             "name": "type",
             "required": true,
@@ -19582,6 +19998,7 @@
             }
           },
           {
+            "description": "For a request: the catalog item whose form it uses.",
             "in": "query",
             "name": "item",
             "schema": {
@@ -19641,6 +20058,7 @@
         "operationId": "getFormDef",
         "parameters": [
           {
+            "description": "The record type, such as incident.",
             "in": "path",
             "name": "type",
             "required": true,
@@ -19752,6 +20170,7 @@
         "operationId": "putFormDef",
         "parameters": [
           {
+            "description": "The record type, such as incident.",
             "in": "path",
             "name": "type",
             "required": true,
@@ -19875,6 +20294,7 @@
         "operationId": "checkFormDef",
         "parameters": [
           {
+            "description": "The record type, such as incident.",
             "in": "path",
             "name": "type",
             "required": true,
@@ -20009,6 +20429,7 @@
         "operationId": "resetFormDef",
         "parameters": [
           {
+            "description": "The record type, such as incident.",
             "in": "path",
             "name": "type",
             "required": true,
@@ -20122,6 +20543,7 @@
         "operationId": "formStates",
         "parameters": [
           {
+            "description": "The record type, such as incident.",
             "in": "path",
             "name": "type",
             "required": true,
@@ -20240,6 +20662,26 @@
       "get": {
         "description": "The change freezes that overlap from..to (RFC 3339 times, at most 92 days apart), by start. Anyone signed in may read them. truncated says more than 200 matched.",
         "operationId": "listFreezeWindows",
+        "parameters": [
+          {
+            "description": "The start of the time range (RFC 3339).",
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The end of the time range (RFC 3339).",
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -20468,6 +20910,7 @@
         "operationId": "deleteFreezeWindow",
         "parameters": [
           {
+            "description": "The change freeze's id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -20573,6 +21016,7 @@
         "operationId": "getFreezeWindow",
         "parameters": [
           {
+            "description": "The change freeze's id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -20682,6 +21126,7 @@
         "operationId": "updateFreezeWindow",
         "parameters": [
           {
+            "description": "The change freeze's id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -21040,6 +21485,7 @@
         "operationId": "deleteGroup",
         "parameters": [
           {
+            "description": "The group's id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -21145,6 +21591,7 @@
         "operationId": "getGroup",
         "parameters": [
           {
+            "description": "The group's id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -21254,6 +21701,7 @@
         "operationId": "updateGroup",
         "parameters": [
           {
+            "description": "The group's id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -21407,6 +21855,7 @@
         "operationId": "listGroupMembers",
         "parameters": [
           {
+            "description": "The group's id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -21529,6 +21978,7 @@
         "operationId": "removeGroupMember",
         "parameters": [
           {
+            "description": "The group's id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -21538,6 +21988,7 @@
             }
           },
           {
+            "description": "The person's id.",
             "in": "path",
             "name": "userId",
             "required": true,
@@ -21643,6 +22094,7 @@
         "operationId": "addGroupMember",
         "parameters": [
           {
+            "description": "The group's id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -21652,6 +22104,7 @@
             }
           },
           {
+            "description": "The person's id.",
             "in": "path",
             "name": "userId",
             "required": true,
@@ -21759,6 +22212,7 @@
         "operationId": "deleteGroupTeams",
         "parameters": [
           {
+            "description": "The group's id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -21864,6 +22318,7 @@
         "operationId": "putGroupTeams",
         "parameters": [
           {
+            "description": "The group's id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -21983,10 +22438,11 @@
     },
     "/api/v1/hooks/{app}/{workflow}": {
       "post": {
-        "description": "Starts a workflow whose definition has a webhook. No session: the caller proves itself with the webhook's secret, as Authorization: Bearer \u003csecret\u003e or a signature of the body (HMAC-SHA256, hex, in the webhook's signature header), and the run acts as the app, for nobody, with the JSON body as vars.payload. A call repeating the value of the webhook's dedupe header (Idempotency-Key unless it names another) gets the first call's run back with 200 and starts nothing. Every call is logged without its body (GET /workflows/{app}/{name}/deliveries).",
+        "description": "Starts a workflow whose definition has a webhook. No session: the caller proves itself with the webhook's secret, as Authorization: Bearer \u003csecret\u003e or a signature of the body (HMAC-SHA256, hex, in the webhook's signature header), and the run acts as the app, for nobody, with the JSON body as vars.payload. A call repeating the value of the webhook's dedupe header (Idempotency-Key unless it names another) gets the first call's run back with 200 and starts nothing. Every call is logged without its body (GET /workflows/{app}/{name}/deliveries).\n\nBody: application/json",
         "operationId": "receiveWebhook",
         "parameters": [
           {
+            "description": "The app the workflow belongs to.",
             "in": "path",
             "name": "app",
             "required": true,
@@ -21995,6 +22451,7 @@
             }
           },
           {
+            "description": "The workflow's name.",
             "in": "path",
             "name": "workflow",
             "required": true,
@@ -22003,6 +22460,17 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -22161,6 +22629,7 @@
         "operationId": "getClonePackage",
         "parameters": [
           {
+            "description": "The clone profile the key belongs to (it must match).",
             "in": "query",
             "name": "profile",
             "schema": {
@@ -22359,6 +22828,7 @@
         "operationId": "listArticles",
         "parameters": [
           {
+            "description": "How many to return (default 50, at most 200).",
             "in": "query",
             "name": "limit",
             "schema": {
@@ -22366,6 +22836,7 @@
             }
           },
           {
+            "description": "How many to skip, for the next page.",
             "in": "query",
             "name": "offset",
             "schema": {
@@ -22373,13 +22844,21 @@
             }
           },
           {
+            "description": "Only articles in this state.",
             "in": "query",
             "name": "status",
             "schema": {
+              "enum": [
+                "draft",
+                "review",
+                "published",
+                "retired"
+              ],
               "type": "string"
             }
           },
           {
+            "description": "Text to look for: in titles and names, or as the search says.",
             "in": "query",
             "name": "q",
             "schema": {
@@ -22387,6 +22866,7 @@
             }
           },
           {
+            "description": "Only articles in this category.",
             "in": "query",
             "name": "category",
             "schema": {
@@ -22623,6 +23103,7 @@
         "operationId": "deleteArticle",
         "parameters": [
           {
+            "description": "The article's id, or its reference such as KB12.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -22727,6 +23208,7 @@
         "operationId": "getArticle",
         "parameters": [
           {
+            "description": "The article's id, or its reference such as KB12.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -22835,6 +23317,7 @@
         "operationId": "updateArticle",
         "parameters": [
           {
+            "description": "The article's id, or its reference such as KB12.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -22959,6 +23442,7 @@
         "operationId": "setArticleStatus",
         "parameters": [
           {
+            "description": "The article's id, or its reference such as KB12.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -23083,6 +23567,7 @@
         "operationId": "listArticleVersions",
         "parameters": [
           {
+            "description": "The article's id, or its reference such as KB12.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -23204,6 +23689,7 @@
         "operationId": "getArticleVersion",
         "parameters": [
           {
+            "description": "The article's id, or its reference such as KB12.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -23212,11 +23698,12 @@
             }
           },
           {
+            "description": "The version's number, from 1.",
             "in": "path",
             "name": "version",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer"
             }
           }
         ],
@@ -23433,6 +23920,7 @@
         "operationId": "suggestArticles",
         "parameters": [
           {
+            "description": "Text to look for: in titles and names, or as the search says.",
             "in": "query",
             "name": "q",
             "schema": {
@@ -23553,6 +24041,7 @@
         "operationId": "getLifecycle",
         "parameters": [
           {
+            "description": "The record type, such as incident.",
             "in": "path",
             "name": "recordType",
             "required": true,
@@ -23854,6 +24343,7 @@
         "operationId": "markNotificationRead",
         "parameters": [
           {
+            "description": "The notification's id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -24591,6 +25081,160 @@
         ]
       }
     },
+    "/api/v1/record-deletions": {
+      "get": {
+        "description": "(records:delete:\u003ctype\u003e): the records deleted, newest first; each is listed to those who may delete records of its type.\n\nRequires the `records:delete:\u003ctype\u003e` permission.",
+        "operationId": "listRecordDeletions",
+        "parameters": [
+          {
+            "description": "How many to return (default 50, at most 200).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "How many to skip, for the next page.",
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only deleted records of this type.",
+            "in": "query",
+            "name": "type",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "has_more": {
+                      "type": "boolean"
+                    },
+                    "items": {
+                      "items": {
+                        "$ref": "#/components/schemas/RecordDeletion"
+                      },
+                      "type": "array"
+                    },
+                    "limit": {
+                      "format": "int64",
+                      "type": "integer"
+                    },
+                    "offset": {
+                      "format": "int64",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "has_more",
+                    "items",
+                    "limit",
+                    "offset"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List record deletions",
+        "tags": [
+          "record-deletions"
+        ],
+        "x-permissions": [
+          "records:delete:\u003ctype\u003e"
+        ]
+      }
+    },
     "/api/v1/record-types": {
       "get": {
         "description": "The record types in use, and which of them the caller may file, for the New ticket dialog.",
@@ -24706,6 +25350,54 @@
       "get": {
         "description": "(reports:read) with ?period=7d|30d|90d|12m (default 30d), type, sla (app/name), group (an id or none) and priority: how clocks that ended in the period met their SLAs (overall, against the period before, per SLA, over time, by assignment group, priority and type), the running clocks most at risk now and the latest breaches. Working time is each clock's own business hours. Only records the reader may see count.\n\nRequires the `reports:read` permission.",
         "operationId": "slaReport",
+        "parameters": [
+          {
+            "description": "How far back: 7d, 30d (the default), 90d or 12m.",
+            "in": "query",
+            "name": "period",
+            "schema": {
+              "enum": [
+                "7d",
+                "30d",
+                "90d",
+                "12m"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only clocks on records of this type.",
+            "in": "query",
+            "name": "type",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this SLA, as app/name.",
+            "in": "query",
+            "name": "sla",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only clocks on records routed to this group (an id), or \"none\".",
+            "in": "query",
+            "name": "group",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only records of this priority, 1 to 4.",
+            "in": "query",
+            "name": "priority",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -24809,6 +25501,54 @@
       "get": {
         "description": "(reports:read) with the report's filters: the clocks behind the report as a CSV file, one row each: those that ended or breached in the period and those running or paused now, with working time in hours.\n\nRequires the `reports:read` permission.",
         "operationId": "slaReportExport",
+        "parameters": [
+          {
+            "description": "How far back: 7d, 30d (the default), 90d or 12m.",
+            "in": "query",
+            "name": "period",
+            "schema": {
+              "enum": [
+                "7d",
+                "30d",
+                "90d",
+                "12m"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only clocks on records of this type.",
+            "in": "query",
+            "name": "type",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this SLA, as app/name.",
+            "in": "query",
+            "name": "sla",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only clocks on records routed to this group (an id), or \"none\".",
+            "in": "query",
+            "name": "group",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only records of this priority, 1 to 4.",
+            "in": "query",
+            "name": "priority",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK"
@@ -24911,6 +25651,12 @@
               "application/json": {
                 "schema": {
                   "properties": {
+                    "apps": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
                     "items": {
                       "items": {
                         "$ref": "#/components/schemas/Role"
@@ -24919,6 +25665,7 @@
                     }
                   },
                   "required": [
+                    "apps",
                     "items"
                   ],
                   "type": "object"
@@ -25023,6 +25770,7 @@
         "operationId": "getRole",
         "parameters": [
           {
+            "description": "The role's name, such as change-manager.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -25130,6 +25878,245 @@
           "users:manage",
           "groups:manage"
         ]
+      },
+      "put": {
+        "description": "(roles:manage) with {\"app\", \"label\", \"description\", \"permissions\"}: create a role, or change one, in its app's studio layer (a new one in the app given), and install it at once, as an app would ship it: edits made here are kept apart from the app, as only what they change, and can be exported as the app's local/ files. Every problem is listed (422) and nothing changes. Built-in base roles cannot be defined.\n\nRequires the `roles:manage` permission.",
+        "operationId": "putRole",
+        "parameters": [
+          {
+            "description": "The role's name, such as change-manager.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleSaveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Role"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Put role",
+        "tags": [
+          "roles"
+        ],
+        "x-permissions": [
+          "roles:manage"
+        ]
+      }
+    },
+    "/api/v1/roles/{name}/edits": {
+      "delete": {
+        "description": "(roles:manage): take away the edits made here to a role: one its app ships goes back to the app's version (200 with it); one created here is removed with its grants (204).\n\nRequires the `roles:manage` permission.",
+        "operationId": "resetRole",
+        "parameters": [
+          {
+            "description": "The role's name, such as change-manager.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Role"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Reset role",
+        "tags": [
+          "roles"
+        ],
+        "x-permissions": [
+          "roles:manage"
+        ]
       }
     },
     "/api/v1/roles/{name}/grants": {
@@ -25138,6 +26125,7 @@
         "operationId": "grantRole",
         "parameters": [
           {
+            "description": "The role's name, such as change-manager.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -25277,6 +26265,7 @@
         "operationId": "revokeRole",
         "parameters": [
           {
+            "description": "The role's name, such as change-manager.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -25285,6 +26274,7 @@
             }
           },
           {
+            "description": "The grant's id (GET /roles/{name} lists them).",
             "in": "path",
             "name": "id",
             "required": true,
@@ -25392,6 +26382,7 @@
         "operationId": "listRuleDefs",
         "parameters": [
           {
+            "description": "Only this app's rules.",
             "in": "query",
             "name": "app",
             "schema": {
@@ -25600,6 +26591,7 @@
         "operationId": "getRuleEditor",
         "parameters": [
           {
+            "description": "The app the rule belongs to.",
             "in": "path",
             "name": "app",
             "required": true,
@@ -25714,6 +26706,7 @@
         "operationId": "getRuleDef",
         "parameters": [
           {
+            "description": "The app the rule belongs to.",
             "in": "path",
             "name": "app",
             "required": true,
@@ -25722,6 +26715,7 @@
             }
           },
           {
+            "description": "The rule's name.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -25834,6 +26828,7 @@
         "operationId": "putRuleDef",
         "parameters": [
           {
+            "description": "The app the rule belongs to.",
             "in": "path",
             "name": "app",
             "required": true,
@@ -25842,6 +26837,7 @@
             }
           },
           {
+            "description": "The rule's name.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -25850,6 +26846,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleSaveRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -25955,6 +26961,7 @@
         "operationId": "checkRuleDef",
         "parameters": [
           {
+            "description": "The app the rule belongs to.",
             "in": "path",
             "name": "app",
             "required": true,
@@ -25963,6 +26970,7 @@
             }
           },
           {
+            "description": "The rule's name.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -25971,6 +26979,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleSaveRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -26076,6 +27094,7 @@
         "operationId": "resetRuleDef",
         "parameters": [
           {
+            "description": "The app the rule belongs to.",
             "in": "path",
             "name": "app",
             "required": true,
@@ -26084,6 +27103,7 @@
             }
           },
           {
+            "description": "The rule's name.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -26522,6 +27542,7 @@
         "operationId": "getScriptFile",
         "parameters": [
           {
+            "description": "The app the script file belongs to.",
             "in": "path",
             "name": "app",
             "required": true,
@@ -26530,6 +27551,7 @@
             }
           },
           {
+            "description": "The script file's name, without .star.",
             "in": "path",
             "name": "file",
             "required": true,
@@ -26642,6 +27664,7 @@
         "operationId": "putScriptFile",
         "parameters": [
           {
+            "description": "The app the script file belongs to.",
             "in": "path",
             "name": "app",
             "required": true,
@@ -26650,6 +27673,7 @@
             }
           },
           {
+            "description": "The script file's name, without .star.",
             "in": "path",
             "name": "file",
             "required": true,
@@ -26788,6 +27812,7 @@
         "operationId": "resetScriptFile",
         "parameters": [
           {
+            "description": "The app the script file belongs to.",
             "in": "path",
             "name": "app",
             "required": true,
@@ -26796,6 +27821,7 @@
             }
           },
           {
+            "description": "The script file's name, without .star.",
             "in": "path",
             "name": "file",
             "required": true,
@@ -26912,6 +27938,7 @@
         "operationId": "search",
         "parameters": [
           {
+            "description": "Text to look for: in titles and names, or as the search says.",
             "in": "query",
             "name": "q",
             "schema": {
@@ -29019,9 +30046,14 @@
         "operationId": "listChannelDeliveries",
         "parameters": [
           {
+            "description": "Only deliveries by this channel: sms or teams.",
             "in": "query",
             "name": "channel",
             "schema": {
+              "enum": [
+                "sms",
+                "teams"
+              ],
               "type": "string"
             }
           }
@@ -30353,6 +31385,7 @@
         "operationId": "putSLACalendar",
         "parameters": [
           {
+            "description": "The app the SLA belongs to.",
             "in": "path",
             "name": "app",
             "required": true,
@@ -30361,6 +31394,7 @@
             }
           },
           {
+            "description": "The SLA's name.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -30484,6 +31518,7 @@
         "operationId": "resetSLADef",
         "parameters": [
           {
+            "description": "The app the SLA belongs to.",
             "in": "path",
             "name": "app",
             "required": true,
@@ -30492,6 +31527,7 @@
             }
           },
           {
+            "description": "The SLA's name.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -30719,6 +31755,7 @@
         "operationId": "deleteSSOProvider",
         "parameters": [
           {
+            "description": "The single sign-on provider's id (letters, digits and dashes; PUT creates it).",
             "in": "path",
             "name": "id",
             "required": true,
@@ -30823,6 +31860,7 @@
         "operationId": "putSSOProvider",
         "parameters": [
           {
+            "description": "The single sign-on provider's id (letters, digits and dashes; PUT creates it).",
             "in": "path",
             "name": "id",
             "required": true,
@@ -30985,6 +32023,7 @@
         "operationId": "listTickets",
         "parameters": [
           {
+            "description": "Only records in this status (a status id of the type's lifecycle).",
             "in": "query",
             "name": "status",
             "schema": {
@@ -30992,6 +32031,7 @@
             }
           },
           {
+            "description": "Only records of these types, comma separated (incident,change).",
             "in": "query",
             "name": "type",
             "schema": {
@@ -30999,6 +32039,7 @@
             }
           },
           {
+            "description": "Only these priorities, comma separated (1,2): 1 critical to 4 low.",
             "in": "query",
             "name": "priority",
             "schema": {
@@ -31006,6 +32047,7 @@
             }
           },
           {
+            "description": "Only records in these status categories, comma separated: open, waiting, done, closed.",
             "in": "query",
             "name": "category",
             "schema": {
@@ -31013,34 +32055,43 @@
             }
           },
           {
+            "description": "Only records created at or after this time (RFC 3339).",
             "in": "query",
             "name": "created_after",
             "schema": {
+              "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "Only records created before this time (RFC 3339).",
             "in": "query",
             "name": "created_before",
             "schema": {
+              "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "Only records changed at or after this time (RFC 3339).",
             "in": "query",
             "name": "updated_after",
             "schema": {
+              "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "Only records changed before this time (RFC 3339).",
             "in": "query",
             "name": "updated_before",
             "schema": {
+              "format": "date-time",
               "type": "string"
             }
           },
           {
+            "description": "How many to return (default 50, at most 200).",
             "in": "query",
             "name": "limit",
             "schema": {
@@ -31048,6 +32099,7 @@
             }
           },
           {
+            "description": "How many to skip, for the next page.",
             "in": "query",
             "name": "offset",
             "schema": {
@@ -31055,6 +32107,7 @@
             }
           },
           {
+            "description": "Text to look for: in titles and names, or as the search says.",
             "in": "query",
             "name": "q",
             "schema": {
@@ -31062,20 +32115,23 @@
             }
           },
           {
+            "description": "true for open and waiting records only.",
             "in": "query",
             "name": "open",
             "schema": {
-              "type": "string"
+              "type": "boolean"
             }
           },
           {
+            "description": "true for records with a breached SLA clock only.",
             "in": "query",
             "name": "breached",
             "schema": {
-              "type": "string"
+              "type": "boolean"
             }
           },
           {
+            "description": "Only records assigned to this person (an id or \"me\"), or \"none\" for unassigned.",
             "in": "query",
             "name": "assignee",
             "schema": {
@@ -31083,6 +32139,7 @@
             }
           },
           {
+            "description": "Only records routed to this group (an id), \"mine\" for the groups you are in, or \"none\".",
             "in": "query",
             "name": "assignment_group",
             "schema": {
@@ -31090,8 +32147,37 @@
             }
           },
           {
+            "description": "Only records filed for this person (an id or \"me\").",
             "in": "query",
             "name": "requester",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "What to sort by: created, updated, number, priority, status, title, requester, assignee, group, type, due (breached first, then soonest due) or fields.\u003cname\u003e.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "asc or desc.",
+            "in": "query",
+            "name": "dir",
+            "schema": {
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only records whose form field \u003cname\u003e is this value (true/false, or exact text); one parameter per field.",
+            "in": "query",
+            "name": "fields.\u003cname\u003e",
             "schema": {
               "type": "string"
             }
@@ -31414,6 +32500,154 @@
         "tags": [
           "tickets"
         ]
+      },
+      "query": {
+        "description": "(and POST /tickets/query, for networks that drop QUERY): records matching a structured filter, as the caller may see them, sorted and paged like GET /tickets and in the same shape. See recordQueryRequest for the filter; at most 10,000 records may match (422 beyond that: narrow the filter).",
+        "operationId": "queryTickets",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordQueryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "has_more": {
+                      "type": "boolean"
+                    },
+                    "items": {
+                      "items": {
+                        "$ref": "#/components/schemas/Ticket"
+                      },
+                      "type": "array"
+                    },
+                    "limit": {
+                      "format": "int64",
+                      "type": "integer"
+                    },
+                    "offset": {
+                      "format": "int64",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "has_more",
+                    "items",
+                    "limit",
+                    "offset"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "problems": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "problems"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Query tickets",
+        "tags": [
+          "tickets"
+        ]
       }
     },
     "/api/v1/tickets/counts": {
@@ -31422,6 +32656,7 @@
         "operationId": "countTickets",
         "parameters": [
           {
+            "description": "Only records of these types, comma separated.",
             "in": "query",
             "name": "type",
             "schema": {
@@ -31525,12 +32760,163 @@
         ]
       }
     },
+    "/api/v1/tickets/query": {
+      "post": {
+        "description": "(and POST /tickets/query, for networks that drop QUERY): records matching a structured filter, as the caller may see them, sorted and paged like GET /tickets and in the same shape. See recordQueryRequest for the filter; at most 10,000 records may match (422 beyond that: narrow the filter).",
+        "operationId": "queryTicketsPost",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordQueryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "has_more": {
+                      "type": "boolean"
+                    },
+                    "items": {
+                      "items": {
+                        "$ref": "#/components/schemas/Ticket"
+                      },
+                      "type": "array"
+                    },
+                    "limit": {
+                      "format": "int64",
+                      "type": "integer"
+                    },
+                    "offset": {
+                      "format": "int64",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "has_more",
+                    "items",
+                    "limit",
+                    "offset"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "problems": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "problems"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Query tickets (POST)",
+        "tags": [
+          "tickets"
+        ]
+      }
+    },
     "/api/v1/tickets/suggest": {
       "get": {
         "description": "Open records of a type whose titles look like q (3 to 200 characters), for a record being filed: the New ticket dialog asks for problems like the incident being typed, so a known error and its workaround show before it is filed. Only what the caller may see is suggested.",
         "operationId": "suggestTickets",
         "parameters": [
           {
+            "description": "What is being filed: its title and words.",
             "in": "query",
             "name": "q",
             "schema": {
@@ -31538,6 +32924,7 @@
             }
           },
           {
+            "description": "The type being filed (incident), whose likely matches (open problems) are suggested.",
             "in": "query",
             "name": "type",
             "schema": {
@@ -31653,11 +33040,117 @@
       }
     },
     "/api/v1/tickets/{id}": {
+      "delete": {
+        "description": "(records:delete:\u003ctype\u003e): delete a record for good. Refused with 409 while other records point at it (its tasks; the incidents and changes linked to it as a problem); its comments, links, files and clocks go with it, its runs are cancelled, and what was deleted is kept (GET /record-deletions).\n\nRequires the `records:delete:\u003ctype\u003e` permission.",
+        "operationId": "deleteTicket",
+        "parameters": [
+          {
+            "description": "The record's id, or its reference such as INC42 (a bare number is an incident).",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Delete ticket",
+        "tags": [
+          "tickets"
+        ],
+        "x-permissions": [
+          "records:delete:\u003ctype\u003e"
+        ]
+      },
       "get": {
         "description": "One ticket, by id, reference (INC42) or incident number, with the moves the caller may make.",
         "operationId": "getTicket",
         "parameters": [
           {
+            "description": "The record's id, or its reference such as INC42 (a bare number is an incident).",
             "in": "path",
             "name": "id",
             "required": true,
@@ -31766,6 +33259,7 @@
         "operationId": "updateTicket",
         "parameters": [
           {
+            "description": "The record's id, or its reference such as INC42 (a bare number is an incident).",
             "in": "path",
             "name": "id",
             "required": true,
@@ -31962,6 +33456,7 @@
         "operationId": "unlinkTicketArticle",
         "parameters": [
           {
+            "description": "The record's id, or its reference such as INC42 (a bare number is an incident).",
             "in": "path",
             "name": "id",
             "required": true,
@@ -31970,6 +33465,7 @@
             }
           },
           {
+            "description": "The article's id or reference (KB12).",
             "in": "path",
             "name": "articleId",
             "required": true,
@@ -32092,6 +33588,7 @@
         "operationId": "linkTicketArticle",
         "parameters": [
           {
+            "description": "The record's id, or its reference such as INC42 (a bare number is an incident).",
             "in": "path",
             "name": "id",
             "required": true,
@@ -32100,6 +33597,7 @@
             }
           },
           {
+            "description": "The article's id or reference (KB12).",
             "in": "path",
             "name": "articleId",
             "required": true,
@@ -32224,6 +33722,7 @@
         "operationId": "createAttachment",
         "parameters": [
           {
+            "description": "The record's id, or its reference such as INC42 (a bare number is an incident).",
             "in": "path",
             "name": "id",
             "required": true,
@@ -32364,6 +33863,7 @@
         "operationId": "unlinkTicketCI",
         "parameters": [
           {
+            "description": "The record's id, or its reference such as INC42 (a bare number is an incident).",
             "in": "path",
             "name": "id",
             "required": true,
@@ -32372,6 +33872,7 @@
             }
           },
           {
+            "description": "The configuration item's id.",
             "in": "path",
             "name": "ciId",
             "required": true,
@@ -32494,6 +33995,7 @@
         "operationId": "linkTicketCI",
         "parameters": [
           {
+            "description": "The record's id, or its reference such as INC42 (a bare number is an incident).",
             "in": "path",
             "name": "id",
             "required": true,
@@ -32502,6 +34004,7 @@
             }
           },
           {
+            "description": "The configuration item's id.",
             "in": "path",
             "name": "ciId",
             "required": true,
@@ -32626,6 +34129,7 @@
         "operationId": "listComments",
         "parameters": [
           {
+            "description": "The record's id, or its reference such as INC42 (a bare number is an incident).",
             "in": "path",
             "name": "id",
             "required": true,
@@ -32745,6 +34249,7 @@
         "operationId": "createComment",
         "parameters": [
           {
+            "description": "The record's id, or its reference such as INC42 (a bare number is an incident).",
             "in": "path",
             "name": "id",
             "required": true,
@@ -32874,12 +34379,264 @@
         ]
       }
     },
+    "/api/v1/tickets/{id}/comments/{commentId}": {
+      "delete": {
+        "description": "(comments:delete): remove a comment.\n\nRequires the `comments:delete` permission.",
+        "operationId": "deleteComment",
+        "parameters": [
+          {
+            "description": "The record's id, or its reference such as INC42 (a bare number is an incident).",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The comment's id (GET /tickets/{id}/comments lists them).",
+            "in": "path",
+            "name": "commentId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Delete comment",
+        "tags": [
+          "tickets"
+        ],
+        "x-permissions": [
+          "comments:delete"
+        ]
+      },
+      "patch": {
+        "description": "With {\"body\": \"...\"}: its author changes a comment's text, which marks it edited. Nothing else about it changes, and nobody is told again (the people it mentions stay as they were).",
+        "operationId": "editComment",
+        "parameters": [
+          {
+            "description": "The record's id, or its reference such as INC42 (a bare number is an incident).",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The comment's id (GET /tickets/{id}/comments lists them).",
+            "in": "path",
+            "name": "commentId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "body": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Comment"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Edit comment",
+        "tags": [
+          "tickets"
+        ]
+      }
+    },
     "/api/v1/tickets/{id}/history": {
       "get": {
         "description": "What happened to a record, oldest first (the latest 500 changes): every field a person, a rule or a workflow changed, from what to what, and the items and articles linked to it. Anyone who may see the record sees its history.",
         "operationId": "getTicketHistory",
         "parameters": [
           {
+            "description": "The record's id, or its reference such as INC42 (a bare number is an incident).",
             "in": "path",
             "name": "id",
             "required": true,
@@ -33001,6 +34758,7 @@
         "operationId": "getTicketImpact",
         "parameters": [
           {
+            "description": "The record's id, or its reference such as INC42 (a bare number is an incident).",
             "in": "path",
             "name": "id",
             "required": true,
@@ -33114,6 +34872,7 @@
         "operationId": "listMentionable",
         "parameters": [
           {
+            "description": "The record's id, or its reference such as INC42 (a bare number is an incident).",
             "in": "path",
             "name": "id",
             "required": true,
@@ -33122,6 +34881,7 @@
             }
           },
           {
+            "description": "Part of a name or email.",
             "in": "query",
             "name": "q",
             "schema": {
@@ -33129,10 +34889,11 @@
             }
           },
           {
+            "description": "true when the comment is an internal note: only those who may read one are offered.",
             "in": "query",
             "name": "internal",
             "schema": {
-              "type": "string"
+              "type": "boolean"
             }
           }
         ],
@@ -33252,6 +35013,7 @@
         "operationId": "ticketSuggestions",
         "parameters": [
           {
+            "description": "The record's id, or its reference such as INC42 (a bare number is an incident).",
             "in": "path",
             "name": "id",
             "required": true,
@@ -33373,6 +35135,7 @@
         "operationId": "transitionTicket",
         "parameters": [
           {
+            "description": "The record's id, or its reference such as INC42 (a bare number is an incident).",
             "in": "path",
             "name": "id",
             "required": true,
@@ -33509,6 +35272,7 @@
         "operationId": "listUsers",
         "parameters": [
           {
+            "description": "How many to return (default 50, at most 200).",
             "in": "query",
             "name": "limit",
             "schema": {
@@ -33516,6 +35280,7 @@
             }
           },
           {
+            "description": "How many to skip, for the next page.",
             "in": "query",
             "name": "offset",
             "schema": {
@@ -33523,13 +35288,15 @@
             }
           },
           {
+            "description": "true to list deactivated people too.",
             "in": "query",
             "name": "include_deactivated",
             "schema": {
-              "type": "string"
+              "type": "boolean"
             }
           },
           {
+            "description": "Text to look for: in titles and names, or as the search says.",
             "in": "query",
             "name": "q",
             "schema": {
@@ -33537,9 +35304,15 @@
             }
           },
           {
+            "description": "Only people with this base role.",
             "in": "query",
             "name": "role",
             "schema": {
+              "enum": [
+                "admin",
+                "agent",
+                "end_user"
+              ],
               "type": "string"
             }
           }
@@ -33787,6 +35560,7 @@
         "operationId": "listStaff",
         "parameters": [
           {
+            "description": "Only staff who may work records of this type.",
             "in": "query",
             "name": "type",
             "schema": {
@@ -33910,6 +35684,7 @@
         "operationId": "deleteUser",
         "parameters": [
           {
+            "description": "The person's (or service account's) id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -34015,6 +35790,7 @@
         "operationId": "getUser",
         "parameters": [
           {
+            "description": "The person's (or service account's) id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -34127,6 +35903,7 @@
         "operationId": "updateUser",
         "parameters": [
           {
+            "description": "The person's (or service account's) id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -34286,6 +36063,7 @@
         "operationId": "listAPIKeys",
         "parameters": [
           {
+            "description": "The person's (or service account's) id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -34409,6 +36187,7 @@
         "operationId": "createAPIKey",
         "parameters": [
           {
+            "description": "The person's (or service account's) id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -34628,6 +36407,7 @@
         "operationId": "revokeAPIKey",
         "parameters": [
           {
+            "description": "The person's (or service account's) id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -34637,6 +36417,7 @@
             }
           },
           {
+            "description": "The API key's id.",
             "in": "path",
             "name": "keyId",
             "required": true,
@@ -34742,6 +36523,7 @@
         "operationId": "updateAPIKey",
         "parameters": [
           {
+            "description": "The person's (or service account's) id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -34751,6 +36533,7 @@
             }
           },
           {
+            "description": "The API key's id.",
             "in": "path",
             "name": "keyId",
             "required": true,
@@ -34868,6 +36651,7 @@
         "operationId": "setUserPassword",
         "parameters": [
           {
+            "description": "The person's (or service account's) id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -35105,6 +36889,7 @@
         "operationId": "deleteSavedView",
         "parameters": [
           {
+            "description": "The saved view's name.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -35209,6 +36994,7 @@
         "operationId": "getSavedView",
         "parameters": [
           {
+            "description": "The saved view's name.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -35320,6 +37106,7 @@
         "operationId": "putSavedView",
         "parameters": [
           {
+            "description": "The saved view's name.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -35473,6 +37260,7 @@
         "operationId": "readSavedView",
         "parameters": [
           {
+            "description": "The saved view's name.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -35481,6 +37269,7 @@
             }
           },
           {
+            "description": "How many to return (default 50, at most 200).",
             "in": "query",
             "name": "limit",
             "schema": {
@@ -35488,6 +37277,7 @@
             }
           },
           {
+            "description": "How many to skip, for the next page.",
             "in": "query",
             "name": "offset",
             "schema": {
@@ -35495,6 +37285,7 @@
             }
           },
           {
+            "description": "A column to sort by; \"-name\" sorts by it descending.",
             "in": "query",
             "name": "order",
             "schema": {
@@ -35625,6 +37416,7 @@
         "operationId": "queryViewRows",
         "parameters": [
           {
+            "description": "The saved view's name.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -35768,6 +37560,7 @@
         "operationId": "listRuns",
         "parameters": [
           {
+            "description": "How many to return (default 50, at most 200).",
             "in": "query",
             "name": "limit",
             "schema": {
@@ -35775,6 +37568,7 @@
             }
           },
           {
+            "description": "How many to skip, for the next page.",
             "in": "query",
             "name": "offset",
             "schema": {
@@ -35782,13 +37576,23 @@
             }
           },
           {
+            "description": "Only runs in this state.",
             "in": "query",
             "name": "status",
             "schema": {
+              "enum": [
+                "queued",
+                "running",
+                "waiting",
+                "done",
+                "failed",
+                "cancelled"
+              ],
               "type": "string"
             }
           },
           {
+            "description": "Only runs of this workflow (its name; give app as well when two apps share it).",
             "in": "query",
             "name": "workflow",
             "schema": {
@@ -35796,6 +37600,7 @@
             }
           },
           {
+            "description": "Only runs of this app's workflows.",
             "in": "query",
             "name": "app",
             "schema": {
@@ -35803,6 +37608,7 @@
             }
           },
           {
+            "description": "Only runs on this record (an id or reference).",
             "in": "query",
             "name": "ticket",
             "schema": {
@@ -35934,7 +37740,7 @@
         ]
       },
       "post": {
-        "description": "With {\"workflow\": \"app/name\", \"ticket\": \"\u003cid or reference\u003e\"}.\n\nRequires the `workflows:run` permission.",
+        "description": "(workflows:run) with {\"workflow\": \"app/name\", \"ticket\": \"\u003cid or reference\u003e\", \"vars\": {...}}: start a workflow by hand, for you. ticket is the record it runs on (one of the workflow's type), or left out for a workflow that works without one (as its schedule or webhook would start it); vars are its variables to begin with (an object, at most 64 KB, read as vars.\u003cname\u003e; a webhook's body is vars.payload).\n\nRequires the `workflows:run` permission.",
         "operationId": "startRun",
         "requestBody": {
           "content": {
@@ -35943,6 +37749,10 @@
                 "properties": {
                   "ticket": {
                     "type": "string"
+                  },
+                  "vars": {
+                    "additionalProperties": {},
+                    "type": "object"
                   },
                   "workflow": {
                     "type": "string"
@@ -36059,6 +37869,7 @@
         "operationId": "getRun",
         "parameters": [
           {
+            "description": "The run's id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -36173,6 +37984,7 @@
         "operationId": "cancelRun",
         "parameters": [
           {
+            "description": "The run's id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -36287,6 +38099,7 @@
         "operationId": "getRunStep",
         "parameters": [
           {
+            "description": "The run's id.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -36296,11 +38109,12 @@
             }
           },
           {
+            "description": "The step's place in the run, from 1 (the run's steps list it as seq).",
             "in": "path",
             "name": "seq",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer"
             }
           }
         ],
@@ -36531,6 +38345,7 @@
         "operationId": "getWorkflowDef",
         "parameters": [
           {
+            "description": "The app the workflow belongs to.",
             "in": "path",
             "name": "app",
             "required": true,
@@ -36539,6 +38354,7 @@
             }
           },
           {
+            "description": "The workflow's name.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -36651,6 +38467,7 @@
         "operationId": "putWorkflowDef",
         "parameters": [
           {
+            "description": "The app the workflow belongs to.",
             "in": "path",
             "name": "app",
             "required": true,
@@ -36659,6 +38476,7 @@
             }
           },
           {
+            "description": "The workflow's name.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -36782,6 +38600,7 @@
         "operationId": "getWorkflowActivity",
         "parameters": [
           {
+            "description": "The app the workflow belongs to.",
             "in": "path",
             "name": "app",
             "required": true,
@@ -36790,6 +38609,7 @@
             }
           },
           {
+            "description": "The workflow's name.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -36904,6 +38724,7 @@
         "operationId": "listWebhookDeliveries",
         "parameters": [
           {
+            "description": "The app the workflow belongs to.",
             "in": "path",
             "name": "app",
             "required": true,
@@ -36912,6 +38733,7 @@
             }
           },
           {
+            "description": "The workflow's name.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -37028,6 +38850,7 @@
         "operationId": "resetWorkflowDef",
         "parameters": [
           {
+            "description": "The app the workflow belongs to.",
             "in": "path",
             "name": "app",
             "required": true,
@@ -37036,6 +38859,7 @@
             }
           },
           {
+            "description": "The workflow's name.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -37152,6 +38976,7 @@
         "operationId": "getLastStepVisit",
         "parameters": [
           {
+            "description": "The app the workflow belongs to.",
             "in": "path",
             "name": "app",
             "required": true,
@@ -37160,6 +38985,7 @@
             }
           },
           {
+            "description": "The workflow's name.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -37168,6 +38994,7 @@
             }
           },
           {
+            "description": "The step's id.",
             "in": "path",
             "name": "step",
             "required": true,
@@ -37358,6 +39185,9 @@
     },
     {
       "name": "query"
+    },
+    {
+      "name": "record-deletions"
     },
     {
       "name": "record-types"

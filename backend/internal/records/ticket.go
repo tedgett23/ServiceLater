@@ -43,7 +43,7 @@ type Ticket struct {
 	Title         string     `json:"title"`
 	Description   string     `json:"description"`
 	Status        string     `json:"status"`
-	StateCategory string     `json:"state_category"`
+	StateCategory string     `json:"state_category" enum:"open,waiting,done,closed"`
 	Priority      int16      `json:"priority"`
 	RequesterID   uuid.UUID  `json:"requester_id"`
 	Requester     string     `json:"requester_name"`

@@ -40,6 +40,57 @@
 	let stale = false; // a live update arrived while an edit was in flight: refetch as soon as the edit settles
 
 	const canEdit = $derived(canRecord(session.user, 'update', ticket.type));
+	const canDelete = $derived(canRecord(session.user, 'delete', ticket.type));
+
+	// Comments: its author corrects one (marked edited); comments:delete removes one.
+	let editingComment = $state<string | null>(null);
+	let editText = $state('');
+	let removingComment = $state<string | null>(null);
+	function startEdit(c: Comment) {
+		editingComment = c.id;
+		editText = c.body;
+		removingComment = null;
+	}
+	async function saveEdit(c: Comment) {
+		error = '';
+		try {
+			const saved = await api<Comment>(`${path}/comments/${c.id}`, { method: 'PATCH', body: { body: editText } });
+			comments = comments.map((x) => (x.id === c.id ? saved : x));
+			editingComment = null;
+			ui.announce = 'Comment saved';
+		} catch (e) {
+			error = e instanceof Error ? e.message : 'The comment was not saved';
+		}
+	}
+	async function removeComment(c: Comment) {
+		error = '';
+		try {
+			await api(`${path}/comments/${c.id}`, { method: 'DELETE' });
+			comments = comments.filter((x) => x.id !== c.id);
+			removingComment = null;
+			ui.announce = 'Comment deleted';
+		} catch (e) {
+			error = e instanceof Error ? e.message : 'The comment was not deleted';
+		}
+	}
+	let confirmingDelete = $state(false);
+	let deleting = $state(false);
+	/** Deleting it for good (records:delete:<type>); refused while other records point at it, with why. */
+	async function removeRecord() {
+		deleting = true;
+		error = '';
+		try {
+			await api(path, { method: 'DELETE' });
+			queue.remove(ticket.id);
+			ui.announce = `${ticket.reference} deleted`;
+			void goto(ticket.type === 'problem' ? '/problems' : '/tickets');
+		} catch (e) {
+			error = e instanceof Error ? e.message : 'It was not deleted';
+			confirmingDelete = false;
+		} finally {
+			deleting = false;
+		}
+	}
 	const canInternal = $derived(can(session.user, P.commentsInternal));
 	const path = $derived(`/api/v1/tickets/${ticket.id}`);
 	// The server says which moves to offer (the natural next step first) and which are blocked right now, and why.
@@ -169,6 +220,11 @@
 				void reloadComments();
 			} else if (e.type === 'definitions.changed') {
 				void reloadTicket(); // the flow may have changed: labels, buttons and guards
+			} else if (e.type === 'ticket.changed' && e.id === ticket.id && e.deleted) {
+				// Deleted by someone else while open: it is gone from the list too.
+				queue.remove(ticket.id);
+				ui.announce = `${ticket.reference} was deleted`;
+				void goto(ticket.type === 'problem' ? '/problems' : '/tickets');
 			} else if (e.type === 'ticket.changed' && e.id === ticket.id) {
 				void reloadTicket();
 			} else if (e.type === 'comment.added' && e.ticket_id === ticket.id) {
@@ -381,8 +437,33 @@
 									<strong>{c.author_name}</strong>{#if c.on_behalf_of_name}{' '}<span class="behalf">for {c.on_behalf_of_name}</span>{/if}
 									{#if c.internal}<span class="tag">Internal note</span>{/if}
 									<time datetime={c.created_at}>{c.pending ? 'Sending…' : when(c.created_at)}</time>
+									{#if c.edited_at}<span class="edited" title="Edited {when(c.edited_at)}">edited</span>{/if}
+									{#if !c.pending && editingComment !== c.id && (c.author_id === session.user?.id || can(session.user, P.commentsDelete))}
+										<span class="cactions">
+											{#if c.author_id === session.user?.id}<button type="button" class="link" onclick={() => startEdit(c)} aria-label="Edit this comment">Edit</button>{/if}
+											{#if can(session.user, P.commentsDelete)}
+												{#if removingComment === c.id}
+													<button type="button" class="link bad" onclick={() => removeComment(c)}>Delete it</button>
+													<button type="button" class="link" onclick={() => (removingComment = null)}>Keep</button>
+												{:else}
+													<button type="button" class="link" onclick={() => (removingComment = c.id)} aria-label="Delete this comment">Delete</button>
+												{/if}
+											{/if}
+										</span>
+									{/if}
 								</div>
-								<p>{#each mentionParts(c.body, c.mentions) as part, i (i)}{#if part.mention}<span class="mention" class:me={part.mention.id === session.user?.id}>{part.text}</span>{:else}{part.text}{/if}{/each}</p>
+								{#if editingComment === c.id}
+									<div class="cedit">
+										<label class="sr-only" for="edit-{c.id}">Comment text</label>
+										<textarea id="edit-{c.id}" bind:value={editText} rows="3"></textarea>
+										<div class="row">
+											<button type="button" class="btn primary" onclick={() => saveEdit(c)} disabled={!editText.trim()}>Save</button>
+											<button type="button" class="btn" onclick={() => (editingComment = null)}>Cancel</button>
+										</div>
+									</div>
+								{:else}
+									<p>{#each mentionParts(c.body, c.mentions) as part, i (i)}{#if part.mention}<span class="mention" class:me={part.mention.id === session.user?.id}>{part.text}</span>{:else}{part.text}{/if}{/each}</p>
+								{/if}
 							</li>
 						{:else if item.file}
 							{@const f = item.file}
@@ -539,6 +620,19 @@
 					<dd><time datetime={ticket.updated_at}>{when(ticket.updated_at)}</time></dd>
 				</div>
 			</dl>
+			{#if canDelete}
+				<div class="danger">
+					{#if confirmingDelete}
+						<p>Delete {ticket.reference} for good? Its comments, files and links go with it.</p>
+						<div class="row">
+							<button type="button" class="btn reject" onclick={removeRecord} disabled={deleting}>{deleting ? 'Deleting…' : `Delete ${ticket.reference}`}</button>
+							<button type="button" class="btn" onclick={() => (confirmingDelete = false)}>Keep it</button>
+						</div>
+					{:else}
+						<button type="button" class="btn reject" onclick={() => (confirmingDelete = true)}>Delete record</button>
+					{/if}
+				</div>
+			{/if}
 		</aside>
 	</div>
 </article>
@@ -880,6 +974,68 @@
 		font-size: 0.9rem;
 	}
 
+	.edited {
+		font-size: 0.75rem;
+		color: var(--ink-2);
+		font-style: italic;
+	}
+	.cactions {
+		display: inline-flex;
+		gap: 0.6rem;
+		margin-left: auto;
+	}
+	.cactions .link {
+		border: 0;
+		background: none;
+		padding: 0;
+		font: inherit;
+		font-size: 0.78rem;
+		color: var(--ink-2);
+		cursor: pointer;
+	}
+	.cactions .link:hover {
+		color: var(--ink);
+		text-decoration: underline;
+	}
+	.cactions .bad {
+		color: var(--red);
+	}
+	.cedit {
+		grid-column: 2 / -1;
+		display: grid;
+		gap: 0.4rem;
+	}
+	.cedit textarea {
+		width: 100%;
+		box-sizing: border-box;
+		padding: 0.5rem;
+		border: 1px solid var(--rule);
+		border-radius: var(--radius);
+		background: var(--raised);
+		color: var(--ink);
+		font: inherit;
+	}
+	.cedit .row {
+		display: flex;
+		gap: 0.5rem;
+	}
+	.danger {
+		margin-top: 1.25rem;
+		padding-top: 1rem;
+		border-top: 1px solid var(--rule);
+		display: grid;
+		gap: 0.5rem;
+		font-size: 0.875rem;
+	}
+	.danger .row {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+	}
+	.danger .reject {
+		color: var(--red);
+		justify-self: start;
+	}
 	.meta dl {
 		margin: 0;
 		display: grid;

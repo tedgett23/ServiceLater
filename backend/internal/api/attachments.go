@@ -44,7 +44,7 @@ type attachmentDTO struct {
 	// Size is in bytes.
 	Size int64 `json:"size"`
 	// Status is pending while the upload is in flight (only its uploader sees it), then ready.
-	Status        string    `json:"status"`
+	Status        string    `json:"status" enum:"pending,ready"`
 	CreatedBy     uuid.UUID `json:"created_by"`
 	CreatedByName string    `json:"created_by_name"`
 	CreatedAt     time.Time `json:"created_at"`
@@ -317,6 +317,8 @@ type partReceiptDTO struct {
 // PUT /attachments/{id}/parts/{n}?token= with the part's bytes as the body (a URL from POST
 // /attachments/{id}/parts, no sign-in): store one part of an upload in flight. Answers its ETag, also as the ETag
 // header.
+//
+// Body: application/octet-stream
 func (h *handlers) putAttachmentPart(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	n, nerr := strconv.Atoi(chi.URLParam(r, "n"))

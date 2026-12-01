@@ -224,12 +224,21 @@ func TestStartingByHandChecksWhatItStarts(t *testing.T) {
 		"a ticket that does not exist":          {"house-flows/nap", "INC9999", 404},
 		"a workflow for another kind of ticket": {"house-flows/changes", tk.ID, 422},
 		"a workflow name without its app":       {"nap", tk.ID, 400},
-		"no ticket":                             {"house-flows/nap", "", 400},
 	} {
 		if got := start(c.wf, c.ticket); got != c.want {
 			t.Errorf("%s: %d, want %d", name, got, c.want)
 		}
 	}
+	// With no record, as its schedule or webhook would start it, and with variables to begin with.
+	w := agent.do(h, "POST", "/api/v1/workflow-runs", `{"workflow":"house-flows/nap","vars":{"from":"2024-01-01","n":3}}`)
+	expect(t, w, 201, "no record, with vars")
+	r := decodeBody[run](t, agent.do(h, "GET", "/api/v1/workflow-runs/"+decodeBody[run](t, w).ID, ""))
+	if r.TicketID != "" || r.Vars["from"] != "2024-01-01" || r.Vars["n"] != float64(3) {
+		t.Errorf("started: ticket %q, vars %v", r.TicketID, r.Vars)
+	}
+	big := `{"workflow":"house-flows/nap","vars":{"x":"` + strings.Repeat("a", 70000) + `"}}`
+	expect(t, agent.do(h, "POST", "/api/v1/workflow-runs", big), 422, "vars over 64 KB")
+	expect(t, agent.do(h, "POST", "/api/v1/workflow-runs", `{"workflow":"house-flows/nap","vars":[1]}`), 400, "vars not an object")
 	expect(t, agent.do(h, "GET", "/api/v1/workflow-runs?status=sleeping", ""), 400, "unknown status")
 	expect(t, agent.do(h, "GET", "/api/v1/workflow-runs?limit=0", ""), 400, "bad limit")
 	expect(t, agent.do(h, "GET", "/api/v1/workflow-runs?ticket=INC9999", ""), 404, "filter by a missing ticket")

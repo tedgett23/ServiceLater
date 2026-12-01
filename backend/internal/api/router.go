@@ -194,6 +194,8 @@ func NewRouter(d Deps) http.Handler {
 				r.With(auth.RequirePermission(authz.RolesManage, authz.UsersManage, authz.GroupsManage)).Get("/{name}", h.getRole)
 				r.With(auth.RequirePermission(authz.RolesManage)).Post("/{name}/grants", h.grantRole)
 				r.With(auth.RequirePermission(authz.RolesManage)).Delete("/{name}/grants/{id}", h.revokeRole)
+				r.With(auth.RequirePermission(authz.RolesManage)).Put("/{name}", h.putRole)
+				r.With(auth.RequirePermission(authz.RolesManage)).Delete("/{name}/edits", h.resetRole)
 			})
 			r.Route("/groups", func(r chi.Router) {
 				r.Get("/", h.listGroups)
@@ -243,6 +245,8 @@ func NewRouter(d Deps) http.Handler {
 				r.Get("/", h.listTickets)
 				r.Post("/", h.createTicket)
 				r.Get("/counts", h.countTickets)
+				r.Query("/", h.queryTickets)
+				r.With(stopWithClient).Post("/query", h.queryTickets)
 				r.Get("/suggest", h.suggestTickets)
 				r.Route("/{id}", func(r chi.Router) {
 					r.Get("/", h.getTicket)
@@ -251,7 +255,10 @@ func NewRouter(d Deps) http.Handler {
 					r.Get("/history", h.getTicketHistory)
 					r.Get("/suggestions", h.ticketSuggestions)
 					r.Post("/comments", h.createComment)
+					r.Patch("/comments/{commentId}", h.editComment)
+					r.With(auth.RequirePermission(authz.CommentsDelete)).Delete("/comments/{commentId}", h.deleteComment)
 					r.With(auth.RequireRecordPermission(authz.Update)).Patch("/", h.updateTicket)
+					r.With(auth.RequireRecordPermission(authz.Delete)).Delete("/", h.deleteTicket)
 					r.With(auth.RequireRecordPermission(authz.Update)).Post("/transitions", h.transitionTicket)
 					r.With(auth.RequirePermission(authz.CMDBRead)).Get("/impact", h.getTicketImpact)
 					r.With(auth.RequirePermission(authz.CMDBRead), auth.RequireRecordPermission(authz.Update)).Put("/cis/{ciId}", h.linkTicketCI)
@@ -261,6 +268,7 @@ func NewRouter(d Deps) http.Handler {
 					r.Post("/attachments", h.createAttachment)
 				})
 			})
+			r.With(auth.RequireRecordPermission(authz.Delete)).Get("/record-deletions", h.listRecordDeletions)
 			r.Route("/attachments/{id}", func(r chi.Router) {
 				r.Get("/download", h.downloadAttachment)
 				r.Post("/parts", h.attachmentPartURLs)

@@ -1,8 +1,10 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { api } from '$lib/api';
-	import type { RoleInfo } from '$lib/types';
+	import { can, P, type RoleInfo } from '$lib/types';
 
+	let { data } = $props();
+	const manage = $derived(can(data.user, P.rolesManage));
 	let roles = $state<RoleInfo[]>([]);
 	let error = $state('');
 
@@ -22,10 +24,14 @@
 <svelte:head><title>Roles – ServiceLater</title></svelte:head>
 
 <div class="page">
-	<h1>Roles</h1>
+	<div class="top">
+		<h1>Roles</h1>
+		{#if manage}<a class="btn primary" href="/admin/roles/new">New role</a>{/if}
+	</div>
 	<p class="lede">
 		Everyone has one base role. Other roles add permissions on top, for a person or for everyone in a group. Apps ship
-		them in <code>roles/</code>, and you can add your own in an app's <code>local/</code> folder.
+		them in <code>roles/</code>; a role made or changed here is kept with its app the same way, apart from what the app
+		ships.
 	</p>
 
 	{#if error}<p class="msg" role="alert">{error}</p>{/if}
@@ -39,7 +45,7 @@
 						<span class="count">
 							{many(r.permissions.length, 'permission', 'permissions')}{#if !r.built_in}, {many(r.grants, 'grant', 'grants')}{/if}
 						</span>
-						<span class="desc">{r.description || r.name}{#if r.app}{' '}· from {r.app}{/if}</span>
+						<span class="desc">{r.description || r.name}{#if r.app}{' '}· from {r.app}{/if}{#if r.edited}{' '}· edited here{/if}</span>
 					</a>
 				</li>
 			{/each}
@@ -54,6 +60,12 @@
 </div>
 
 <style>
+	.top {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 1rem;
+	}
 	.page {
 		height: 100%;
 		overflow-y: auto;

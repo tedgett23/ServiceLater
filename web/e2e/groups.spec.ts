@@ -109,6 +109,12 @@ test('the API reference is public, generated from the server, and links straight
 	await expect(page.locator('article#runQuery .route')).toHaveText('QUERY /api/v1/query');
 	await expect(page.locator('article#runQueryPost .route')).toHaveText('POST /api/v1/query');
 
+	// Regressed: the page read every request body as JSON, and a raw upload (a CSV import) left it stuck on Loading.
+	await expect(page.locator('article#importCIs')).toContainText('text/csv');
+	// Parameters say what they are, and which values they take.
+	await expect(page.locator('article#listTickets')).toContainText('What to sort by');
+	await expect(page.locator('article#listRuns')).toContainText('One of queued, running, waiting, done, failed, cancelled.');
+
 	await page.getByPlaceholder('Filter endpoints').fill('members');
 	await expect(page.locator('article#listGroupMembers')).toBeVisible();
 	await expect(page.locator('article#listTickets')).toHaveCount(0);

@@ -52,9 +52,9 @@ type articleDTO struct {
 	Category string   `json:"category"`
 	Tags     []string `json:"tags"`
 	// Audience is everyone (anyone signed in) or internal (staff, with knowledge:read_internal).
-	Audience string `json:"audience"`
+	Audience string `json:"audience" enum:"everyone,internal"`
 	// Status is draft, review, published or retired.
-	Status string `json:"status"`
+	Status string `json:"status" enum:"draft,review,published,retired"`
 	// Version counts the saves of its content, from 1.
 	Version       int32      `json:"version"`
 	AuthorName    *string    `json:"author_name"`
@@ -74,7 +74,7 @@ type articleTicketDTO struct {
 	Reference     string    `json:"reference"`
 	Type          string    `json:"type"`
 	Title         string    `json:"title"`
-	Status        string    `json:"status"`
+	Status        string    `json:"status" enum:"draft,review,published,retired"`
 	StateCategory string    `json:"state_category"`
 }
 
@@ -85,8 +85,8 @@ type articleHitDTO struct {
 	Title     string    `json:"title"`
 	Category  string    `json:"category"`
 	Tags      []string  `json:"tags"`
-	Audience  string    `json:"audience"`
-	Status    string    `json:"status"`
+	Audience  string    `json:"audience" enum:"everyone,internal"`
+	Status    string    `json:"status" enum:"draft,review,published,retired"`
 	UpdatedAt time.Time `json:"updated_at"`
 	// Snippet is a piece of the body: around the matches when searching, the start otherwise. Matches are between
 	// U+2E22 and U+2E23; it is plain text, never HTML.
@@ -98,8 +98,8 @@ type articleRefDTO struct {
 	ID        uuid.UUID `json:"id"`
 	Reference string    `json:"reference"`
 	Title     string    `json:"title"`
-	Status    string    `json:"status"`
-	Audience  string    `json:"audience"`
+	Status    string    `json:"status" enum:"draft,review,published,retired"`
+	Audience  string    `json:"audience" enum:"everyone,internal"`
 }
 
 func articleRef(n int64) string { return fmt.Sprintf("KB%d", n) }
@@ -499,7 +499,7 @@ func (h *handlers) deleteArticle(w http.ResponseWriter, r *http.Request) {
 type articleVersionDTO struct {
 	Version     int32     `json:"version"`
 	Title       string    `json:"title"`
-	Status      string    `json:"status"`
+	Status      string    `json:"status" enum:"draft,review,published,retired"`
 	SavedAt     time.Time `json:"saved_at"`
 	SavedByName *string   `json:"saved_by_name"`
 	Body        *string   `json:"body,omitempty"`

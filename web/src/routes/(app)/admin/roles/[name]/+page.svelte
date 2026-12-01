@@ -5,6 +5,8 @@
 	import { groups } from '$lib/groups.svelte';
 	import { can, P, type PermissionInfo, type RoleDetail, type User } from '$lib/types';
 	import { ui } from '$lib/ui.svelte';
+	import RoleEditor from '$lib/components/RoleEditor.svelte';
+	import { goto } from '$app/navigation';
 
 	let { data } = $props();
 	const manage = $derived(can(data.user, P.rolesManage));
@@ -22,6 +24,24 @@
 	const holders = $derived(new Set(role?.granted_to.map((g) => g.user_id ?? g.group_id) ?? []));
 
 	const describe = (p: string) => catalog.find((c) => c.name === p)?.description ?? '';
+	let editing = $state(false);
+	let confirmingReset = $state(false);
+	async function reset() {
+		error = '';
+		try {
+			const back = await api<unknown>(`/api/v1/roles/${page.params.name}/edits`, { method: 'DELETE' });
+			confirmingReset = false;
+			if (!back) {
+				ui.announce = 'Role removed';
+				await goto('/admin/roles');
+				return;
+			}
+			await load();
+			ui.announce = 'Back to the app’s version';
+		} catch (e) {
+			error = e instanceof Error ? e.message : 'The edits were not undone';
+		}
+	}
 
 	async function load() {
 		try {
@@ -93,12 +113,39 @@
 	{:else if role}
 		<h1>{role.label}</h1>
 		<p class="lede">
-			<code>{role.name}</code> · {role.built_in ? 'Built-in base role' : `From ${role.app}`}
+			<code>{role.name}</code> · {role.built_in ? 'Built-in base role' : `From ${role.app}`}{role.edited ? ' · edited here' : ''}
 		</p>
 		{#if role.description}<p>{role.description}</p>{/if}
+		{#if manage && !role.built_in && !editing}
+			<div class="tools">
+				<button class="btn" onclick={() => (editing = true)}>Edit role</button>
+				{#if role.edited}
+					{#if confirmingReset}
+						<button class="btn reject" onclick={reset}>Undo every edit made here</button>
+						<button class="btn" onclick={() => (confirmingReset = false)}>Keep them</button>
+					{:else}
+						<button class="btn" onclick={() => (confirmingReset = true)}>Undo edits</button>
+					{/if}
+				{/if}
+			</div>
+		{/if}
 
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
 
+		{#if editing}
+			<section class="block">
+				<RoleEditor
+					{role}
+					{catalog}
+					onsaved={async () => {
+						editing = false;
+						await load();
+						ui.announce = 'Role saved';
+					}}
+					oncancel={() => (editing = false)}
+				/>
+			</section>
+		{:else}
 		<section class="block" aria-labelledby="perms-h">
 			<h2 id="perms-h">What it allows</h2>
 			{#if role.permissions.length === 0}<p class="msg">Nothing beyond filing and following their own tickets.</p>{/if}
@@ -108,6 +155,7 @@
 				{/each}
 			</ul>
 		</section>
+		{/if}
 
 		{#if role.built_in}
 			<p class="hint block">A base role is set on each person (Users, then a person's Role), not granted.</p>
@@ -177,6 +225,15 @@
 		overflow-y: auto;
 		padding: 1rem 1.25rem 2rem;
 		max-width: 44rem;
+	}
+	.tools {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+		margin: 0.5rem 0;
+	}
+	.reject {
+		color: var(--red);
 	}
 	.back {
 		display: inline-flex;

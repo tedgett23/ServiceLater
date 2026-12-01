@@ -121,12 +121,41 @@ func ReadSQL(view string, columns []Column, r Read) (string, []string, error) {
 }
 
 type filterBuilder struct {
-	types  map[string]string
+	types map[string]string
+	// exprs reads a column by an SQL expression instead of as q."name" (FilterSQL's record columns and form fields).
+	exprs  map[string]string
 	params []string
 	count  int
 }
 
-func (b *filterBuilder) column(name string) string { return "q." + pgx.Identifier{name}.Sanitize() }
+func (b *filterBuilder) column(name string) string {
+	if e, ok := b.exprs[name]; ok {
+		return e
+	}
+	return "q." + pgx.Identifier{name}.Sanitize()
+}
+
+// FilterSQL is the condition a JSON filter (the grammar of Read.Where) makes over columns, each read by its SQL
+// expression in exprs (or as q."name" without one), with its parameters ($1...). Empty for no filter. Used by
+// QUERY /tickets, where the columns are a record's own and its form fields.
+func FilterSQL(columns []Column, exprs map[string]string, where json.RawMessage) (string, []string, error) {
+	b := &filterBuilder{types: make(map[string]string, len(columns)), exprs: exprs}
+	for _, c := range columns {
+		b.types[c.Name] = c.Type
+	}
+	w := bytes.TrimSpace(where)
+	if len(w) == 0 || bytes.Equal(w, []byte("null")) {
+		return "", nil, nil
+	}
+	cond, err := b.node(w, "where", 0)
+	if err != nil {
+		return "", nil, err
+	}
+	if len(b.params) > maxFilterValues {
+		return "", nil, &FilterError{Message: fmt.Sprintf("a filter may hold at most %d values", maxFilterValues)}
+	}
+	return cond, b.params, nil
+}
 
 func (b *filterBuilder) param(v string) string {
 	b.params = append(b.params, v)
