@@ -941,6 +941,10 @@
           "keep_going": {
             "type": "boolean"
           },
+          "max": {
+            "format": "int64",
+            "type": "integer"
+          },
           "method": {
             "type": "string"
           },
@@ -7031,6 +7035,11 @@
             "format": "uuid",
             "type": "string"
           },
+          "iteration": {
+            "description": "The pass a run that repeats is on (0 for the first, and for every run without a repeat step).",
+            "format": "int32",
+            "type": "integer"
+          },
           "parent_id": {
             "description": "The run whose subflow or foreach step started this one; Children the runs this one's steps started.",
             "format": "uuid",
@@ -7054,6 +7063,7 @@
             "type": "string"
           },
           "steps": {
+            "description": "What happened, oldest first: at most the last maxRunSteps of them (StepsRun says how many there were).",
             "items": {
               "$ref": "#/components/schemas/Step"
             },
@@ -7094,6 +7104,7 @@
           "error",
           "finished_at",
           "id",
+          "iteration",
           "reference",
           "started_by",
           "status",

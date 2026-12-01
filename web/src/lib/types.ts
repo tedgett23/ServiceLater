@@ -445,6 +445,8 @@ export interface WorkflowRun {
 	status: RunStatus;
 	current_step: string;
 	steps_run: number;
+	/** The pass a run that repeats is on: 0 for the first (and for runs without a repeat step). */
+	iteration: number;
 	error: string;
 	wake_at: string | null;
 	created_at: string;

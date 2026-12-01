@@ -233,9 +233,14 @@ const automationGuide = "# Writing ServiceLater automation\n\n" +
 	"## Workflows\n\n" +
 	"get_workflow shows a workflow's steps in the shape save_workflow takes: a start step id and a list of steps, each " +
 	"{id, type, next, ...}. Step types: set, condition, wait, record.update, record.transition, comment.add, approval, " +
-	"task.create, script, subflow, foreach, http.request, query, record.create, notify, end. Expressions read record, " +
+	"task.create, script, subflow, foreach, http.request, query, record.create, notify, repeat, end. Expressions read record, " +
 	"user, now and vars. The steps must form a graph without cycles, every step reachable. Read an existing workflow " +
 	"before writing a new one, and copy its shapes.\n\n" +
+	"To loop where each pass depends on the last (paging an API by a cursor), end the pass with " +
+	"`{id: again, type: repeat, vars: {cursor: \"=vars.next_cursor\"}, max: 100000}`: the run starts again from its " +
+	"start step with its variables kept and these set, and vars.iteration is the pass number. Leave the loop by a " +
+	"branch to an end step. A foreach gives parallelism over a list known up front; a repeat inside each gives the " +
+	"sequence.\n\n" +
 	"A query step: `{id: existing, type: query, find: {type: incident, where: {fields.servicenow_number: {in: \"=vars.numbers\"}}, " +
 	"limit: 100}}` sets `existing_ids`, `existing_references`, `existing_count` and `existing_records` (each {id, " +
 	"reference, fields: the extra fields filtered on}), so a workflow can tell which record has which value. A schedule " +

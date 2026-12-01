@@ -176,3 +176,11 @@ LIMIT 50;
 
 -- name: DeleteOldWebhookDeliveries :execrows
 DELETE FROM workflow_webhook_deliveries WHERE received_at < now() - interval '30 days';
+
+-- A repeat step: the run starts its next pass, which began at step seq.
+-- name: NextIteration :exec
+UPDATE workflow_executions SET iteration = iteration + 1, iteration_seq = sqlc.arg('seq') WHERE id = sqlc.arg('id');
+
+-- The last steps of a run, newest first (a run that repeats may have taken many).
+-- name: ListLastSteps :many
+SELECT * FROM workflow_steps WHERE execution_id = $1 ORDER BY seq DESC LIMIT $2;

@@ -268,6 +268,14 @@
 	{/snippet}
 
 	{#if step.type === 'set'}{@render pairs('vars', 'Variables', 'Add a variable', 'name')}{/if}
+	{#if step.type === 'repeat'}
+		{@render pairs('vars', 'Variables for the next pass', 'Add a variable', 'cursor')}
+		<div class="field">
+			<label for="step-max">Most passes</label>
+			<input id="step-max" type="number" min="1" max="1000000" value={step.max ?? 10000} disabled={!editable} onchange={(e) => set('max', Number(e.currentTarget.value) > 0 && Number(e.currentTarget.value) !== 10000 ? Number(e.currentTarget.value) : undefined)} />
+			<small class="hint">The run fails rather than make more; vars.iteration is the pass it is on.</small>
+		</div>
+	{/if}
 	{#if step.type === 'record.update'}
 		{@render pairs('set', 'Fields to change', 'Add a field', 'priority')}
 		{@render happened('at', 'Happened at')}

@@ -43,7 +43,15 @@ const (
 	StepRecordCreate = "record.create"
 	// StepNotify sends one of the app's notification templates, like a rule's notify action.
 	StepNotify = "notify"
+	// StepRepeat ends this pass of the run and starts it again from start, with its variables kept and vars set
+	// (vars.iteration counts the passes): a loop whose next pass depends on the last, such as paging through an API by
+	// a cursor. The graph stays a DAG; max bounds the passes.
+	StepRepeat = "repeat"
 	StepEnd    = "end"
+
+	// DefaultRepeat is how many passes a repeat step allows when it gives no max, and MaxRepeat the most it may give.
+	DefaultRepeat = 10_000
+	MaxRepeat     = 1_000_000
 
 	maxWorkflowSteps = 50
 	maxStepAssigns   = 20
@@ -61,7 +69,7 @@ const (
 
 var approvalRules = []string{RuleAny, RuleAll, RuleMajority}
 
-var stepTypes = []string{StepSet, StepCondition, StepWait, StepRecordUpdate, StepRecordTransition, StepCommentAdd, StepApproval, StepTaskCreate, StepScript, StepSubflow, StepForeach, StepHTTP, StepQuery, StepRecordCreate, StepNotify, StepEnd}
+var stepTypes = []string{StepSet, StepCondition, StepWait, StepRecordUpdate, StepRecordTransition, StepCommentAdd, StepApproval, StepTaskCreate, StepScript, StepSubflow, StepForeach, StepHTTP, StepQuery, StepRecordCreate, StepNotify, StepRepeat, StepEnd}
 
 var stepIDRE = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
 
@@ -157,6 +165,10 @@ type Step struct {
 	// requester, assignment_group, or =an expression giving user ids).
 	Template   string   `json:"template,omitempty"`
 	Recipients []string `json:"recipients,omitempty"`
+
+	// repeat: the most passes the run may make (DefaultRepeat when left out); the pass after it fails the run.
+	Max int `json:"max,omitempty"`
+
 	recipients []*expr.Program
 	items      *Value
 
@@ -260,6 +272,7 @@ type stepFile struct {
 	Parent     *Value            `yaml:"parent"`
 	Template   string            `yaml:"template"`
 	Recipients []string          `yaml:"recipients"`
+	Max        int               `yaml:"max"`
 }
 
 // orderedSteps reads the steps map keeping the author's order, which is the order the viewer lists them in.
@@ -283,7 +296,7 @@ func (o *orderedSteps) UnmarshalYAML(n *yaml.Node) error {
 			Workflow: f.Workflow, Inputs: f.Inputs, Record: f.Record, Items: f.Items, Each: f.Each, Parallel: f.Parallel, KeepGoing: f.KeepGoing,
 			OnError: f.OnError, Method: f.Method, URL: f.URL, Headers: f.Headers, Secret: f.Secret, Auth: f.Auth, AuthHeader: f.AuthHeader,
 			Retries: f.Retries, Find: f.Find, RecordType: f.RecordType, Fields: f.Fields, Parent: f.Parent, Template: f.Template, Recipients: f.Recipients,
-			At: f.At, CreatedAt: f.CreatedAt})
+			At: f.At, CreatedAt: f.CreatedAt, Max: f.Max})
 	}
 	return nil
 }
@@ -481,13 +494,13 @@ func (s *Step) structureProblems(w *Workflow, byID map[string]*Step) (out []stri
 			"parallel": s.Parallel != 0, "keep_going": s.KeepGoing, "on_error": s.OnError != "", "method": s.Method != "", "url": s.URL != nil,
 			"headers": len(s.Headers) > 0, "secret": s.Secret != "", "auth": s.Auth != "", "auth_header": s.AuthHeader != "", "retries": s.Retries != 0,
 			"find": s.Find != nil, "record_type": s.RecordType != "", "fields": len(s.Fields) > 0, "parent": s.Parent != nil,
-			"template": s.Template != "", "recipients": len(s.Recipients) > 0, "at": s.At != nil, "created_at": s.CreatedAt != nil}
+			"template": s.Template != "", "recipients": len(s.Recipients) > 0, "at": s.At != nil, "created_at": s.CreatedAt != nil, "max": s.Max != 0}
 		for _, u := range used {
 			delete(all, u)
 		}
 		for _, name := range []string{"next", "vars", "if", "then", "else", "for", "until", "timeout", "on_timeout", "set", "to", "body", "internal", "approvers", "groups", "rule", "title", "description", "group", "wait", "script", "branches",
 			"workflow", "inputs", "record", "items", "each", "parallel", "keep_going", "on_error", "method", "url", "headers", "secret", "auth",
-			"auth_header", "retries", "find", "record_type", "fields", "parent", "template", "recipients", "at", "created_at"} {
+			"auth_header", "retries", "find", "record_type", "fields", "parent", "template", "recipients", "at", "created_at", "max"} {
 			forbid(name, all[name])
 		}
 	}
@@ -649,6 +662,20 @@ func (s *Step) structureProblems(w *Workflow, byID map[string]*Step) (out []stri
 				add("timeout must be between %s and 30d", minWait)
 			}
 		}
+	case StepRepeat:
+		unused("vars", "max")
+		if s.Max < 0 || s.Max > MaxRepeat {
+			add("max must be between 1 and %d passes", MaxRepeat)
+		}
+		out = append(out, assignProblems("vars", s.Vars, func(name string) []string {
+			switch {
+			case !varNameRE.MatchString(name):
+				return []string{fmt.Sprintf("%q is not a variable name (lowercase letters, digits and underscores)", name)}
+			case name == "iteration":
+				return []string{"vars.iteration is the pass number, kept by the repeat itself"}
+			}
+			return nil
+		})...)
 	case StepEnd:
 		unused()
 	case "":
@@ -677,7 +704,8 @@ func assignProblems(what string, list []NamedValue, name func(string) []string) 
 }
 
 // graphProblems checks the shape: no cycles, and nothing that can never run. A workflow is a DAG, so every execution
-// is finite; repetition comes from waiting and from steps that loop over a list, never from a loop in the graph.
+// is finite; repetition comes from waiting, from steps that loop over a list, and from repeat (a final step that starts
+// the run again, up to its max), never from a loop in the graph.
 func (w *Workflow) graphProblems(file string, byID map[string]*Step, p *Problems) {
 	const (
 		visiting = 1
@@ -882,6 +910,14 @@ func (s *Step) TimeoutDuration() time.Duration { return s.timeout }
 
 // Waits says whether a task.create step waits for its task (the default) or carries on once it is filed.
 func (s *Step) Waits() bool { return s.Wait == nil || *s.Wait }
+
+// Passes is the most passes a repeat step allows.
+func (s *Step) Passes() int {
+	if s.Max > 0 {
+		return s.Max
+	}
+	return DefaultRepeat
+}
 
 // Err is why the step's expressions cannot run, or nil.
 func (s *Step) Err() error { return s.compileEr }

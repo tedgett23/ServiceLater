@@ -1185,6 +1185,41 @@ Agreed with the user 2026-11-18, alongside scripts (§6.7). Each runs in the ste
   child getting `vars.item` and `vars.index` (`each: record`: each item is a record id or reference the child runs
   on). Results: `<step>_results` (each child's variables, in order), `<step>_failed`, `<step>_outcome`; a failure stops
   further starts (unless `keep_going`) and, once the rest finish, takes `on_error`.
+- **`repeat`** (built 2026-12-01, for paging through an API by a cursor) is a final step that starts the run again
+  from `start`: the variables are kept, its `vars` are set first (any JSON value, a list or a map too), and
+  `vars.iteration` is the pass now starting (1 for the second; absent on the first). `max` bounds the passes (default
+  10,000, at most 1,000,000); the pass after it fails the run. The graph stays a DAG, so validation and the builder
+  are unchanged; unlike a foreach, each pass can depend on the last, and there is no list to know up front and no
+  child run. Each pass is its own run of steps (the per-run backstop of 1,000 steps counts one pass:
+  `workflow_executions.iteration` and `iteration_seq`, `00019_workflow_repeat`), and the run viewer shows the last 500
+  steps and the pass. Overwrite variables rather than accumulate them: the run's variables are capped as always.
+  Pair it with a foreach for parallelism: a foreach over shards, a repeat inside each.
+
+  ```yaml
+  fetch:
+    type: http.request
+    method: GET
+    url: ="https://api.example.com/items?after=" + string(vars.cursor)
+    next: save
+  save:
+    type: script
+    script: |
+      body = vars["fetch_body"]
+      ...  # file the page
+      if not body["items"]:
+          return {"next": "done"}
+      return {"vars": {"next_cursor": body["items"][-1]["id"]}}
+    branches:
+      done: done
+    next: again
+  again:
+    type: repeat
+    vars:
+      cursor: =vars.next_cursor
+    max: 100000
+  done:
+    type: end
+  ```
 - How: a child is a `workflow_executions` row with `parent_id`, `parent_step`, `parent_index` and `depth` (`00008_workflows`;
   at most 5 deep; a workflow that reaches itself through subflows is refused at install). The parent waits (`until`);
   a trigger wakes it when a child ends, and cancels its children when it fails or is cancelled. Every visit counts the

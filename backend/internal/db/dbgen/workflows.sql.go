@@ -154,7 +154,7 @@ func (q *Queries) FindWebhookDelivery(ctx context.Context, arg FindWebhookDelive
 }
 
 const getExecution = `-- name: GetExecution :one
-SELECT id, app, workflow, app_version, definition, record_id, started_by, run_as, parent_id, parent_step, parent_index, depth, cause, status, current_step, vars, steps_run, wait_started_at, wait_deadline, wait_until, wake_at, error, created_at, updated_at, finished_at, scheduled_for FROM workflow_executions WHERE id = $1
+SELECT id, app, workflow, app_version, definition, record_id, started_by, run_as, parent_id, parent_step, parent_index, depth, cause, status, current_step, vars, steps_run, wait_started_at, wait_deadline, wait_until, wake_at, error, created_at, updated_at, finished_at, scheduled_for, iteration, iteration_seq FROM workflow_executions WHERE id = $1
 `
 
 func (q *Queries) GetExecution(ctx context.Context, id uuid.UUID) (WorkflowExecution, error) {
@@ -187,12 +187,14 @@ func (q *Queries) GetExecution(ctx context.Context, id uuid.UUID) (WorkflowExecu
 		&i.UpdatedAt,
 		&i.FinishedAt,
 		&i.ScheduledFor,
+		&i.Iteration,
+		&i.IterationSeq,
 	)
 	return i, err
 }
 
 const getExecutionForUpdate = `-- name: GetExecutionForUpdate :one
-SELECT id, app, workflow, app_version, definition, record_id, started_by, run_as, parent_id, parent_step, parent_index, depth, cause, status, current_step, vars, steps_run, wait_started_at, wait_deadline, wait_until, wake_at, error, created_at, updated_at, finished_at, scheduled_for FROM workflow_executions WHERE id = $1 FOR UPDATE
+SELECT id, app, workflow, app_version, definition, record_id, started_by, run_as, parent_id, parent_step, parent_index, depth, cause, status, current_step, vars, steps_run, wait_started_at, wait_deadline, wait_until, wake_at, error, created_at, updated_at, finished_at, scheduled_for, iteration, iteration_seq FROM workflow_executions WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetExecutionForUpdate(ctx context.Context, id uuid.UUID) (WorkflowExecution, error) {
@@ -225,6 +227,8 @@ func (q *Queries) GetExecutionForUpdate(ctx context.Context, id uuid.UUID) (Work
 		&i.UpdatedAt,
 		&i.FinishedAt,
 		&i.ScheduledFor,
+		&i.Iteration,
+		&i.IterationSeq,
 	)
 	return i, err
 }
@@ -248,7 +252,7 @@ func (q *Queries) GetExecutionOwner(ctx context.Context, id uuid.UUID) (GetExecu
 }
 
 const getExecutionView = `-- name: GetExecutionView :one
-SELECT e.id, e.app, e.workflow, e.app_version, e.definition, e.record_id, e.started_by, e.run_as, e.parent_id, e.parent_step, e.parent_index, e.depth, e.cause, e.status, e.current_step, e.vars, e.steps_run, e.wait_started_at, e.wait_deadline, e.wait_until, e.wake_at, e.error, e.created_at, e.updated_at, e.finished_at, e.scheduled_for, COALESCE(tt.prefix || t.number::text, '')::text AS reference
+SELECT e.id, e.app, e.workflow, e.app_version, e.definition, e.record_id, e.started_by, e.run_as, e.parent_id, e.parent_step, e.parent_index, e.depth, e.cause, e.status, e.current_step, e.vars, e.steps_run, e.wait_started_at, e.wait_deadline, e.wait_until, e.wake_at, e.error, e.created_at, e.updated_at, e.finished_at, e.scheduled_for, e.iteration, e.iteration_seq, COALESCE(tt.prefix || t.number::text, '')::text AS reference
 FROM workflow_executions e
 LEFT JOIN tasks t ON t.id = e.record_id
 LEFT JOIN task_types tt ON tt.type = t.type
@@ -290,6 +294,8 @@ func (q *Queries) GetExecutionView(ctx context.Context, id uuid.UUID) (GetExecut
 		&i.WorkflowExecution.UpdatedAt,
 		&i.WorkflowExecution.FinishedAt,
 		&i.WorkflowExecution.ScheduledFor,
+		&i.WorkflowExecution.Iteration,
+		&i.WorkflowExecution.IterationSeq,
 		&i.Reference,
 	)
 	return i, err
@@ -516,7 +522,7 @@ func (q *Queries) ListChildExecutions(ctx context.Context, arg ListChildExecutio
 }
 
 const listExecutionViews = `-- name: ListExecutionViews :many
-SELECT e.id, e.app, e.workflow, e.app_version, e.definition, e.record_id, e.started_by, e.run_as, e.parent_id, e.parent_step, e.parent_index, e.depth, e.cause, e.status, e.current_step, e.vars, e.steps_run, e.wait_started_at, e.wait_deadline, e.wait_until, e.wake_at, e.error, e.created_at, e.updated_at, e.finished_at, e.scheduled_for, COALESCE(tt.prefix || t.number::text, '')::text AS reference
+SELECT e.id, e.app, e.workflow, e.app_version, e.definition, e.record_id, e.started_by, e.run_as, e.parent_id, e.parent_step, e.parent_index, e.depth, e.cause, e.status, e.current_step, e.vars, e.steps_run, e.wait_started_at, e.wait_deadline, e.wait_until, e.wake_at, e.error, e.created_at, e.updated_at, e.finished_at, e.scheduled_for, e.iteration, e.iteration_seq, COALESCE(tt.prefix || t.number::text, '')::text AS reference
 FROM workflow_executions e
 LEFT JOIN tasks t ON t.id = e.record_id
 LEFT JOIN task_types tt ON tt.type = t.type
@@ -583,6 +589,8 @@ func (q *Queries) ListExecutionViews(ctx context.Context, arg ListExecutionViews
 			&i.WorkflowExecution.UpdatedAt,
 			&i.WorkflowExecution.FinishedAt,
 			&i.WorkflowExecution.ScheduledFor,
+			&i.WorkflowExecution.Iteration,
+			&i.WorkflowExecution.IterationSeq,
 			&i.Reference,
 		); err != nil {
 			return nil, err
@@ -596,7 +604,7 @@ func (q *Queries) ListExecutionViews(ctx context.Context, arg ListExecutionViews
 }
 
 const listExecutions = `-- name: ListExecutions :many
-SELECT id, app, workflow, app_version, definition, record_id, started_by, run_as, parent_id, parent_step, parent_index, depth, cause, status, current_step, vars, steps_run, wait_started_at, wait_deadline, wait_until, wake_at, error, created_at, updated_at, finished_at, scheduled_for FROM workflow_executions
+SELECT id, app, workflow, app_version, definition, record_id, started_by, run_as, parent_id, parent_step, parent_index, depth, cause, status, current_step, vars, steps_run, wait_started_at, wait_deadline, wait_until, wake_at, error, created_at, updated_at, finished_at, scheduled_for, iteration, iteration_seq FROM workflow_executions
 WHERE ($1::text IS NULL OR status = $1)
   AND ($2::uuid IS NULL OR record_id = $2)
   AND ($3::text IS NULL OR workflow = $3)
@@ -654,6 +662,49 @@ func (q *Queries) ListExecutions(ctx context.Context, arg ListExecutionsParams) 
 			&i.UpdatedAt,
 			&i.FinishedAt,
 			&i.ScheduledFor,
+			&i.Iteration,
+			&i.IterationSeq,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLastSteps = `-- name: ListLastSteps :many
+SELECT id, execution_id, seq, step_id, type, outcome, detail, error, duration_ms, created_at FROM workflow_steps WHERE execution_id = $1 ORDER BY seq DESC LIMIT $2
+`
+
+type ListLastStepsParams struct {
+	ExecutionID uuid.UUID `json:"execution_id"`
+	Limit       int32     `json:"limit"`
+}
+
+// The last steps of a run, newest first (a run that repeats may have taken many).
+func (q *Queries) ListLastSteps(ctx context.Context, arg ListLastStepsParams) ([]WorkflowStep, error) {
+	rows, err := q.db.Query(ctx, listLastSteps, arg.ExecutionID, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WorkflowStep
+	for rows.Next() {
+		var i WorkflowStep
+		if err := rows.Scan(
+			&i.ID,
+			&i.ExecutionID,
+			&i.Seq,
+			&i.StepID,
+			&i.Type,
+			&i.Outcome,
+			&i.Detail,
+			&i.Error,
+			&i.DurationMs,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -823,6 +874,21 @@ func (q *Queries) ListWebhookDeliveries(ctx context.Context, arg ListWebhookDeli
 		return nil, err
 	}
 	return items, nil
+}
+
+const nextIteration = `-- name: NextIteration :exec
+UPDATE workflow_executions SET iteration = iteration + 1, iteration_seq = $1 WHERE id = $2
+`
+
+type NextIterationParams struct {
+	Seq int32     `json:"seq"`
+	ID  uuid.UUID `json:"id"`
+}
+
+// A repeat step: the run starts its next pass, which began at step seq.
+func (q *Queries) NextIteration(ctx context.Context, arg NextIterationParams) error {
+	_, err := q.db.Exec(ctx, nextIteration, arg.Seq, arg.ID)
+	return err
 }
 
 const purgeExecutions = `-- name: PurgeExecutions :execrows

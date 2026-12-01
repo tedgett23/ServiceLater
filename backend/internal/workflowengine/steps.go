@@ -109,6 +109,8 @@ func (e *Engine) run(ctx context.Context, q *dbgen.Queries, ex dbgen.WorkflowExe
 			return out, failf("notify needs a record to tell people about, and this run has none")
 		}
 		return e.doNotify(ctx, q, ex, st, in, *ticket, out)
+	case apps.StepRepeat:
+		return e.doRepeat(ctx, st, in, out)
 	case apps.StepEnd:
 		out.next = ""
 		return out, nil
@@ -177,6 +179,32 @@ func (e *Engine) doSet(ctx context.Context, st *apps.Step, in expr.Input, out ou
 			return out, failf("vars.%s: %v", nv.Name, err)
 		}
 		next[nv.Name], set[nv.Name] = x, x
+	}
+	out.vars, out.detail["set"] = next, set
+	return out, nil
+}
+
+// doRepeat works out the variables the next pass starts with: the run's, with the step's vars set (lists and maps
+// allowed, as a script's are). The engine then starts the pass (step).
+func (e *Engine) doRepeat(ctx context.Context, st *apps.Step, in expr.Input, out outcome) (outcome, error) {
+	next := make(map[string]any, len(in.Vars)+len(st.Vars)+1)
+	for k, v := range in.Vars {
+		next[k] = v
+	}
+	in.Vars = next
+	set := map[string]any{}
+	for _, nv := range st.Vars {
+		x, err := jsonValue(ctx, nv.Value, in)
+		if err != nil {
+			return out, failf("vars.%s could not be evaluated: %v", nv.Name, err)
+		}
+		if x, err = storableAny(x); err != nil {
+			return out, failf("vars.%s: %v", nv.Name, err)
+		}
+		next[nv.Name], set[nv.Name] = x, x
+	}
+	if raw, err := json.Marshal(next); err != nil || len(raw) > maxRunVars {
+		return out, failf("the run's variables come to more than %d KB", maxRunVars>>10)
 	}
 	out.vars, out.detail["set"] = next, set
 	return out, nil

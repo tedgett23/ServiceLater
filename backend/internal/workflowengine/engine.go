@@ -37,7 +37,8 @@ const (
 	stepsPerRun = 25
 	// stepTimeout bounds one step's work.
 	stepTimeout = 30 * time.Second
-	// maxSteps stops an execution that somehow keeps going (a workflow is a DAG, so this is a backstop).
+	// maxSteps stops an execution that somehow keeps going (a workflow is a DAG, so this is a backstop). It counts the
+	// steps of one pass: a repeat step starts the count again.
 	maxSteps = 1000
 	// DefaultPollEvery is how often a wait on a condition looks again even if nothing touched the record, because a
 	// condition may depend on the clock.
@@ -170,7 +171,7 @@ func (e *Engine) step(ctx context.Context, owner runAs, id uuid.UUID, last bool)
 			more = false
 			return nil
 		}
-		if ex.StepsRun >= maxSteps {
+		if ex.StepsRun-ex.IterationSeq >= maxSteps {
 			return failf("the execution ran %d steps without finishing", maxSteps)
 		}
 		wf, err := e.workflowOf(ex)
@@ -190,8 +191,20 @@ func (e *Engine) step(ctx context.Context, owner runAs, id uuid.UUID, last bool)
 		if err != nil {
 			return err
 		}
-		detail, _ := json.Marshal(out.detail)
 		seq := ex.StepsRun + 1
+		if st.Type == apps.StepRepeat {
+			// The next pass: from the first step, with the variables as this step left them.
+			pass := int(ex.Iteration) + 1
+			if pass >= st.Passes() {
+				return failf("the run made %d passes, the most its repeat step allows (max)", st.Passes())
+			}
+			out.vars["iteration"], out.detail["iteration"] = int64(pass), pass
+			out.next = wf.Start
+			if err := q.NextIteration(ctx, dbgen.NextIterationParams{ID: id, Seq: seq}); err != nil {
+				return err
+			}
+		}
+		detail, _ := json.Marshal(out.detail)
 		if err := q.InsertStep(ctx, dbgen.InsertStepParams{ExecutionID: id, Seq: seq, StepID: st.ID, Type: st.Type, Outcome: out.kind,
 			Detail: detail, DurationMs: int32(min(time.Since(began).Milliseconds(), 1<<30))}); err != nil { //nolint:gosec // clamped
 			return err

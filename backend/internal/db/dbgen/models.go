@@ -1051,6 +1051,8 @@ type WorkflowExecution struct {
 	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
 	FinishedAt    pgtype.Timestamptz `json:"finished_at"`
 	ScheduledFor  pgtype.Timestamptz `json:"scheduled_for"`
+	Iteration     int32              `json:"iteration"`
+	IterationSeq  int32              `json:"iteration_seq"`
 }
 
 type WorkflowSchedule struct {

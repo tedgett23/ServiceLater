@@ -30,7 +30,8 @@ const everyStep = "  s:\n    type: query\n    find:\n      type: incident\n     
 	"  call:\n    type: http.request\n    method: POST\n    url: https://api.example.com/v1/items\n    headers:\n      X-Source: servicelater\n" +
 	"    body: '={\"title\": record.title}'\n    secret: token\n    auth: header\n    auth_header: X-Api-Key\n    retries: 2\n    timeout: 15s\n    next: file\n    on_error: done\n" +
 	"  file:\n    type: record.create\n    record_type: work_task\n    title: Follow up\n    group: Service Desk\n    parent: =record.id\n    fields:\n      note: =record.title\n    next: tell\n" +
-	"  tell:\n    type: notify\n    template: heads-up\n    recipients: [requester, \"=[record.requester_id]\"]\n    next: done\n"
+	"  tell:\n    type: notify\n    template: heads-up\n    recipients: [requester, \"=[record.requester_id]\"]\n    next: again\n" +
+	"  again:\n    type: repeat\n    vars:\n      cursor: '={\"after\": record.title}'\n    max: 50\n"
 
 // Every new step, and a schedule, compile; written back out they read the same.
 func TestTheNewStepsCompileAndWriteBack(t *testing.T) {
@@ -96,6 +97,9 @@ func TestNewStepMistakesFailTheInstall(t *testing.T) {
 		"webhook header":        {stepsApp(flow("  s:\n    type: end\n", "webhook:\n  secret: token\n  auth: hmac\n  signature_header: \"X Sig\"\n")), "is not a header name"},
 		"webhook token header":  {stepsApp(flow("  s:\n    type: end\n", "webhook:\n  secret: token\n  auth: token\n  signature_header: X-Sig\n")), "only for auth: hmac"},
 		"webhook on authz":      {stepsApp(flow("  s:\n    type: end\n", "webhook:\n  secret: token\n  auth: hmac\n  signature_header: authorization\n")), "cannot be Authorization"},
+		"repeat with next":      {stepsApp(flow("  s:\n    type: repeat\n    next: done\n")), "repeat does not take next"},
+		"repeat sets iteration": {stepsApp(flow("  s:\n    type: repeat\n    vars:\n      iteration: 1\n")), "vars.iteration is the pass number"},
+		"repeat too many":       {stepsApp(flow("  s:\n    type: repeat\n    max: 2000000\n")), "max must be between 1 and 1000000"},
 		"bad host permission":   {map[string]string{"app.yaml": strings.Replace(stepsManifest, "http:api.example.com", "http:https://x", 1)}, "is not a host to allow"},
 	} {
 		_, p := compile(t, tc.files)

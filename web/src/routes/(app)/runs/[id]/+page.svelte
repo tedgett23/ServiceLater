@@ -73,6 +73,7 @@
 				<span>{run.app} {run.app_version}</span>
 				<span>Started {when(run.created_at)}</span>
 				{#if run.finished_at}<span>Finished {when(run.finished_at)}</span>{/if}
+				{#if run.iteration > 0}<span>Pass {run.iteration + 1}</span>{/if}
 				{#if run.status === 'waiting' && run.wake_at}<span>Checks again {when(run.wake_at)}</span>{/if}
 			</div>
 			{#if !runFinished(run.status)}
@@ -97,6 +98,9 @@
 			{#if !run.steps?.length}
 				<p class="note">Nothing yet. The run is waiting for a worker.</p>
 			{:else}
+				{#if run.steps.length < run.steps_run}
+					<p class="note">The last {run.steps.length} of {run.steps_run} steps.</p>
+				{/if}
 				<table>
 					<thead>
 						<tr><th scope="col">#</th><th scope="col">Step</th><th scope="col">Result</th><th scope="col">Detail</th><th scope="col">When</th></tr>

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -33,17 +34,20 @@ type runDTO struct {
 	Status      string     `json:"status"`
 	CurrentStep string     `json:"current_step"`
 	StepsRun    int32      `json:"steps_run"`
-	Error       string     `json:"error"`
-	WakeAt      *time.Time `json:"wake_at"`
-	CreatedAt   time.Time  `json:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
-	FinishedAt  *time.Time `json:"finished_at"`
+	// Iteration is the pass a run that repeats is on (0 for the first, and for every run without a repeat step).
+	Iteration  int32      `json:"iteration"`
+	Error      string     `json:"error"`
+	WakeAt     *time.Time `json:"wake_at"`
+	CreatedAt  time.Time  `json:"created_at"`
+	UpdatedAt  time.Time  `json:"updated_at"`
+	FinishedAt *time.Time `json:"finished_at"`
 
 	// Only on a single run: what the workflow looked like when it started, the variables now, and what happened.
 	Start string      `json:"start,omitempty"`
 	Graph []graphStep `json:"graph,omitempty"`
 	Vars  any         `json:"vars,omitempty"`
-	Steps []stepDTO   `json:"steps,omitempty"`
+	// Steps are what happened, oldest first: at most the last maxRunSteps of them (StepsRun says how many there were).
+	Steps []stepDTO `json:"steps,omitempty"`
 	// ParentID is the run whose subflow or foreach step started this one; Children the runs this one's steps started.
 	ParentID *uuid.UUID    `json:"parent_id,omitempty"`
 	Children []childRunDTO `json:"children,omitempty"`
@@ -91,7 +95,7 @@ func ts(t pgtype.Timestamptz) *time.Time {
 
 func toRun(e dbgen.WorkflowExecution, reference string) runDTO {
 	d := runDTO{ID: e.ID, App: e.App, Workflow: e.Workflow, AppVersion: e.AppVersion, Reference: reference, StartedBy: e.StartedBy,
-		Status: e.Status, CurrentStep: e.CurrentStep, StepsRun: e.StepsRun, Error: e.Error, WakeAt: ts(e.WakeAt),
+		Status: e.Status, CurrentStep: e.CurrentStep, StepsRun: e.StepsRun, Iteration: e.Iteration, Error: e.Error, WakeAt: ts(e.WakeAt),
 		CreatedAt: e.CreatedAt.Time, UpdatedAt: e.UpdatedAt.Time, FinishedAt: ts(e.FinishedAt)}
 	if e.RecordID.Valid {
 		id := e.RecordID.UUID
@@ -232,6 +236,9 @@ func (h *handlers) listRuns(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"items": out, "limit": limit, "offset": offset, "has_more": more})
 }
 
+// maxRunSteps is the most steps one run's page shows: a run that repeats may take thousands.
+const maxRunSteps = 500
+
 // GET /workflow-runs/{id} (staff)
 func (h *handlers) getRun(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
@@ -248,10 +255,11 @@ func (h *handlers) getRun(w http.ResponseWriter, r *http.Request) {
 		out = toRun(v.WorkflowExecution, v.Reference)
 		out.Graph, out.Start = graphOf(v.WorkflowExecution.Definition)
 		_ = json.Unmarshal(v.WorkflowExecution.Vars, &out.Vars)
-		steps, err := q.ListSteps(r.Context(), id)
+		steps, err := q.ListLastSteps(r.Context(), dbgen.ListLastStepsParams{ExecutionID: id, Limit: maxRunSteps})
 		if err != nil {
 			return err
 		}
+		slices.Reverse(steps)
 		out.Steps = make([]stepDTO, 0, len(steps))
 		for _, s := range steps {
 			out.Steps = append(out.Steps, stepDTO{Seq: s.Seq, StepID: s.StepID, Type: s.Type, Outcome: s.Outcome, Detail: s.Detail, Error: s.Error, DurationMs: s.DurationMs, At: s.CreatedAt.Time})

@@ -77,7 +77,7 @@ func WorkflowYAML(w *Workflow, replace bool) ([]byte, error) {
 		for _, f := range []struct {
 			key string
 			val int
-		}{{"parallel", s.Parallel}, {"retries", s.Retries}} {
+		}{{"parallel", s.Parallel}, {"retries", s.Retries}, {"max", s.Max}} {
 			if f.val != 0 {
 				step.Content = append(step.Content, scalar(f.key), intNode(f.val))
 			}

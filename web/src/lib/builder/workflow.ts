@@ -59,6 +59,8 @@ export interface Step {
 	auth?: string;
 	auth_header?: string;
 	retries?: number;
+	/** repeat: the most passes the run may make (10,000 when left out). */
+	max?: number;
 	/** query */
 	find?: RecordQuery;
 	/** record.create */
@@ -149,7 +151,7 @@ export interface WorkflowDef {
 	app_hosts?: string[];
 }
 
-export type StepType = 'set' | 'condition' | 'wait' | 'record.update' | 'record.transition' | 'comment.add' | 'approval' | 'task.create' | 'script' | 'subflow' | 'foreach' | 'http.request' | 'query' | 'record.create' | 'notify' | 'end';
+export type StepType = 'set' | 'condition' | 'wait' | 'record.update' | 'record.transition' | 'comment.add' | 'approval' | 'task.create' | 'script' | 'subflow' | 'foreach' | 'http.request' | 'query' | 'record.create' | 'notify' | 'repeat' | 'end';
 
 /**
  * Where a step can go next: its key (next, then, else, on_timeout, or branch:<name> for a script's branch) and what
@@ -239,6 +241,12 @@ export const stepTypes: { type: StepType; label: string; help: string; exits: Ex
 	{ type: 'query', label: 'Find records', help: 'Records matching filters, as the app sees them: vars.<step>_ids and vars.<step>_count.', exits: [{ key: 'next', label: 'next' }] },
 	{ type: 'record.create', label: 'File a record', help: 'A record of any type; its reference is vars.<step>_reference.', exits: [{ key: 'next', label: 'next' }] },
 	{ type: 'notify', label: 'Notify', help: 'Send one of the app’s notification templates about the record.', exits: [{ key: 'next', label: 'next' }] },
+	{
+		type: 'repeat',
+		label: 'Repeat',
+		help: 'Start the run again from its first step, keeping its variables and setting these (vars.iteration counts the passes): a loop whose next pass depends on the last.',
+		exits: []
+	},
 	{ type: 'end', label: 'End', help: 'The workflow is done.', exits: [] }
 ];
 
@@ -316,6 +324,7 @@ export function tidy(s: Step): Step {
 		query: ['next', 'find'],
 		'record.create': ['next', 'record_type', 'title', 'description', 'group', 'fields', 'parent', 'created_at'],
 		notify: ['next', 'template', 'recipients'],
+		repeat: ['vars', 'max'],
 		end: []
 	};
 	const out: Step = { id: s.id, type: s.type };
