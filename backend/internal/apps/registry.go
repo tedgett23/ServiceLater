@@ -23,7 +23,10 @@ type snapshot struct {
 	workflows  map[string]*Workflow     // by "app/name"
 	templates  map[string]*Notification // by "app/name"
 	slas       map[string][]*SLA        // by record type, by app then name
-	forms      map[string]*Form         // by record type
+	forms      map[string]*Form         // by record type: the app's own, as it ships it
+	fieldSets  map[string][]*FieldSet   // fields apps add to a record type, by type, by app
+	merged     map[string]*Form         // the forms records are checked against: forms (or built-in) + fieldSets
+	itemForms  map[string]*Form         // catalog items' forms with the request fieldSets laid over, by item
 	classes    map[string]*Class        // CMDB classes by name
 	relations  map[string]*Relationship // CMDB relationship types by name
 	items      map[string]*CatalogItem  // catalog items by name
@@ -35,6 +38,7 @@ type snapshot struct {
 func emptySnapshot() *snapshot {
 	return &snapshot{lifecycles: map[string]*Lifecycle{}, rules: map[string][]*Rule{}, workflows: map[string]*Workflow{},
 		templates: map[string]*Notification{}, slas: map[string][]*SLA{}, forms: map[string]*Form{},
+		fieldSets: map[string][]*FieldSet{}, merged: map[string]*Form{}, itemForms: map[string]*Form{},
 		classes: map[string]*Class{}, relations: map[string]*Relationship{}, items: map[string]*CatalogItem{},
 		types: map[string]*RecordType{}, retired: map[string]bool{}}
 }
@@ -172,6 +176,16 @@ func (r *Registry) Load(ctx context.Context) error {
 				next.forms[f.RecordType] = &f
 				continue
 			}
+			if d.Kind == "fields" {
+				var fs FieldSet
+				if err := json.Unmarshal(d.Body, &fs); err != nil {
+					slog.Error("skipping unreadable added fields", "app", d.AppName, "type", d.Name, "err", err)
+					continue
+				}
+				fs.App, fs.Version = d.AppName, versions[d.AppName]
+				next.fieldSets[fs.RecordType] = append(next.fieldSets[fs.RecordType], &fs)
+				continue
+			}
 			if d.Kind == "class" {
 				var c Class
 				if err := json.Unmarshal(d.Body, &c); err != nil {
@@ -268,6 +282,7 @@ func (r *Registry) Load(ctx context.Context) error {
 		sort.Slice(list, func(i, j int) bool { return list[i].App+"/"+list[i].Name < list[j].App+"/"+list[j].Name })
 	}
 	resolveClasses(next.classes)
+	next.layFieldSets()
 	r.snap.Store(next)
 	return nil
 }
@@ -300,12 +315,46 @@ func (r *Registry) SLAs(recordType string) []*SLA {
 	return out
 }
 
-// Form returns the form for a record type: an installed app's, or the one every type has without it (FormFor).
+// layFieldSets works out the forms records are checked against: every form with the fields other apps add to its
+// type laid over it, a catalog item's with those added to requests.
+func (s *snapshot) layFieldSets() {
+	for t, sets := range s.fieldSets {
+		sortFieldSets(sets)
+		base := s.forms[t]
+		if base == nil {
+			base = builtinForm(t)
+		}
+		s.merged[t] = WithFieldSets(base, sets)
+	}
+	for name, it := range s.items {
+		s.itemForms[name] = WithFieldSets(it.Form, s.fieldSets["request"])
+	}
+}
+
+// Form returns the form records of a type are checked against: an installed app's, or the one every type has
+// without it (FormFor), with the fields other apps add to the type (FieldSet) laid over it.
 func (r *Registry) Form(recordType string) *Form {
+	s := r.snap.Load()
+	if f, ok := s.merged[recordType]; ok {
+		return f
+	}
+	if f, ok := s.forms[recordType]; ok {
+		return f
+	}
+	return builtinForm(recordType)
+}
+
+// OwnForm is the type's form as its app provides it, without the fields other apps add: what the form editor edits.
+func (r *Registry) OwnForm(recordType string) *Form {
 	if f, ok := r.snap.Load().forms[recordType]; ok {
 		return f
 	}
 	return builtinForm(recordType)
+}
+
+// FieldSets are the fields apps add to a record type, by app.
+func (r *Registry) FieldSets(recordType string) []*FieldSet {
+	return slices.Clone(r.snap.Load().fieldSets[recordType])
 }
 
 var builtinForms sync.Map // record type -> *Form
@@ -348,8 +397,8 @@ func (r *Registry) ClassAndDescendants(name string) []string {
 // item is installed, else its type's.
 func (r *Registry) FormOf(recordType, catalogItem string) *Form {
 	if catalogItem != "" {
-		if it := r.CatalogItem(catalogItem); it != nil {
-			return it.Form
+		if f, ok := r.snap.Load().itemForms[catalogItem]; ok {
+			return f
 		}
 	}
 	return r.Form(recordType)

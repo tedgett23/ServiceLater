@@ -216,6 +216,15 @@ func storeHistoryExclusions(ctx context.Context, q *dbgen.Queries, c *Compiled) 
 				}
 			}
 		}
+		if fs := d.FieldSet; fs != nil {
+			for _, fd := range fs.Fields {
+				if !fd.Recorded() {
+					if err := add("task", fs.RecordType, "fields."+fd.Name); err != nil {
+						return err
+					}
+				}
+			}
+		}
 		if d.Class != nil {
 			classes[d.Class.Name] = d.Class
 		}

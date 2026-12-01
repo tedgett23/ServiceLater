@@ -71,6 +71,7 @@ my-app/
     rules/            "on this event, if this expression is true, run these actions"
     workflows/        durable multi-step processes: approvals, waits, branches, loops
     forms/            field definitions, layout and validation for a record type
+    fields/           fields added to a record type another app owns (§8.1 "Fields from other apps")
     catalog/          service catalog items
     knowledge/        knowledge articles (Markdown)
     notifications/    email / SMS / in-app templates
@@ -1397,6 +1398,38 @@ the dialog asks again when a reactive field changes. The web keeps no field list
 
 **Customising.** Operators change a shipped form in `local/` like any definition: fields merge by name, so a
 local file can add a field or relabel one; layout lists replace the shipped ones whole.
+
+**Fields from other apps** (2026-12-01; the user chose explicit prefixes, no required fields, and every form of the
+type). An app that needs fields on a record type it does not own (an import app's ServiceNow number on incidents)
+adds them with `fields/<type>.yaml`, instead of a second app or a `local/` file:
+
+```yaml
+kind: fields
+record_type: incident
+section: ServiceNow          # the heading they are shown under on the record
+create: false                # true: also asked when filing (and on every catalog item's order page, for requests)
+fields:
+  servicenow_sync_number: { type: text, label: ServiceNow number, read_only_when: has(record.fields.servicenow_sync_number) }
+```
+
+- *Names* start with the app's name, dashes as underscores (`servicenow_sync_` in servicenow-sync), written out in
+  full everywhere: YAML, CEL, filters, the API. The install still refuses a name the type's form, another app's added
+  fields or (for requests) another app's catalog item already uses, and refuses those apps later taking it
+  (`checkFieldNames`). Field names stay at most 40 characters, so short app names help.
+- *Never required*, and a set has no `validate`: a field one app adds must not hold up every save of a type another
+  app owns. `visible_when`, `read_only_when`, options (with `when`), `default`, `history` and `mask` work as on a form.
+- *Every form of the type*: the registry lays the sets over the type's form (or the built-in one) and over every
+  catalog item's form for requests (`apps.WithFieldSets`, `Registry.Form`/`FormOf`), each in its own section after the
+  form's, by app name. The form editor and catalog editor edit the owner's form alone (`Registry.OwnForm`); the form
+  editor lists what other apps add (`added`).
+- *The app's own definitions* read and set its added fields typed, like its own form's (`formSet.addFieldSet`). A
+  form of the owner's is not visible to them yet: setting `fields.category` on an incident from an import app's rule
+  is still refused at compile. Filters (`fields.<name>` in lookups, query steps, schedules) on the owner's fields are
+  checked at install against the installed form with every app's added fields.
+- *Permission*: the manifest must hold `records:update:<type>`; the install plan says what is added where.
+- *Removing* the app or the set hides the fields; records keep their values, which come back with the fields.
+- *Who sees them*: `visible_when` hides a field in the UI, by record or by `user.role`, but it is not access
+  control: the API, search, query views and history show every field to anyone who can read the record.
 
 **The form editor** (Admin → Forms, `forms:manage`, admins; `00004_access`) does the same from the UI, into the studio layer
 (§4.5), like the catalog editor (`internal/api/form_editor.go`; web `FormEditor.svelte`, `FieldSettings.svelte`,

@@ -475,6 +475,11 @@
 				{def.shipped ? 'Upgrades of the app keep these changes.' : ''}
 			{/if}
 		</p>
+		{#each def.added ?? [] as a (a.app)}
+			<p class="help added">
+				{a.app} adds {a.fields.join(', ')}, shown under “{a.section}” after this form's sections. Change {a.fields.length === 1 ? 'it' : 'them'} in {a.app}.
+			</p>
+		{/each}
 		<details>
 			<summary>YAML</summary>
 			{#if def.override}<p class="help">The change, as kept (what export-local writes):</p><pre>{def.override}</pre>{/if}

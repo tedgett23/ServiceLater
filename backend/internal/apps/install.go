@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -370,6 +371,15 @@ func buildPlan(ctx context.Context, q *dbgen.Queries, c *Compiled) (*Plan, error
 		return nil, err
 	}
 	problems = append(problems, bad...)
+	if bad, err = checkFieldNames(ctx, q, c); err != nil {
+		return nil, err
+	}
+	problems = append(problems, bad...)
+	for _, d := range c.Definitions {
+		if ref := (DefRef{d.Kind, d.Name}); d.FieldSet != nil && (slices.Contains(plan.Added, ref) || slices.Contains(plan.Changed, ref)) {
+			plan.Notes = append(plan.Notes, fieldSetNote(d.FieldSet))
+		}
+	}
 	for ref := range have {
 		if !seen[ref] {
 			plan.Removed = append(plan.Removed, ref)
@@ -378,6 +388,8 @@ func buildPlan(ctx context.Context, q *dbgen.Queries, c *Compiled) (*Plan, error
 				plan.Notes = append(plan.Notes, fmt.Sprintf("removing the record type %s retires it: its records are kept and open by reference, but nothing lists or files them until an app defines it again", ref.Name))
 			case "role":
 				plan.Notes = append(plan.Notes, fmt.Sprintf("removing the role %s takes it away from everyone it was granted to", ref.Name))
+			case "fields":
+				plan.Notes = append(plan.Notes, fmt.Sprintf("removing the fields this app adds to %s records hides them; the values records hold are kept, and come back if the fields do", ref.Name))
 			case "class":
 				plan.Notes = append(plan.Notes, fmt.Sprintf("removing the class %s leaves its configuration items, whose fields cannot be changed until a class of that name is installed again", ref.Name))
 			case "relationship":

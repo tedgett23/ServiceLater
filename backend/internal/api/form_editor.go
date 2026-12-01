@@ -64,6 +64,9 @@ type formDefDTO struct {
 	EditedAt *time.Time `json:"edited_at,omitempty"`
 	EditedBy *string    `json:"edited_by,omitempty"`
 	Layers   []string   `json:"layers"`
+	// Added are the fields other apps add to the type: shown on every record of it, under their app's section, and
+	// not part of this form (their app changes them).
+	Added []addedFieldsDTO `json:"added"`
 	// CoreFields are the type's own fields.
 	CoreFields []coreFieldDTO `json:"core_fields"`
 	// Values counts the records holding a value for each extra field, by name, including fields the form no longer
@@ -78,7 +81,7 @@ type formDefDTO struct {
 // formOwner is the app a type's form is kept in: the form's own app, else the app that defines the type, else the
 // one that gives it its lifecycle.
 func (h *handlers) formOwner(t string) (app string, builtin bool) {
-	f := h.apps.Form(t)
+	f := h.apps.OwnForm(t)
 	if !f.Builtin && f.App != "" {
 		return f.App, false
 	}
@@ -131,7 +134,7 @@ func (h *handlers) listFormDefs(w http.ResponseWriter, r *http.Request) {
 		if tt.Type == "task" || !h.apps.Provides(tt.Type) {
 			continue
 		}
-		f := h.apps.Form(tt.Type)
+		f := h.apps.OwnForm(tt.Type)
 		app, builtin := h.formOwner(tt.Type)
 		e := formEntryDTO{RecordType: tt.Type, Label: tt.Label, Prefix: tt.Prefix, App: app, Builtin: builtin,
 			Catalog: tt.FromCatalog, Edited: edited[tt.Type]}
@@ -161,9 +164,23 @@ func (h *handlers) formStudio(ctx context.Context, t string) (*studioApp, string
 	return s, app, nil, nil
 }
 
+// addedFieldsDTO is the fields one app adds to a record type.
+type addedFieldsDTO struct {
+	App     string   `json:"app"`
+	Section string   `json:"section"`
+	Fields  []string `json:"fields"`
+}
+
 func (h *handlers) toFormDef(ctx context.Context, t, app string, c *apps.Compiled, d *apps.Definition) (formDefDTO, error) {
 	out := formDefDTO{RecordType: t, App: app, Path: "forms/" + t + ".yaml", Layers: []string{}, Values: map[string]int64{},
-		CoreFields: []coreFieldDTO{}}
+		CoreFields: []coreFieldDTO{}, Added: []addedFieldsDTO{}}
+	for _, fs := range h.apps.FieldSets(t) {
+		a := addedFieldsDTO{App: fs.App, Section: fs.Section, Fields: []string{}}
+		for _, fd := range fs.Fields {
+			a.Fields = append(a.Fields, fd.Label)
+		}
+		out.Added = append(out.Added, a)
+	}
 	if rt := h.apps.RecordType(t); rt != nil {
 		out.Label = rt.Label
 	}
@@ -278,7 +295,7 @@ func (h *handlers) formContent(r *http.Request, t string, s *studioApp, d *apps.
 	if err != nil {
 		return "", nil, err
 	}
-	current := h.apps.Form(t)
+	current := h.apps.OwnForm(t)
 	for _, fd := range f.Fields {
 		old, ok := current.Field(fd.Name)
 		if !ok || old.Core() || fd.Type == old.Type || values[fd.Name] == 0 {

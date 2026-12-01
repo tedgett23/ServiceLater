@@ -79,7 +79,8 @@ func checkFormFieldFilters(defs []Definition, forms formSet, p *Problems) []Form
 	var foreign []FormFieldFilter
 	for _, ff := range formFieldFilters(defs) {
 		form, own := forms[ff.Type]
-		if !own {
+		// A field the app only adds to another app's type is checked here; any other is on the installed form.
+		if !own || (form.partial && !form.hasExtra(strings.TrimPrefix(ff.Field, "fields."))) {
 			foreign = append(foreign, ff)
 			continue
 		}
@@ -161,6 +162,31 @@ func formOwner(f *Form) string {
 func checkFormFields(ctx context.Context, q *dbgen.Queries, c *Compiled) ([]string, error) {
 	var problems []string
 	forms := map[string]*Form{}
+	// The fields apps add to a type are on its form too: other apps' as installed, this app's as it is now.
+	var sets map[string][]*FieldSet
+	if len(c.FormFieldFilters) > 0 {
+		sets = map[string][]*FieldSet{}
+		defs, err := q.ListCurrentDefinitions(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, d := range defs {
+			if d.Kind != "fields" || d.AppName == c.Manifest.Name {
+				continue
+			}
+			fs := &FieldSet{}
+			if err := json.Unmarshal(d.Body, fs); err != nil {
+				return nil, fmt.Errorf("reading the fields %s adds to %s: %w", d.AppName, d.Name, err)
+			}
+			fs.App = d.AppName
+			sets[fs.RecordType] = append(sets[fs.RecordType], fs)
+		}
+		for _, d := range c.Definitions {
+			if d.FieldSet != nil {
+				sets[d.FieldSet.RecordType] = append(sets[d.FieldSet.RecordType], d.FieldSet)
+			}
+		}
+	}
 	for _, ff := range c.FormFieldFilters {
 		form, seen := forms[ff.Type]
 		if !seen {
@@ -175,6 +201,14 @@ func checkFormFields(ctx context.Context, q *dbgen.Queries, c *Compiled) ([]stri
 					return nil, fmt.Errorf("reading the installed %s form: %w", ff.Type, err)
 				}
 				form.App = body.AppName
+			}
+			if len(sets[ff.Type]) > 0 {
+				if form == nil {
+					form = FormFor(ff.Type)
+				}
+				app := form.App
+				form = WithFieldSets(form, sets[ff.Type])
+				form.App = app
 			}
 			forms[ff.Type] = form
 		}

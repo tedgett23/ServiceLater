@@ -66,6 +66,8 @@ type Definition struct {
 	SLA *SLA
 	// Form lays out and checks a record type's fields (forms/).
 	Form *Form
+	// FieldSet is fields added to another app's record type (fields/).
+	FieldSet *FieldSet
 	// ScriptFile is Starlark that script steps and actions load (scripts/).
 	ScriptFile *ScriptFile
 	// Class is a kind of configuration item (classes/).
@@ -104,6 +106,7 @@ var definitionDirs = map[string]struct{ kind, unsupported string }{
 	"rules":         {kind: "rule"},
 	"workflows":     {kind: "workflow"},
 	"forms":         {kind: "form"},
+	"fields":        {kind: "fields"},
 	"classes":       {kind: "class"},
 	"relationships": {kind: "relationship"},
 	"catalog":       {kind: "catalog_item"},
@@ -384,10 +387,12 @@ func (b *Bundle) Compile() (*Compiled, error) {
 			return 0
 		case strings.HasPrefix(rel, "forms/"):
 			return 1
-		case strings.HasPrefix(rel, "catalog/"):
+		case strings.HasPrefix(rel, "fields/"):
 			return 2
+		case strings.HasPrefix(rel, "catalog/"):
+			return 3
 		}
-		return 3
+		return 4
 	}
 	sort.SliceStable(files, func(i, j int) bool { return rank(files[i].rel) < rank(files[j].rel) })
 
@@ -415,12 +420,16 @@ func (b *Bundle) Compile() (*Compiled, error) {
 			if d.Form != nil {
 				forms[d.Form.RecordType] = d.Form
 			}
+			if d.FieldSet != nil {
+				forms.addFieldSet(d.FieldSet)
+			}
 			if d.CatalogItem != nil {
 				forms.addItemFields(d.CatalogItem, f.display, &p)
 			}
 			defs = append(defs, *d)
 		}
 	}
+	checkFieldSets(m, defs, &p)
 	checkWorkflowStarts(defs, &p)
 	checkWorkflowCalls(defs, &p)
 	checkHTTPSteps(m, defs, &p)
@@ -494,6 +503,14 @@ func compileDefinition(kind, file string, data []byte, forms formSet, scripts ma
 		body, _ := json.Marshal(f)
 		sum := sha256.Sum256(body)
 		return &Definition{Kind: kind, Name: f.RecordType, File: file, Body: body, Checksum: hex.EncodeToString(sum[:]), Form: f}
+	case "fields":
+		fs := parseFieldSet(file, data, p)
+		if fs == nil {
+			return nil
+		}
+		body, _ := json.Marshal(fs)
+		sum := sha256.Sum256(body)
+		return &Definition{Kind: kind, Name: fs.RecordType, File: file, Body: body, Checksum: hex.EncodeToString(sum[:]), FieldSet: fs}
 	case "catalog_item":
 		it := parseCatalogItem(file, data, p)
 		if it == nil {

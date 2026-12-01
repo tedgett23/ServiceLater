@@ -155,6 +155,10 @@ type Form struct {
 	// TitleGiven marks a form that does not ask for the summary: a catalog item's, which works it out itself.
 	TitleGiven bool `json:"title_given,omitempty"`
 
+	// partial marks the stand-in for a type whose form another app provides: an app's own added fields (FieldSet)
+	// and nothing else, so what it does not have may still be on the installed form.
+	partial bool
+
 	byName map[string]*FormField
 }
 
@@ -719,6 +723,11 @@ func (f *Form) Field(name string) (FormField, bool) {
 	return FormField{}, false
 }
 
+func (f *Form) hasExtra(name string) bool {
+	_, ok := f.Extra(name)
+	return ok
+}
+
 // Extra finds an extra field the form declares.
 func (f *Form) Extra(name string) (*FormField, bool) {
 	fd, ok := f.byName[name]
@@ -983,6 +992,18 @@ func (fs formSet) fieldsUsed(recordType string, text []byte) expr.FieldTypes {
 		}
 	}
 	return out
+}
+
+// addFieldSet makes the app's added fields part of what its own definitions are compiled against: over its own form
+// for the type if it has one, else as a stand-in form of just those fields.
+func (fs formSet) addFieldSet(set *FieldSet) {
+	if base := fs[set.RecordType]; base != nil {
+		merged := WithFieldSets(base, []*FieldSet{set})
+		merged.partial = base.partial
+		fs[set.RecordType] = merged
+		return
+	}
+	fs[set.RecordType] = set.form()
 }
 
 // HasReadOnly reports whether any field can be read-only.

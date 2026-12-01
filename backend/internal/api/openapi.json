@@ -152,6 +152,29 @@
         },
         "type": "object"
       },
+      "AddedFields": {
+        "description": "The fields one app adds to a record type.",
+        "properties": {
+          "app": {
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "section": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "app",
+          "fields",
+          "section"
+        ],
+        "type": "object"
+      },
       "Affected": {
         "description": "An item trouble reaches.",
         "properties": {
@@ -3780,6 +3803,13 @@
       "FormDef": {
         "description": "A form as the editor changes it: the definition its file holds, and what the editor needs around it.",
         "properties": {
+          "added": {
+            "description": "The fields other apps add to the type: shown on every record of it, under their app's section, and not part of this form (their app changes them).",
+            "items": {
+              "$ref": "#/components/schemas/AddedFields"
+            },
+            "type": "array"
+          },
           "app": {
             "description": "The app the form is (or an edit would be) kept in.",
             "type": "string"
@@ -3855,6 +3885,7 @@
           }
         },
         "required": [
+          "added",
           "app",
           "builtin",
           "core_fields",

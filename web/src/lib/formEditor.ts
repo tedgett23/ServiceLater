@@ -42,6 +42,8 @@ export interface FormDefResponse {
 	edited_by?: string | null;
 	layers: string[];
 	core_fields: CoreFieldInfo[];
+	/** Fields other apps add to the type: on every record, in their app's section after this form's; changed in their app. */
+	added: { app: string; section: string; fields: string[] }[];
 	/** Records holding a value, by extra field name. */
 	values: Record<string, number>;
 	yaml: string;

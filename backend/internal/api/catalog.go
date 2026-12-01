@@ -86,7 +86,7 @@ func (h *handlers) getCatalogItem(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		out = catalogItemDetailDTO{catalogItemDTO: toCatalogItem(it), Description: it.Description, Form: toFormDTO(it.Form),
+		out = catalogItemDetailDTO{catalogItemDTO: toCatalogItem(it), Description: it.Description, Form: toFormDTO(h.apps.FormOf("request", it.Name)),
 			CanOrderForOthers: p.Perms.CanRecord(authz.Update, "request"), App: it.App}
 		return nil
 	}) {

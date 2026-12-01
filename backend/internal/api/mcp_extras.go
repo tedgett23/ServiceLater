@@ -191,7 +191,13 @@ const automationGuide = "# Writing ServiceLater automation\n\n" +
 	"| script | before, async | script (Starlark) |\n\n" +
 	"Fields set and record.update may set: title, description, priority, assignee_id, assignment_group (a group's name), " +
 	"resolution (incidents), risk and impact (changes), and a form's extra fields as fields.<name> (get_form). " +
-	"get_rule_options lists them with the app's templates and workflows.\n\n" +
+	"get_rule_options lists them with the app's templates and workflows. An app's rules and workflows read and set the " +
+	"extra fields of its own form for the record type, and those it adds to the type.\n\n" +
+	"An app adds fields to a record type another app owns with `fields/<type>.yaml`: `kind: fields`, `record_type`, " +
+	"`section` (the heading they are shown under, after the form's own sections), optional `create: true` (also asked " +
+	"when filing), and `fields` like a form's. Every name starts with the app's name with underscores " +
+	"(servicenow_sync_number in servicenow-sync); they cannot be required and there is no validate; the manifest needs " +
+	"records:update:<type>. They are on every record of the type, every catalog item's request included.\n\n" +
 	"A value is a literal (`2`, `\"text\"`, `true`) or an expression written with a leading `=` (`\"=record.title + ' (P1)'\"`).\n\n" +
 	"Lookups count records first: `lookups: {busy: {count: freeze_window, where: {ends_at: {gt: \"=now\"}}}}`, read as `lookups.busy`. " +
 	"Records can be filtered by an extra field of their type's form as `fields.<name>`: text and choice fields take eq, ne " +
