@@ -137,7 +137,12 @@ LEFT JOIN LATERAL (
 WHERE tt.retired_at IS NULL
   AND (sqlc.narg('types')::text[] IS NULL OR t.type = ANY(sqlc.narg('types')::text[]))
   AND (sqlc.narg('status')::text IS NULL OR t.status = sqlc.narg('status'))
-  AND (sqlc.narg('priority')::smallint IS NULL OR t.priority = sqlc.narg('priority'))
+  AND (sqlc.narg('priorities')::smallint[] IS NULL OR t.priority = ANY(sqlc.narg('priorities')::smallint[]))
+  AND (sqlc.narg('categories')::text[] IS NULL OR t.state_category = ANY(sqlc.narg('categories')::text[]))
+  AND (sqlc.narg('created_after')::timestamptz IS NULL OR t.created_at >= sqlc.narg('created_after'))
+  AND (sqlc.narg('created_before')::timestamptz IS NULL OR t.created_at < sqlc.narg('created_before'))
+  AND (sqlc.narg('updated_after')::timestamptz IS NULL OR t.updated_at >= sqlc.narg('updated_after'))
+  AND (sqlc.narg('updated_before')::timestamptz IS NULL OR t.updated_at < sqlc.narg('updated_before'))
   AND (sqlc.narg('assignee_id')::uuid IS NULL OR t.assignee_id = sqlc.narg('assignee_id'))
   AND (sqlc.narg('requester_id')::uuid IS NULL OR t.requester_id = sqlc.narg('requester_id'))
   AND (NOT sqlc.arg('open_only')::bool OR t.state_category IN ('open', 'waiting'))
@@ -149,9 +154,29 @@ WHERE tt.retired_at IS NULL
   AND (sqlc.narg('search')::text IS NULL OR t.title ILIKE '%' || sqlc.narg('search') || '%' ESCAPE '\')
   AND (NOT sqlc.arg('breached')::bool OR sla.breached)
   AND (sqlc.narg('fields')::jsonb IS NULL OR t.fields @> sqlc.narg('fields')::jsonb)
--- by_due: breached first, then the soonest due, then the rest newest first.
-ORDER BY CASE WHEN sqlc.arg('by_due')::bool THEN NOT COALESCE(sla.breached, false) END,
-         CASE WHEN sqlc.arg('by_due')::bool THEN sla.due_at END ASC NULLS LAST, t.created_at DESC, t.id DESC
+-- sort names one key (the handler checks it), descending when sort_desc; ties fall back to newest first.
+-- due: breached first, then the soonest due. field: an extra field's value (jsonb orders numbers as numbers).
+-- Text sorts by the database's collation, so tests must not compare it with Go's order.
+ORDER BY CASE WHEN sqlc.arg('sort')::text = 'due' THEN NOT COALESCE(sla.breached, false) END,
+         CASE WHEN sqlc.arg('sort') = 'due' THEN sla.due_at END ASC NULLS LAST,
+         CASE WHEN sqlc.arg('sort') = 'created' AND NOT sqlc.arg('sort_desc')::bool THEN t.created_at END ASC,
+         CASE WHEN sqlc.arg('sort') = 'updated' AND sqlc.arg('sort_desc') THEN t.updated_at END DESC,
+         CASE WHEN sqlc.arg('sort') = 'updated' AND NOT sqlc.arg('sort_desc') THEN t.updated_at END ASC,
+         CASE WHEN sqlc.arg('sort') = 'number' AND sqlc.arg('sort_desc') THEN t.number END DESC,
+         CASE WHEN sqlc.arg('sort') = 'number' AND NOT sqlc.arg('sort_desc') THEN t.number END ASC,
+         CASE WHEN sqlc.arg('sort') = 'priority' AND sqlc.arg('sort_desc') THEN t.priority END DESC,
+         CASE WHEN sqlc.arg('sort') = 'priority' AND NOT sqlc.arg('sort_desc') THEN t.priority END ASC,
+         CASE WHEN sqlc.arg('sort') IN ('status', 'title', 'requester', 'assignee', 'group', 'type') AND sqlc.arg('sort_desc') THEN
+              CASE sqlc.arg('sort') WHEN 'status' THEN (CASE t.state_category WHEN 'open' THEN '1' WHEN 'waiting' THEN '2' WHEN 'done' THEN '3' ELSE '4' END) || t.status
+                   WHEN 'title' THEN lower(t.title) WHEN 'requester' THEN lower(r.name) WHEN 'assignee' THEN lower(a.name)
+                   WHEN 'group' THEN lower(g.name) ELSE t.type END END DESC NULLS LAST,
+         CASE WHEN sqlc.arg('sort') IN ('status', 'title', 'requester', 'assignee', 'group', 'type') AND NOT sqlc.arg('sort_desc') THEN
+              CASE sqlc.arg('sort') WHEN 'status' THEN (CASE t.state_category WHEN 'open' THEN '1' WHEN 'waiting' THEN '2' WHEN 'done' THEN '3' ELSE '4' END) || t.status
+                   WHEN 'title' THEN lower(t.title) WHEN 'requester' THEN lower(r.name) WHEN 'assignee' THEN lower(a.name)
+                   WHEN 'group' THEN lower(g.name) ELSE t.type END END ASC NULLS LAST,
+         CASE WHEN sqlc.arg('sort') = 'field' AND sqlc.arg('sort_desc') THEN t.fields -> sqlc.arg('sort_field')::text END DESC NULLS LAST,
+         CASE WHEN sqlc.arg('sort') = 'field' AND NOT sqlc.arg('sort_desc') THEN t.fields -> sqlc.arg('sort_field') END ASC NULLS LAST,
+         t.created_at DESC, t.id DESC
 LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset');
 
 -- name: UpdateTask :one

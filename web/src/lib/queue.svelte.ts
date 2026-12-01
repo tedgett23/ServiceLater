@@ -1,7 +1,8 @@
 import { api } from './api';
 import { fetchCounts } from './counts';
 import { Latest } from './latest';
-import type { Ticket, TicketPage, User } from './types';
+import { defaultColumns, defaultLine, sortLabels } from './queueColumns';
+import type { Category, Ticket, TicketPage, User } from './types';
 import { canRecordAny } from './types';
 
 export type Filter = 'mine' | 'groups' | 'unassigned' | 'due' | 'open' | 'all';
@@ -24,6 +25,53 @@ export function queueViews(staff: boolean): { id: Filter; label: string }[] {
 }
 
 const STORE_KEY = 'sl.filter';
+const LAYOUT_KEY = 'queue.layout';
+
+/**
+ * A filter a person put on the queue, on top of the view. One of each kind (one per extra field). Dates are local
+ * calendar days, both ends included.
+ */
+export type QueueFilter =
+	| { kind: 'priority'; values: (1 | 2 | 3 | 4)[] }
+	| { kind: 'state'; values: Category[] }
+	| { kind: 'assignee' | 'group' | 'requester'; value: string; name: string }
+	| { kind: 'breached' }
+	| { kind: 'created' | 'updated'; after?: string; before?: string }
+	| { kind: 'field'; name: string; label: string; value: string; text: string };
+
+export const filterKey = (f: QueueFilter) => (f.kind === 'field' ? `field:${f.name}` : f.kind);
+
+/** How the queue is laid out and narrowed; kept in this browser. */
+interface Layout {
+	sort: string;
+	desc: boolean;
+	columns: string[];
+	line: string[];
+	filters: QueueFilter[];
+}
+
+function rememberedLayout(): Layout {
+	const fallback: Layout = { sort: 'created', desc: true, columns: [...defaultColumns], line: [...defaultLine], filters: [] };
+	try {
+		const v = JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? 'null');
+		if (!v || typeof v !== 'object') return fallback;
+		return {
+			sort: typeof v.sort === 'string' ? v.sort : fallback.sort,
+			desc: typeof v.desc === 'boolean' ? v.desc : fallback.desc,
+			columns: Array.isArray(v.columns) && v.columns.length ? v.columns.filter((c: unknown) => typeof c === 'string') : fallback.columns,
+			line: Array.isArray(v.line) ? v.line.filter((c: unknown) => typeof c === 'string') : fallback.line,
+			filters: Array.isArray(v.filters) ? v.filters.filter((f: unknown) => !!f && typeof f === 'object' && 'kind' in f) : []
+		};
+	} catch {
+		return fallback; // storage blocked or damaged: start from the defaults
+	}
+}
+
+/** A local calendar day (YYYY-MM-DD) as the instant it starts, `days` later. */
+function dayStart(day: string, days = 0): string {
+	const [y, m, d] = day.split('-').map(Number);
+	return new Date(y, m - 1, d + days).toISOString();
+}
 
 function remembered(): Filter | null {
 	try {
@@ -46,7 +94,16 @@ class Queue {
 	counts = $state<Partial<Record<Filter, number>>>({});
 	/** The app section the queue shows (its record types only), or null for everything (My work). */
 	app = $state<string | null>(null);
-	private types: string[] = [];
+	/** What the list is sorted by (GET /tickets?sort=) and which way. */
+	sort = $state('created');
+	desc = $state(true);
+	/** The table's columns, in order; and what the narrow list shows under each title. */
+	columns = $state<string[]>([...defaultColumns]);
+	line = $state<string[]>([...defaultLine]);
+	filters = $state<QueueFilter[]>([]);
+	/** The sort in force before the Due view put the list in SLA order, to go back to when leaving it. */
+	private beforeDue: { sort: string; desc: boolean } | null = null;
+	types = $state<string[]>([]);
 	private started = false;
 	private generation = 0;
 	private countTickets = new Latest();
@@ -55,6 +112,7 @@ class Queue {
 	start(user: User) {
 		if (this.started) return;
 		this.started = true;
+		Object.assign(this, rememberedLayout());
 		const saved = remembered();
 		const staff = canRecordAny(user, 'read');
 		const allowed: Filter[] = staff ? ['mine', 'groups', 'unassigned', 'due', 'open', 'all'] : ['open', 'all'];
@@ -76,7 +134,7 @@ class Queue {
 	}
 
 	private remember(f: Filter) {
-		this.filter = f;
+		this.applyView(f);
 		try {
 			localStorage.setItem(STORE_KEY, f);
 		} catch {
@@ -85,13 +143,78 @@ class Queue {
 	}
 
 	setFilter(f: Filter) {
-		this.filter = f;
+		this.applyView(f);
 		try {
 			localStorage.setItem(STORE_KEY, f);
 		} catch {
 			/* ignore */
 		}
 		void this.load();
+	}
+
+	/** The Due view lists by SLA; leaving it goes back to the order there was before. */
+	private applyView(f: Filter) {
+		if (f === 'due' && this.filter !== 'due' && this.sort !== 'due') {
+			this.beforeDue = { sort: this.sort, desc: this.desc };
+			this.sort = 'due';
+		} else if (f !== 'due' && this.filter === 'due' && this.sort === 'due') {
+			({ sort: this.sort, desc: this.desc } = this.beforeDue ?? { sort: 'created', desc: true });
+			this.beforeDue = null;
+		}
+		this.filter = f;
+		this.saveLayout();
+	}
+
+	private saveLayout() {
+		try {
+			const { sort, desc, columns, line, filters } = this;
+			localStorage.setItem(LAYOUT_KEY, JSON.stringify({ sort, desc, columns, line, filters }));
+		} catch {
+			/* ignore */
+		}
+	}
+
+	/** Sort by a key; the same key again turns it round. */
+	setSort(sort: string, desc?: boolean) {
+		this.desc = desc ?? (sort === this.sort ? !this.desc : sort === 'created' || sort === 'updated' || sort === 'number');
+		this.sort = sort;
+		this.beforeDue = null;
+		this.saveLayout();
+		void this.load();
+	}
+
+	sortLabel(): string {
+		return sortLabels[this.sort] ?? (this.sort.startsWith('fields.') ? this.sort.slice(7).replaceAll('_', ' ') : this.sort);
+	}
+
+	setColumns(columns: string[]) {
+		this.columns = columns;
+		this.saveLayout();
+	}
+
+	setLine(line: string[]) {
+		this.line = line;
+		this.saveLayout();
+	}
+
+	/** Add a filter, or replace the one of its kind. */
+	putFilter(f: QueueFilter) {
+		const key = filterKey(f);
+		const i = this.filters.findIndex((x) => filterKey(x) === key);
+		this.filters = i >= 0 ? this.filters.map((x, j) => (j === i ? f : x)) : [...this.filters, f];
+		this.saveLayout();
+		void this.load();
+	}
+
+	dropFilter(key: string) {
+		this.filters = this.filters.filter((x) => filterKey(x) !== key);
+		this.saveLayout();
+		void this.load();
+	}
+
+	/** A filter the view already decides (who it is assigned to on Mine), so it is shown but not sent. */
+	overridden(f: QueueFilter): boolean {
+		return (f.kind === 'assignee' && (this.filter === 'mine' || this.filter === 'unassigned')) || (f.kind === 'group' && this.filter === 'groups');
 	}
 
 	private query(offset: number) {
@@ -106,11 +229,43 @@ class Queue {
 			p.set('assignee', 'none');
 			p.set('open', 'true');
 		} else if (this.filter === 'due') {
-			// Open work by SLA: breached first, then the soonest due.
+			// Open work by SLA (the view starts sorted breached first, then the soonest due).
 			p.set('open', 'true');
-			p.set('sort', 'due');
 		} else if (this.filter === 'open') {
 			p.set('open', 'true');
+		}
+		p.set('sort', this.sort);
+		if (this.sort !== 'due') p.set('dir', this.desc ? 'desc' : 'asc');
+		for (const f of this.filters) {
+			if (this.overridden(f)) continue;
+			switch (f.kind) {
+				case 'priority':
+					if (f.values.length) p.set('priority', f.values.join(','));
+					break;
+				case 'state':
+					if (f.values.length) p.set('category', f.values.join(','));
+					break;
+				case 'assignee':
+					p.set('assignee', f.value);
+					break;
+				case 'group':
+					p.set('assignment_group', f.value);
+					break;
+				case 'requester':
+					p.set('requester', f.value);
+					break;
+				case 'breached':
+					p.set('breached', 'true');
+					break;
+				case 'created':
+				case 'updated':
+					if (f.after) p.set(`${f.kind}_after`, dayStart(f.after));
+					if (f.before) p.set(`${f.kind}_before`, dayStart(f.before, 1));
+					break;
+				case 'field':
+					p.set(`fields.${f.name}`, f.value);
+					break;
+			}
 		}
 		if (this.search.trim()) p.set('q', this.search.trim());
 		if (this.types.length) p.set('type', this.types.join(','));

@@ -30802,7 +30802,7 @@
     },
     "/api/v1/tickets": {
       "get": {
-        "description": "Type is one record type, or several separated by commas (an app section's). assignee and requester accept a user id or \"me\"; assignee also accepts \"none\". assignment_group accepts a group id, \"mine\" (any group the caller is in) or \"none\". open=true hides resolved and closed. breached=true keeps tickets with a breached SLA; sort=due lists those first, then the soonest SLA due time (newest first otherwise). fields.\u003cname\u003e=\u003cvalue\u003e keeps records whose extra field has that value: true and false match a yes/no field, anything else matches text or a choice exactly (fields.known_error=true lists known errors).",
+        "description": "Type is one record type, or several separated by commas (an app section's). assignee and requester accept a user id or \"me\"; assignee also accepts \"none\". assignment_group accepts a group id, \"mine\" (any group the caller is in) or \"none\". open=true hides resolved and closed; category keeps the state categories listed (open, waiting, done, closed, separated by commas). priority is 1 to 4, or several separated by commas. breached=true keeps tickets with a breached SLA. created_after/created_before and updated_after/ updated_before are RFC 3339 times (after is inclusive, before is not). fields.\u003cname\u003e=\u003cvalue\u003e keeps records whose extra field has that value: true and false match a yes/no field, anything else matches text or a choice exactly (fields.known_error=true lists known errors). sort is created (the default), updated, number, priority, status, title, requester, assignee, group, type, due (breached first, then the soonest SLA due time) or fields.\u003cname\u003e; dir is asc or desc, by default newest, highest number and most urgent first, and A to Z for text. Ties are newest first.",
         "operationId": "listTickets",
         "parameters": [
           {
@@ -30823,7 +30823,42 @@
             "in": "query",
             "name": "priority",
             "schema": {
-              "type": "integer"
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "category",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "created_after",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "created_before",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "updated_after",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "updated_before",
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -30857,13 +30892,6 @@
           {
             "in": "query",
             "name": "breached",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "sort",
             "schema": {
               "type": "string"
             }

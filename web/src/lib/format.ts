@@ -41,3 +41,10 @@ export function bytes(n: number): string {
 	}
 	return `${v >= 10 ? Math.round(v) : Math.round(v * 10) / 10} ${units[i]}`;
 }
+
+/** A date for a table cell: Oct 23, with the year when it is not this one. */
+export function shortDate(iso: string): string {
+	const d = new Date(iso);
+	const sameYear = d.getFullYear() === new Date().getFullYear();
+	return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: sameYear ? undefined : 'numeric' });
+}

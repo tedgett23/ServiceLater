@@ -3,11 +3,12 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import Signal from '$lib/components/Signal.svelte';
-	import Status from '$lib/components/Status.svelte';
+	import QueueCell from '$lib/components/QueueCell.svelte';
+	import QueueTools from '$lib/components/QueueTools.svelte';
 	import { clock } from '$lib/clock.svelte';
-	import { age, span } from '$lib/format';
-	import Avatar from '$lib/components/Avatar.svelte';
+	import { age, when } from '$lib/format';
 	import { queue, queueViews } from '$lib/queue.svelte';
+	import { columnsFor, ensureColumnForms, type Column } from '$lib/queueColumns';
 	import { sections, startNew } from '$lib/sections.svelte';
 	import { canRecordAny, type Ticket } from '$lib/types';
 	import { ui } from '$lib/ui.svelte';
@@ -41,15 +42,14 @@
 	});
 	$effect(() => clock.watch());
 
-	/** A row's SLA, for open work only: breached in red, otherwise how long until the soonest clock is due. */
-	function sla(t: Ticket, now: number): { text: string; tone: string } | null {
-		if (t.state_category !== 'open' && t.state_category !== 'waiting') return null;
-		if (t.sla_breached) return { text: 'SLA breached', tone: 'bad' };
-		if (!t.sla_due_at) return null;
-		const left = new Date(t.sla_due_at).getTime() - now;
-		if (left <= 60_000) return { text: 'Due now', tone: 'soon' };
-		return { text: `Due in ${span(left).split(' ')[0]}`, tone: left < 3_600_000 ? 'soon' : '' };
-	}
+	// What can be shown: the core columns and the extra fields of the forms of the types listed.
+	$effect(() => void ensureColumnForms(queue.types));
+	const columns = $derived(columnsFor(queue.types));
+	const byId = (ids: string[]) => ids.map((id) => columns.find((c) => c.id === id)).filter((c): c is Column => !!c);
+	const tableColumns = $derived(byId(queue.columns));
+	/** The narrow row's second line, and what sits at its right (the team, then the person). */
+	const lineColumns = $derived(byId(queue.line).filter((c) => c.id !== 'group' && c.id !== 'assignee' && c.id !== 'title'));
+	const ownerColumns = $derived(byId(queue.line).filter((c) => c.id === 'group' || c.id === 'assignee'));
 
 	const detailOpen = $derived(!!page.params.id);
 	// A bare number in the address is an incident's (links from before there were several types).
@@ -58,6 +58,48 @@
 		page.params.id === t.id ||
 		(t.type === 'incident' && page.params.id === String(t.number));
 
+	/**
+	 * On a wide screen the queue is a table while no record is open. Opening one folds it into the narrow list beside
+	 * the record; closing it (Close, the expand button or Escape) unfolds it again. The table returns only once the
+	 * list has finished widening, so its columns never squeeze through the animation.
+	 */
+	let wide = $state(true);
+	let settled = $state(true);
+	const showTable = $derived(wide && !detailOpen && settled);
+	onMount(() => {
+		const mq = window.matchMedia('(min-width: 62rem)');
+		const set = () => (wide = mq.matches);
+		set();
+		mq.addEventListener('change', set);
+		return () => mq.removeEventListener('change', set);
+	});
+	let settleTimer: ReturnType<typeof setTimeout>;
+	$effect(() => {
+		clearTimeout(settleTimer);
+		if (detailOpen) {
+			settled = false;
+			return;
+		}
+		const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+		settleTimer = setTimeout(() => (settled = true), still ? 0 : 320);
+		return () => clearTimeout(settleTimer);
+	});
+	const listHref = $derived(queue.app ? `/tickets?app=${encodeURIComponent(queue.app)}` : '/tickets');
+	function unfold() {
+		void goto(listHref, { keepFocus: false, noScroll: true });
+	}
+
+	/** The narrow row's date follows the order: when it was created while sorted by that, else when it last changed. */
+	const byCreated = $derived(queue.sort === 'created');
+	const dateOf = (t: Ticket) => (byCreated ? t.created_at : t.updated_at);
+
+	function sortBy(c: Column) {
+		queue.setSort(c.sort, c.sort === queue.sort ? !queue.desc : c.desc);
+	}
+	const arrow = (c: Column) => (queue.sort !== c.sort ? '' : c.sort === 'due' ? '↓' : queue.desc ? '↓' : '↑');
+	/** Grid tracks for the table: the title takes the room left, everything else its content (capped per cell). */
+	const tracks = $derived(tableColumns.map((c) => (c.id === 'title' ? 'minmax(14rem, 1fr)' : 'max-content')).join(' '));
+
 	let searchBox: HTMLInputElement;
 	let timer: ReturnType<typeof setTimeout>;
 	function onSearch() {
@@ -65,12 +107,14 @@
 		timer = setTimeout(() => queue.load(), 200);
 	}
 
-	// j/k move through the queue, c creates, / searches. Ignored while typing or in a dialog.
+	// j/k move through the queue, c creates, / searches, Escape closes the record. Ignored while typing or in a dialog.
 	function onKey(e: KeyboardEvent) {
 		if (e.metaKey || e.ctrlKey || e.altKey) return;
 		const el = e.target as HTMLElement;
-		if (el.closest('input, textarea, select, dialog, [contenteditable]')) return;
-		if (e.key === 'c') {
+		if (el.closest('input, textarea, select, dialog, [contenteditable], [role=dialog]')) return;
+		if (e.key === 'Escape') {
+			if (!e.defaultPrevented && detailOpen && wide) unfold();
+		} else if (e.key === 'c') {
 			e.preventDefault();
 			startNew(section);
 		} else if (e.key === '/') {
@@ -97,20 +141,28 @@
 <svelte:window onkeydown={onKey} />
 <svelte:head><title>{section?.label ?? 'Tickets'} – ServiceLater</title></svelte:head>
 
-<div class="split" class:detail-open={detailOpen}>
+<div class="split" class:detail-open={detailOpen} class:table-mode={!detailOpen}>
 	<section class="queue" aria-label="Ticket queue">
 		<div class="tools">
-			<h2>{viewLabel}</h2>
-			<input
-				bind:this={searchBox}
-				bind:value={queue.search}
-				oninput={onSearch}
-				onkeydown={(e) => e.key === 'Escape' && searchBox.blur()}
-				type="search"
-				class="select"
-				placeholder="Search titles"
-				aria-label="Search ticket titles"
-			/>
+			<div class="toprow">
+				<h2>{viewLabel}</h2>
+				<input
+					bind:this={searchBox}
+					bind:value={queue.search}
+					oninput={onSearch}
+					onkeydown={(e) => e.key === 'Escape' && searchBox.blur()}
+					type="search"
+					class="select"
+					placeholder="Search titles"
+					aria-label="Search ticket titles"
+				/>
+				{#if wide && detailOpen}
+					<a class="expand" href={listHref} title="Expand the list (Esc)" aria-label="Expand the list">
+						<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4v12M17 4v12M7 10h6M7 10l2.5-2.5M7 10l2.5 2.5M13 10l-2.5-2.5M13 10l-2.5 2.5" /></svg>
+					</a>
+				{/if}
+				<QueueTools {columns} {staff} folded={!showTable} />
+			</div>
 			<!-- The views live in the navigation at the left; here only when that is collapsed or on a phone. -->
 			<div class="filters" role="group" aria-label="Show">
 				{#each filters as f (f.id)}
@@ -128,6 +180,8 @@
 				<div class="msg">
 					{#if queue.search}
 						<p>No tickets match “{queue.search}”.</p>
+					{:else if queue.filters.length}
+						<p>Nothing matches the filters.</p>
 					{:else if staff}
 						<p>Nothing here. The queue is clear.</p>
 					{:else}
@@ -137,38 +191,46 @@
 				</div>
 			{/if}
 
-			<ul>
-				{#each queue.items as t (t.id)}
-					<li>
-						<a id="row-{t.id}" class="row" class:active={isActive(t)} href="/tickets/{t.reference}" aria-current={isActive(t) ? 'page' : undefined}>
-							<Signal priority={t.priority} />
-							<span class="title">{t.title}</span>
-							<time class="age" datetime={t.updated_at}>{age(t.updated_at)}</time>
-							<span class="sub">
-								<span class="ref">{t.reference}</span>
-								<Status status={t.status} category={t.state_category} type={t.type} />
-								{#if sla(t, clock.now)}
-									{@const s = sla(t, clock.now)!}
-									<span class="sla {s.tone}">{s.text}</span>
-								{/if}
-								<span class="who"><span class="sr-only">Requested by </span>{t.requester_name}</span>
-							</span>
-							<span class="owner">
-								{#if t.assignment_group_name}
-									<span class="group"><span class="sr-only">Group </span>{t.assignment_group_name}</span>
-								{/if}
-								{#if t.assignee_name}
-									<span class="assignee" title="Assigned to {t.assignee_name}">
-										<Avatar name={t.assignee_name} size="sm" /><span class="sr-only">Assigned to {t.assignee_name}</span>
-									</span>
-								{:else if t.state_category === 'open' || t.state_category === 'waiting'}
-									<span class="assignee unassigned">Unassigned</span>
-								{/if}
-							</span>
-						</a>
-					</li>
-				{/each}
-			</ul>
+			{#if showTable}
+				<div class="table" style:grid-template-columns={tracks}>
+					<div class="thead" role="group" aria-label="Sort by">
+						{#each tableColumns as c (c.id)}
+							<button class="th" class:sorted={queue.sort === c.sort} onclick={() => sortBy(c)} title="Sort by {c.label.toLowerCase()}">
+								{c.label}{#if arrow(c)}<span class="arrow" aria-hidden="true">{arrow(c)}</span><span class="sr-only">, sorted</span>{/if}
+							</button>
+						{/each}
+					</div>
+					<ul class="tbody">
+						{#each queue.items as t (t.id)}
+							<li>
+								<a id="row-{t.id}" class="row cells" href="/tickets/{t.reference}">
+									{#each tableColumns as c (c.id)}
+										<span class="td" class:title-cell={c.id === 'title'}><QueueCell {t} {c} /></span>
+									{/each}
+								</a>
+							</li>
+						{/each}
+					</ul>
+				</div>
+			{:else}
+				<ul>
+					{#each queue.items as t (t.id)}
+						<li>
+							<a id="row-{t.id}" class="row" class:active={isActive(t)} href="/tickets/{t.reference}" aria-current={isActive(t) ? 'page' : undefined}>
+								<Signal priority={t.priority} />
+								<span class="title">{t.title}</span>
+								<time class="age" datetime={dateOf(t)} title="{byCreated ? 'Created' : 'Updated'} {when(dateOf(t))}">{age(dateOf(t))}</time>
+								<span class="sub">
+									{#each lineColumns as c (c.id)}<QueueCell {t} {c} compact />{/each}
+								</span>
+								<span class="owner">
+									{#each ownerColumns as c (c.id)}<QueueCell {t} {c} compact />{/each}
+								</span>
+							</a>
+						</li>
+					{/each}
+				</ul>
+			{/if}
 
 			{#if queue.loading}
 				<p class="msg quiet-msg" aria-live="polite">Loading…</p>
@@ -180,49 +242,121 @@
 	</section>
 
 	<section class="pane" aria-label="Ticket">
+		{#if wide && detailOpen}
+			<!-- An icon, not the word: "Close" is also a move that closes the record. -->
+			<a class="close" href={listHref} title="Back to the full list (Esc)" aria-label="Back to the full list">
+				<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" /></svg>
+			</a>
+		{/if}
 		{@render children()}
 	</section>
 </div>
 
 <style>
+	/* The queue and the record side by side. With no record open the queue takes the whole width (the table); opening
+	   one slides it to a column beside it. */
 	.split {
 		height: 100%;
-		display: grid;
-		grid-template-columns: minmax(20rem, 26.5rem) 1fr;
+		display: flex;
+		overflow: hidden;
 	}
 	.queue {
+		flex: 0 0 26.5rem;
 		display: flex;
 		flex-direction: column;
+		min-width: 0;
 		min-height: 0;
+		position: relative;
 		background: var(--ground);
 		border-right: 1px solid var(--rule);
+		transition: flex-basis 0.3s cubic-bezier(0.3, 0.7, 0.2, 1);
+	}
+	.table-mode .queue {
+		flex-basis: 100%;
+		border-right: 0;
 	}
 	.pane {
+		flex: 1 1 0;
 		min-width: 0;
 		min-height: 0;
 		overflow-y: auto;
+		position: relative;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.queue {
+			transition: none;
+		}
 	}
 
 	.tools {
+		position: relative; /* the Sort, Filter and Fields menus hang from it */
 		display: grid;
-		grid-template-columns: auto minmax(0, 1fr);
-		align-items: center;
-		gap: 0.6rem 0.9rem;
+		gap: 0.6rem;
 		padding: 0.6rem 1rem;
 		min-height: 3.25rem;
 		border-bottom: 1px solid var(--rule);
+	}
+	.toprow {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.5rem 0.6rem;
 	}
 	.tools h2 {
 		font-size: 0.9375rem;
 		font-weight: 650;
 		white-space: nowrap;
+		margin-right: 0.3rem;
 	}
 	.tools input {
+		flex: 1 1 9rem;
 		min-height: 2rem;
 		padding-block: 0.25rem;
 	}
+	.table-mode .tools input {
+		flex: 0 1 20rem;
+		margin-right: auto;
+	}
+	.expand {
+		display: grid;
+		place-items: center;
+		width: 2rem;
+		height: 2rem;
+		border-radius: 7px;
+		color: var(--ink-2);
+	}
+	.expand:hover {
+		background: var(--hover);
+		color: var(--ink);
+	}
+	.expand svg,
+	.close svg {
+		pointer-events: none;
+		width: 1.05rem;
+		height: 1.05rem;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.6;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
+	.close {
+		position: absolute;
+		z-index: 2;
+		top: 0.75rem;
+		right: 1rem;
+		display: grid;
+		place-items: center;
+		width: 2rem;
+		height: 2rem;
+		border-radius: 7px;
+		color: var(--ink-2);
+	}
+	.close:hover {
+		background: var(--hover);
+		color: var(--ink);
+	}
 	.filters {
-		grid-column: 1 / -1;
 		display: none;
 		gap: 0.125rem;
 		overflow-x: auto; /* a last resort on the narrowest phones; the labels never wrap */
@@ -257,9 +391,6 @@
 		.tools h2 {
 			display: none;
 		}
-		.tools {
-			grid-template-columns: minmax(0, 1fr);
-		}
 	}
 	/* Six views must fit a phone without scrolling. */
 	@media (max-width: 26rem) {
@@ -274,7 +405,7 @@
 	.list {
 		flex: 1;
 		min-height: 0;
-		overflow-y: auto;
+		overflow: auto;
 	}
 	ul {
 		list-style: none;
@@ -285,7 +416,73 @@
 		border-bottom: 1px solid color-mix(in srgb, var(--rule) 70%, transparent);
 	}
 
-	.row {
+	/* The table: one grid, its header and rows sharing the columns (subgrid), so cells line up like a table's while
+	   each row stays a link. */
+	.table {
+		display: grid;
+		width: max-content;
+		min-width: 100%;
+		font-size: 0.8125rem;
+	}
+	.thead,
+	.tbody,
+	.tbody li,
+	.cells {
+		grid-column: 1 / -1;
+		display: grid;
+		grid-template-columns: subgrid;
+	}
+	.thead {
+		position: sticky;
+		top: 0;
+		z-index: 1;
+		background: var(--ground);
+		border-bottom: 1px solid var(--rule);
+	}
+	.th {
+		display: flex;
+		align-items: center;
+		gap: 0.3rem;
+		padding: 0.5rem 0.75rem;
+		border: 0;
+		background: none;
+		color: var(--ink-2);
+		font: inherit;
+		font-weight: 550;
+		text-align: left;
+		white-space: nowrap;
+		cursor: pointer;
+	}
+	.th:hover {
+		color: var(--ink);
+		background: var(--hover);
+	}
+	.th.sorted {
+		color: var(--ink);
+	}
+	.arrow {
+		color: var(--blue);
+	}
+	.cells {
+		align-items: center;
+		text-decoration: none;
+		color: var(--ink-2);
+	}
+	.cells:hover {
+		background: var(--hover);
+	}
+	.td {
+		max-width: 16rem;
+		padding: 0.6rem 0.75rem;
+		overflow: hidden;
+	}
+	.td.title-cell {
+		max-width: none;
+		display: grid;
+	}
+
+	/* The narrow list: two lines a record. */
+	.row:not(.cells) {
 		display: grid;
 		grid-template-columns: 1.1rem minmax(0, 1fr) auto;
 		grid-template-areas:
@@ -297,7 +494,7 @@
 		padding: 0.65rem 1rem;
 		text-decoration: none;
 	}
-	.row:hover {
+	.row:not(.cells):hover {
 		background: var(--hover);
 	}
 	.row.active {
@@ -321,6 +518,7 @@
 		font-size: 0.75rem;
 		color: var(--ink-2);
 	}
+	/* The second line never runs into the team and person at its right: it gives way, last parts first. */
 	.sub {
 		grid-area: sub;
 		display: flex;
@@ -329,30 +527,13 @@
 		font-size: 0.78rem;
 		color: var(--ink-2);
 		min-width: 0;
-	}
-	.ref {
-		font: 500 0.72rem var(--font-mono);
-		white-space: nowrap;
-	}
-	.sla {
-		white-space: nowrap;
-	}
-	/* Yellow: due within the hour. Red: missed. */
-	.sla.soon {
-		padding: 0 0.35rem;
-		background: var(--marker-soft);
-		color: var(--marker-ink);
-		font-weight: 600;
-		border-radius: 5px;
-	}
-	.sla.bad {
-		color: var(--red);
-		font-weight: 600;
-	}
-	.who {
 		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+	}
+	.sub > :global(*) {
+		flex: none;
+	}
+	.sub > :global(*:last-child) {
+		flex: 0 1 auto;
 		min-width: 0;
 	}
 	.owner {
@@ -362,28 +543,9 @@
 		justify-content: flex-end;
 		gap: 0.5rem;
 		min-width: 0;
+		max-width: 11rem;
 		font-size: 0.78rem;
 		color: var(--ink-2);
-	}
-	/* The team, quieter than the person, beside them on the right. */
-	.group {
-		max-width: 8rem;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-	.assignee {
-		display: inline-flex;
-		white-space: nowrap;
-	}
-	/* Highlighter, so unowned work stands out in a scan. */
-	.assignee.unassigned {
-		padding: 0 0.4rem;
-		background: var(--marker-soft);
-		color: var(--marker-ink);
-		font-size: 0.7rem;
-		font-weight: 600;
-		border-radius: 5px;
 	}
 
 	.msg {
@@ -410,17 +572,17 @@
 		height: 1px;
 	}
 
-	/* Narrow screens: one pane at a time. */
+	/* Narrow screens: one pane at a time, and never the table. */
 	@media (max-width: 62rem) {
-		.split {
-			grid-template-columns: 1fr;
+		.queue,
+		.table-mode .queue {
+			flex-basis: 100%;
+			border-right: 0;
+			transition: none;
 		}
 		.split.detail-open .queue,
 		.split:not(.detail-open) .pane {
 			display: none;
-		}
-		.queue {
-			border-right: 0;
 		}
 	}
 </style>

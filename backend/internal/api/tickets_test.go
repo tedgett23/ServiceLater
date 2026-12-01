@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -453,5 +455,74 @@ func TestAChangeFinishesWhenTheClientGoesAway(t *testing.T) {
 	send("PATCH", "/api/v1/tickets/"+tk.ID, `{"priority":1}`)
 	if got := decodeBody[struct{ Priority int }](t, agent.do(h, "GET", "/api/v1/tickets/"+tk.ID, "")); got.Priority != 1 {
 		t.Errorf("the change was lost when its client went away: priority %d", got.Priority)
+	}
+}
+
+// The queue sorts by any of its columns, either way, and filters by priorities, state categories and dates.
+func TestTheQueueSortsAndFilters(t *testing.T) {
+	h, pool := setup(t)
+	admin := newActor(t, h, pool, "boss@x.test", "admin")
+	agent := newActor(t, h, pool, "agent@x.test", "agent")
+	g := decodeBody[struct{ ID string }](t, admin.do(h, "POST", "/api/v1/groups", `{"name":"network"}`))
+	expect(t, admin.do(h, "PUT", "/api/v1/groups/"+g.ID+"/members/"+agent.id, ""), 204, "joining the group")
+	file := func(title string, priority int, days int) string {
+		t.Helper()
+		w := agent.do(h, "POST", "/api/v1/tickets", fmt.Sprintf(`{"title":%q,"priority":%d}`, title, priority))
+		expect(t, w, 201, "filing "+title)
+		id := decodeBody[struct{ ID string }](t, w).ID
+		if _, err := pool.Exec(context.Background(), `UPDATE tasks SET created_at = now() - make_interval(days => $2) WHERE id = $1`, id, days); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	// Filed in this order (numbers rise), but created on other days, so number and created order differ.
+	file("bravo", 2, 1)
+	alpha := file("alpha", 4, 3)
+	charlie := file("charlie", 1, 2)
+	expect(t, agent.do(h, "PATCH", "/api/v1/tickets/"+alpha, `{"assignment_group_id":"`+g.ID+`"}`), 200, "routing alpha")
+	expect(t, agent.do(h, "PATCH", "/api/v1/tickets/"+charlie, `{"assignee_id":"`+agent.id+`"}`), 200, "taking charlie")
+	expect(t, agent.do(h, "POST", "/api/v1/tickets/"+charlie+"/transitions", `{"to":"in_progress"}`), 200, "starting charlie")
+	expect(t, agent.do(h, "PATCH", "/api/v1/tickets/"+charlie, `{"resolution":"Fixed."}`), 200, "noting the fix")
+	expect(t, agent.do(h, "POST", "/api/v1/tickets/"+charlie+"/transitions", `{"to":"resolved"}`), 200, "resolving charlie")
+
+	titles := func(query string) string {
+		t.Helper()
+		w := agent.do(h, "GET", "/api/v1/tickets?"+query, "")
+		expect(t, w, 200, query)
+		var out []string
+		for _, it := range decodeBody[struct{ Items []struct{ Title string } }](t, w).Items {
+			out = append(out, it.Title)
+		}
+		return strings.Join(out, " ")
+	}
+	for query, want := range map[string]string{
+		"":                       "bravo charlie alpha", // newest created first
+		"sort=created&dir=asc":   "alpha charlie bravo",
+		"sort=number":            "charlie alpha bravo",
+		"sort=number&dir=asc":    "bravo alpha charlie",
+		"sort=priority":          "charlie bravo alpha", // most urgent first
+		"sort=priority&dir=desc": "alpha bravo charlie",
+		"sort=title":             "alpha bravo charlie",
+		"sort=title&dir=desc":    "charlie bravo alpha",
+		"sort=updated":           "charlie alpha bravo", // the last changed first
+		"sort=group":             "alpha bravo charlie", // the ungrouped last, newest first
+		"sort=status":            "bravo alpha charlie", // open first; resolved (done) after
+		"priority=1,2":           "bravo charlie",
+		"category=done":          "charlie",
+		"category=open,waiting":  "bravo alpha",
+		"created_after=" + url.QueryEscape(time.Now().Add(-50*time.Hour).Format(time.RFC3339)):  "bravo charlie",
+		"created_before=" + url.QueryEscape(time.Now().Add(-50*time.Hour).Format(time.RFC3339)): "alpha",
+		"updated_after=" + url.QueryEscape(time.Now().Add(time.Hour).Format(time.RFC3339)):      "",
+	} {
+		if got := titles(query); got != want {
+			t.Errorf("%q lists %q, want %q", query, got, want)
+		}
+	}
+	// No record here has the field: the order falls back to newest first.
+	if got := titles("sort=fields.category&dir=desc"); got != "bravo charlie alpha" {
+		t.Errorf("sorting by an extra field no record has: %q", got)
+	}
+	for _, bad := range []string{"sort=colour", "sort=title&dir=up", "sort=fields.Bad-Name", "priority=5", "priority=1,x", "category=gone", "created_after=yesterday"} {
+		expect(t, agent.do(h, "GET", "/api/v1/tickets?"+bad, ""), 400, bad)
 	}
 }

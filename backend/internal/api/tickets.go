@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -297,13 +298,18 @@ func (h *handlers) countTickets(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// GET /tickets?type=&status=&priority=&assignee=&requester=&assignment_group=&q=&breached=&sort=&limit=&offset=
+// GET /tickets?type=&status=&priority=&category=&assignee=&requester=&assignment_group=&q=&breached=&created_after=&created_before=&updated_after=&updated_before=&sort=&dir=&limit=&offset=
 // type is one record type, or several separated by commas (an app section's). assignee and requester accept a user
 // id or "me"; assignee also accepts "none". assignment_group accepts a group id,
-// "mine" (any group the caller is in) or "none". open=true hides resolved and closed. breached=true keeps tickets with
-// a breached SLA; sort=due lists those first, then the soonest SLA due time (newest first otherwise).
+// "mine" (any group the caller is in) or "none". open=true hides resolved and closed; category keeps the state
+// categories listed (open, waiting, done, closed, separated by commas). priority is 1 to 4, or several separated by
+// commas. breached=true keeps tickets with a breached SLA. created_after/created_before and updated_after/
+// updated_before are RFC 3339 times (after is inclusive, before is not).
 // fields.<name>=<value> keeps records whose extra field has that value: true and false match a yes/no field, anything
 // else matches text or a choice exactly (fields.known_error=true lists known errors).
+// sort is created (the default), updated, number, priority, status, title, requester, assignee, group, type, due
+// (breached first, then the soonest SLA due time) or fields.<name>; dir is asc or desc, by default newest, highest
+// number and most urgent first, and A to Z for text. Ties are newest first.
 func (h *handlers) listTickets(w http.ResponseWriter, r *http.Request) {
 	qs := r.URL.Query()
 	var args dbgen.ListTicketsParams
@@ -328,12 +334,34 @@ func (h *handlers) listTickets(w http.ResponseWriter, r *http.Request) {
 		args.Types = types
 	}
 	if s := qs.Get("priority"); s != "" {
-		n, err := strconv.ParseInt(s, 10, 16)
-		if err != nil || n < 1 || n > 4 {
-			writeError(w, http.StatusBadRequest, "priority must be 1 to 4")
-			return
+		for _, v := range strings.Split(s, ",") {
+			n, err := strconv.ParseInt(v, 10, 16)
+			if err != nil || n < 1 || n > 4 {
+				writeError(w, http.StatusBadRequest, "priority must be 1 to 4, or several separated by commas")
+				return
+			}
+			args.Priorities = append(args.Priorities, int16(n))
 		}
-		args.Priority = pgtype.Int2{Int16: int16(n), Valid: true}
+	}
+	if s := qs.Get("category"); s != "" {
+		for _, v := range strings.Split(s, ",") {
+			if !slices.Contains(stateCategories, v) {
+				writeError(w, http.StatusBadRequest, "category must be open, waiting, done or closed, or several separated by commas")
+				return
+			}
+			args.Categories = append(args.Categories, v)
+		}
+	}
+	for name, dst := range map[string]*pgtype.Timestamptz{"created_after": &args.CreatedAfter, "created_before": &args.CreatedBefore,
+		"updated_after": &args.UpdatedAfter, "updated_before": &args.UpdatedBefore} {
+		if s := qs.Get(name); s != "" {
+			at, err := time.Parse(time.RFC3339, s)
+			if err != nil {
+				writeError(w, http.StatusBadRequest, name+" must be an RFC 3339 time")
+				return
+			}
+			*dst = pgtype.Timestamptz{Time: at, Valid: true}
+		}
 	}
 	if s := qs.Get("limit"); s != "" {
 		n, err := strconv.ParseInt(s, 10, 32)
@@ -356,12 +384,8 @@ func (h *handlers) listTickets(w http.ResponseWriter, r *http.Request) {
 	}
 	args.OpenOnly = qs.Get("open") == "true"
 	args.Breached = qs.Get("breached") == "true"
-	switch qs.Get("sort") {
-	case "", "created":
-	case "due":
-		args.ByDue = true
-	default:
-		writeError(w, http.StatusBadRequest, `sort must be "due" or "created"`)
+	if !listSort(qs, &args) {
+		writeError(w, http.StatusBadRequest, `sort must be created, updated, number, priority, status, title, requester, assignee, group, type, due or fields.<name>, and dir asc or desc`)
 		return
 	}
 	p, _ := auth.PrincipalFrom(r.Context())
@@ -424,6 +448,37 @@ func (h *handlers) listTickets(w http.ResponseWriter, r *http.Request) {
 		items[i].OpenIncidents, items[i].LinkedChanges = t.OpenIncidents, t.LinkedChanges
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "limit": limit, "offset": args.Offset, "has_more": more})
+}
+
+var stateCategories = []string{"open", "waiting", "done", "closed"}
+
+// listSort reads sort and dir into the list query's arguments, or reports that they name nothing it knows.
+func listSort(qs url.Values, args *dbgen.ListTicketsParams) bool {
+	sort := qs.Get("sort")
+	switch {
+	case sort == "":
+		sort = "created"
+	case strings.HasPrefix(sort, "fields."):
+		if args.SortField = strings.TrimPrefix(sort, "fields."); !fieldNameRE.MatchString(args.SortField) {
+			return false
+		}
+		sort = "field"
+	case !slices.Contains([]string{"created", "updated", "number", "priority", "status", "title", "requester", "assignee", "group", "type", "due"}, sort):
+		return false
+	}
+	args.Sort = sort
+	// Newest, the highest number and the most urgent (priority 1) first; text A to Z.
+	args.SortDesc = sort == "created" || sort == "updated" || sort == "number"
+	switch qs.Get("dir") {
+	case "":
+	case "asc":
+		args.SortDesc = false
+	case "desc":
+		args.SortDesc = true
+	default:
+		return false
+	}
+	return true
 }
 
 var fieldNameRE = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)

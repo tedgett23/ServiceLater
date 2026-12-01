@@ -987,40 +987,70 @@ LEFT JOIN LATERAL (
 WHERE tt.retired_at IS NULL
   AND ($1::text[] IS NULL OR t.type = ANY($1::text[]))
   AND ($2::text IS NULL OR t.status = $2)
-  AND ($3::smallint IS NULL OR t.priority = $3)
-  AND ($4::uuid IS NULL OR t.assignee_id = $4)
-  AND ($5::uuid IS NULL OR t.requester_id = $5)
-  AND (NOT $6::bool OR t.state_category IN ('open', 'waiting'))
-  AND (NOT $7::bool OR t.assignee_id IS NULL)
-  AND ($8::uuid IS NULL OR t.assignment_group_id = $8)
-  AND (NOT $9::bool OR t.assignment_group_id IS NULL)
-  AND (NOT $10::bool OR t.assignment_group_id IN
+  AND ($3::smallint[] IS NULL OR t.priority = ANY($3::smallint[]))
+  AND ($4::text[] IS NULL OR t.state_category = ANY($4::text[]))
+  AND ($5::timestamptz IS NULL OR t.created_at >= $5)
+  AND ($6::timestamptz IS NULL OR t.created_at < $6)
+  AND ($7::timestamptz IS NULL OR t.updated_at >= $7)
+  AND ($8::timestamptz IS NULL OR t.updated_at < $8)
+  AND ($9::uuid IS NULL OR t.assignee_id = $9)
+  AND ($10::uuid IS NULL OR t.requester_id = $10)
+  AND (NOT $11::bool OR t.state_category IN ('open', 'waiting'))
+  AND (NOT $12::bool OR t.assignee_id IS NULL)
+  AND ($13::uuid IS NULL OR t.assignment_group_id = $13)
+  AND (NOT $14::bool OR t.assignment_group_id IS NULL)
+  AND (NOT $15::bool OR t.assignment_group_id IN
        (SELECT m.group_id FROM group_members m WHERE m.user_id = app_current_user_id()))
-  AND ($11::text IS NULL OR t.title ILIKE '%' || $11 || '%' ESCAPE '\')
-  AND (NOT $12::bool OR sla.breached)
-  AND ($13::jsonb IS NULL OR t.fields @> $13::jsonb)
-ORDER BY CASE WHEN $14::bool THEN NOT COALESCE(sla.breached, false) END,
-         CASE WHEN $14::bool THEN sla.due_at END ASC NULLS LAST, t.created_at DESC, t.id DESC
-LIMIT $16 OFFSET $15
+  AND ($16::text IS NULL OR t.title ILIKE '%' || $16 || '%' ESCAPE '\')
+  AND (NOT $17::bool OR sla.breached)
+  AND ($18::jsonb IS NULL OR t.fields @> $18::jsonb)
+ORDER BY CASE WHEN $19::text = 'due' THEN NOT COALESCE(sla.breached, false) END,
+         CASE WHEN $19 = 'due' THEN sla.due_at END ASC NULLS LAST,
+         CASE WHEN $19 = 'created' AND NOT $20::bool THEN t.created_at END ASC,
+         CASE WHEN $19 = 'updated' AND $20 THEN t.updated_at END DESC,
+         CASE WHEN $19 = 'updated' AND NOT $20 THEN t.updated_at END ASC,
+         CASE WHEN $19 = 'number' AND $20 THEN t.number END DESC,
+         CASE WHEN $19 = 'number' AND NOT $20 THEN t.number END ASC,
+         CASE WHEN $19 = 'priority' AND $20 THEN t.priority END DESC,
+         CASE WHEN $19 = 'priority' AND NOT $20 THEN t.priority END ASC,
+         CASE WHEN $19 IN ('status', 'title', 'requester', 'assignee', 'group', 'type') AND $20 THEN
+              CASE $19 WHEN 'status' THEN (CASE t.state_category WHEN 'open' THEN '1' WHEN 'waiting' THEN '2' WHEN 'done' THEN '3' ELSE '4' END) || t.status
+                   WHEN 'title' THEN lower(t.title) WHEN 'requester' THEN lower(r.name) WHEN 'assignee' THEN lower(a.name)
+                   WHEN 'group' THEN lower(g.name) ELSE t.type END END DESC NULLS LAST,
+         CASE WHEN $19 IN ('status', 'title', 'requester', 'assignee', 'group', 'type') AND NOT $20 THEN
+              CASE $19 WHEN 'status' THEN (CASE t.state_category WHEN 'open' THEN '1' WHEN 'waiting' THEN '2' WHEN 'done' THEN '3' ELSE '4' END) || t.status
+                   WHEN 'title' THEN lower(t.title) WHEN 'requester' THEN lower(r.name) WHEN 'assignee' THEN lower(a.name)
+                   WHEN 'group' THEN lower(g.name) ELSE t.type END END ASC NULLS LAST,
+         CASE WHEN $19 = 'field' AND $20 THEN t.fields -> $21::text END DESC NULLS LAST,
+         CASE WHEN $19 = 'field' AND NOT $20 THEN t.fields -> $21 END ASC NULLS LAST,
+         t.created_at DESC, t.id DESC
+LIMIT $23 OFFSET $22
 `
 
 type ListTicketsParams struct {
-	Types             []string      `json:"types"`
-	Status            pgtype.Text   `json:"status"`
-	Priority          pgtype.Int2   `json:"priority"`
-	AssigneeID        uuid.NullUUID `json:"assignee_id"`
-	RequesterID       uuid.NullUUID `json:"requester_id"`
-	OpenOnly          bool          `json:"open_only"`
-	Unassigned        bool          `json:"unassigned"`
-	AssignmentGroupID uuid.NullUUID `json:"assignment_group_id"`
-	NoGroup           bool          `json:"no_group"`
-	MyGroups          bool          `json:"my_groups"`
-	Search            pgtype.Text   `json:"search"`
-	Breached          bool          `json:"breached"`
-	Fields            []byte        `json:"fields"`
-	ByDue             bool          `json:"by_due"`
-	Offset            int32         `json:"offset"`
-	Limit             int32         `json:"limit"`
+	Types             []string           `json:"types"`
+	Status            pgtype.Text        `json:"status"`
+	Priorities        []int16            `json:"priorities"`
+	Categories        []string           `json:"categories"`
+	CreatedAfter      pgtype.Timestamptz `json:"created_after"`
+	CreatedBefore     pgtype.Timestamptz `json:"created_before"`
+	UpdatedAfter      pgtype.Timestamptz `json:"updated_after"`
+	UpdatedBefore     pgtype.Timestamptz `json:"updated_before"`
+	AssigneeID        uuid.NullUUID      `json:"assignee_id"`
+	RequesterID       uuid.NullUUID      `json:"requester_id"`
+	OpenOnly          bool               `json:"open_only"`
+	Unassigned        bool               `json:"unassigned"`
+	AssignmentGroupID uuid.NullUUID      `json:"assignment_group_id"`
+	NoGroup           bool               `json:"no_group"`
+	MyGroups          bool               `json:"my_groups"`
+	Search            pgtype.Text        `json:"search"`
+	Breached          bool               `json:"breached"`
+	Fields            []byte             `json:"fields"`
+	Sort              string             `json:"sort"`
+	SortDesc          bool               `json:"sort_desc"`
+	SortField         string             `json:"sort_field"`
+	Offset            int32              `json:"offset"`
+	Limit             int32              `json:"limit"`
 }
 
 type ListTicketsRow struct {
@@ -1040,12 +1070,19 @@ type ListTicketsRow struct {
 // Each row carries its SLA summary: the soonest due time of its running clocks, and whether any clock in force has
 // breached.
 // A retired type's records (its app was removed) are left out of every list; they open only by reference.
-// by_due: breached first, then the soonest due, then the rest newest first.
+// sort names one key (the handler checks it), descending when sort_desc; ties fall back to newest first.
+// due: breached first, then the soonest due. field: an extra field's value (jsonb orders numbers as numbers).
+// Text sorts by the database's collation, so tests must not compare it with Go's order.
 func (q *Queries) ListTickets(ctx context.Context, arg ListTicketsParams) ([]ListTicketsRow, error) {
 	rows, err := q.db.Query(ctx, listTickets,
 		arg.Types,
 		arg.Status,
-		arg.Priority,
+		arg.Priorities,
+		arg.Categories,
+		arg.CreatedAfter,
+		arg.CreatedBefore,
+		arg.UpdatedAfter,
+		arg.UpdatedBefore,
 		arg.AssigneeID,
 		arg.RequesterID,
 		arg.OpenOnly,
@@ -1056,7 +1093,9 @@ func (q *Queries) ListTickets(ctx context.Context, arg ListTicketsParams) ([]Lis
 		arg.Search,
 		arg.Breached,
 		arg.Fields,
-		arg.ByDue,
+		arg.Sort,
+		arg.SortDesc,
+		arg.SortField,
 		arg.Offset,
 		arg.Limit,
 	)
