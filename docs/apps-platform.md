@@ -1422,10 +1422,17 @@ fields:
   catalog item's form for requests (`apps.WithFieldSets`, `Registry.Form`/`FormOf`), each in its own section after the
   form's, by app name. The form editor and catalog editor edit the owner's form alone (`Registry.OwnForm`); the form
   editor lists what other apps add (`added`).
-- *The app's own definitions* read and set its added fields typed, like its own form's (`formSet.addFieldSet`). A
-  form of the owner's is not visible to them yet: setting `fields.category` on an incident from an import app's rule
-  is still refused at compile. Filters (`fields.<name>` in lookups, query steps, schedules) on the owner's fields are
-  checked at install against the installed form with every app's added fields.
+- *The app's own definitions* read and set its added fields typed, like its own form's (`formSet.addFieldSet`).
+- *And the owner's fields* (2026-12-01): a rule, workflow, lifecycle or SLA of an app with no form of its own for the
+  type (or only added fields) may use any field of the form installed, `fields.category` from an import app included.
+  Compiling needs no database, so such names are typed `expr.FieldAny` and listed in `Compiled.Deferred`; the install
+  compiles the app again against the forms installed (owner's form, other apps' added fields, catalog questions for
+  requests; `resolveDeferred` in `deferred.go`), so a misspelt field or a wrong type is refused then, and what is
+  stored has the real types. `app check` offline cannot catch those. An app need not depend on the owner, but an
+  install that changes a form (an upgrade, the form editor) or an uninstall may not take away or retype a field
+  another app's stored definitions use (`checkDependents`: "sn-sync's rule x uses fields.subcategory on incident
+  records, which this would take away"). Filters (`fields.<name>` in lookups, query steps, schedules) on the owner's
+  fields are checked at install the same way.
 - *Permission*: the manifest must hold `records:update:<type>`; the install plan says what is added where.
 - *Removing* the app or the set hides the fields; records keep their values, which come back with the fields.
 - *Who sees them*: `visible_when` hides a field in the UI, by record or by `user.role`, but it is not access

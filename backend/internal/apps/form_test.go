@@ -152,17 +152,29 @@ func TestFormsAreCheckedAtInstall(t *testing.T) {
 		"wrong type":   {strings.Replace(fieldRule, `record.fields.category == "network"`, `record.fields.seats == "2"`, 1), "no matching overload"},
 		"set unknown":  {strings.Replace(fieldRule, "field: fields.site", "field: fields.floor", 1), `has no field "floor"`},
 		"set as other": {strings.Replace(fieldRule, "value: Data centre", "value: =record.fields.seats", 1), "must produce text"},
-		"other type":   {strings.Replace(fieldRule, "record_type: incident", "record_type: change", 1), "undefined field 'category'"},
 	} {
 		_, p := compile(t, formApp(goodForm, "default/rules/route.yaml", tc.rule))
 		if p == nil || !strings.Contains(p.Error(), tc.want) {
 			t.Errorf("%s: want %q in %v", name, tc.want, p)
 		}
 	}
-	// Without the form, the same rule cannot read the field.
-	if _, p := compile(t, map[string]string{"app.yaml": goodManifest, "default/rules/route.yaml": fieldRule}); p == nil ||
-		!strings.Contains(p.Error(), "this app's form") {
-		t.Errorf("a rule in an app without the form: %v", p)
+	// Without the app's own form for the type, the fields may be another app's: the install checks them against the
+	// form installed (resolveDeferred), so compiling lists them instead of refusing them.
+	for _, tc := range []struct{ files map[string]string }{
+		{map[string]string{"app.yaml": goodManifest, "default/rules/route.yaml": fieldRule}},
+		{formApp(goodForm, "default/rules/route.yaml", strings.Replace(fieldRule, "record_type: incident", "record_type: change", 1))},
+	} {
+		c, p := compile(t, tc.files)
+		if p != nil {
+			t.Fatal(p)
+		}
+		var want string
+		for typ, names := range c.Deferred {
+			want = typ + ":" + strings.Join(names, ",")
+		}
+		if len(c.Deferred) != 1 || !strings.HasSuffix(want, ":category,site") {
+			t.Errorf("deferred to the install: %v", c.Deferred)
+		}
 	}
 }
 

@@ -139,3 +139,28 @@ run:
 		t.Errorf("a filter its own text field cannot take: %v", p)
 	}
 }
+
+// A workflow step may set a field of the form another app provides; compiling leaves its type to the install.
+func TestAWorkflowSetsTheOwnersFieldAtInstall(t *testing.T) {
+	wf := `kind: workflow
+name: classify
+record_type: incident
+start: set
+steps:
+  set:
+    type: record.update
+    set:
+      fields.category: hardware
+      fields.demo_app_number: "=record.title"
+    next: done
+  done:
+    type: end
+`
+	c, p := compile(t, fieldsApp(addedFields, "default/workflows/classify.yaml", wf))
+	if p != nil {
+		t.Fatal(p)
+	}
+	if got := strings.Join(c.Deferred["incident"], ","); got != "category" {
+		t.Errorf("deferred: %v (its own added field is typed already)", c.Deferred)
+	}
+}

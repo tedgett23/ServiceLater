@@ -127,6 +127,9 @@ const (
 	FieldNumber = "number" // a whole number
 	FieldBool   = "bool"
 	FieldTime   = "time" // a timestamp: dates are midnight UTC
+	// FieldAny is a field of another app's form, while an app is checked without the database: its type is not known
+	// until the install looks at the form installed, and compiles the definition again with it. Never stored.
+	FieldAny = "any"
 )
 
 // FieldTypes are the extra fields an expression may read as record.fields.name, and the kind of each. An expression
@@ -157,6 +160,8 @@ func (f FieldTypes) celType(name string) (*types.Type, bool) {
 		return types.BoolType, true
 	case FieldTime:
 		return types.TimestampType, true
+	case FieldAny:
+		return types.DynType, true
 	}
 	return nil, false
 }
@@ -234,6 +239,8 @@ type fieldMap map[string]any
 func FieldValue(kind string, v any) (any, error) {
 	bad := func() (any, error) { return nil, fmt.Errorf("holds %v, which is not %s", v, kindName(kind)) }
 	switch kind {
+	case FieldAny:
+		return v, nil
 	case FieldText:
 		if s, ok := v.(string); ok {
 			return s, nil
@@ -591,6 +598,8 @@ func KindType(kind string) *cel.Type {
 		return Bool
 	case FieldTime:
 		return Timestamp
+	case FieldAny:
+		return cel.DynType
 	}
 	return String
 }
@@ -663,11 +672,11 @@ func (e *Env) build(source string, want *cel.Type) (*Program, error) {
 	a, iss := e.env.Check(parsed)
 	if err := issues(iss); err != nil {
 		if strings.Contains(err.Error(), "undefined field") && strings.Contains(src, "fields.") {
-			return nil, fmt.Errorf("%w (record.fields has only the fields this app's form for the record type declares)", err)
+			return nil, fmt.Errorf("%w (record.fields has the fields of the record type's form and those apps add to it)", err)
 		}
 		return nil, err
 	}
-	if want != nil && !a.OutputType().IsExactType(want) {
+	if want != nil && !want.IsExactType(cel.DynType) && !a.OutputType().IsExactType(want) {
 		return nil, fmt.Errorf("the expression must produce %s, not %s", describe(want), a.OutputType())
 	}
 	names := map[string][]string{}

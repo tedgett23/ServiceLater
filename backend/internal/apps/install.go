@@ -227,7 +227,15 @@ func installLocked(ctx context.Context, tx pgx.Tx, apps []*Compiled, opts Instal
 func buildPlan(ctx context.Context, q *dbgen.Queries, c *Compiled) (*Plan, error) {
 	m := c.Manifest
 	plan := &Plan{App: m.Name, ToVersion: m.Version, Sources: map[DefRef]string{}}
-	var problems []string
+	// Fields of other apps' forms get their real types first: what is planned and stored is the result.
+	problems, err := resolveDeferred(ctx, q, c)
+	if err != nil {
+		return nil, err
+	}
+	if len(problems) > 0 {
+		return nil, errors.New(strings.Join(problems, "\n"))
+	}
+	m = c.Manifest
 
 	if m.MinVersion != "" {
 		need, _ := ParseVersion(m.MinVersion)
@@ -372,6 +380,10 @@ func buildPlan(ctx context.Context, q *dbgen.Queries, c *Compiled) (*Plan, error
 	}
 	problems = append(problems, bad...)
 	if bad, err = checkFieldNames(ctx, q, c); err != nil {
+		return nil, err
+	}
+	problems = append(problems, bad...)
+	if bad, err = checkDependents(ctx, q, c); err != nil {
 		return nil, err
 	}
 	problems = append(problems, bad...)
@@ -574,6 +586,13 @@ func Uninstall(ctx context.Context, pool *pgxpool.Pool, name string) (removed []
 		}
 		if len(dependents) > 0 {
 			return fmt.Errorf("cannot uninstall %s: %s depend%s on it", name, strings.Join(dependents, ", "), map[bool]string{true: "s", false: ""}[len(dependents) == 1])
+		}
+		// Other apps' rules and workflows may use fields of its forms without depending on it (an import app's
+		// filters on incident fields): taking them away would break those.
+		if bad, err := checkDependents(ctx, q, &Compiled{Manifest: Manifest{Name: name}}); err != nil {
+			return err
+		} else if len(bad) > 0 {
+			return fmt.Errorf("cannot uninstall %s: %s", name, strings.Join(bad, "; "))
 		}
 		defs, err := q.ListAppCurrentDefinitions(ctx, name)
 		if err != nil {

@@ -974,25 +974,42 @@ type formSet map[string]*Form
 // fieldsUsed are the extra fields of recordType's form that a definition's text names (fields.name), with their
 // types. A definition stores them, so it compiles the same way later whatever the form becomes; naming one in a
 // string as well only adds an unused entry.
+//
+// Where the app has no form of its own for the type, or only fields it adds to it, a name it does not know may be on
+// the form another app provides: it is typed expr.FieldAny for now, and the install, which has that form, compiles
+// the definition again with the real type (Compiled.Deferred) or refuses a name the form does not have.
 func (fs formSet) fieldsUsed(recordType string, text []byte) expr.FieldTypes {
 	f := fs[recordType]
-	if f == nil {
-		return nil
-	}
 	var out expr.FieldTypes
-	for _, fd := range f.Fields {
-		if fd.core {
-			continue
+	add := func(name, kind string) {
+		if out == nil {
+			out = expr.FieldTypes{}
 		}
-		if regexp.MustCompile(`fields\s*\.\s*` + fd.Name + `\b`).Match(text) {
-			if out == nil {
-				out = expr.FieldTypes{}
+		out[name] = kind
+	}
+	if f != nil {
+		for _, fd := range f.Fields {
+			if fd.core {
+				continue
 			}
-			out[fd.Name] = exprKind(fd.Type)
+			if regexp.MustCompile(`fields\s*\.\s*` + fd.Name + `\b`).Match(text) {
+				add(fd.Name, exprKind(fd.Type))
+			}
+		}
+	}
+	if recordType == "task" || (f != nil && !f.partial) {
+		return out
+	}
+	for _, m := range fieldMentionRE.FindAllSubmatch(text, -1) {
+		name := string(m[1])
+		if _, known := out[name]; !known && fieldNameRE.MatchString(name) && !reservedName(recordType, name) {
+			add(name, expr.FieldAny)
 		}
 	}
 	return out
 }
+
+var fieldMentionRE = regexp.MustCompile(`fields\s*\.\s*([a-z][a-z0-9_]*)`)
 
 // addFieldSet makes the app's added fields part of what its own definitions are compiled against: over its own form
 // for the type if it has one, else as a stand-in form of just those fields.

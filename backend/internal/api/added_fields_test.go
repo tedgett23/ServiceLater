@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -183,4 +184,75 @@ fields:
 	if err := installBundle(t, pool, reg, item); err == nil || !strings.Contains(err.Error(), "already have a field sn_sync_correlation_id, in sn-sync") {
 		t.Errorf("a catalog question with an added field's name: %v", err)
 	}
+}
+
+const syncRule = `kind: rule
+name: imported-hardware
+record_type: incident
+timing: before
+on: [create]
+when: has(record.fields.sn_sync_number) && !has(record.fields.category)
+run:
+  - action: set
+    field: fields.category
+    value: hardware
+  - action: set
+    field: fields.subcategory
+    value: printer
+`
+
+// An app's rules read and set the fields of the form another app provides (incident-management's category), typed
+// by the form installed; a field that form lacks, or a use its type does not allow, is refused at install; and the
+// owner cannot then take the field away, by editing its form or by being uninstalled.
+func TestAnAppsRulesUseTheOwnersFields(t *testing.T) {
+	h, pool, reg := setupApps(t)
+	admin := newActor(t, h, pool, "boss@x.test", "admin")
+	agent := newActor(t, h, pool, "agent@x.test", "agent")
+	withRule := func(rule string) *apps.Bundle {
+		b := syncBundle(syncIncidentFields)
+		b.Files["default/rules/imported.yaml"] = []byte(rule)
+		return b
+	}
+
+	// A field no installed form has, and a use its type does not allow, are refused.
+	if err := installBundle(t, pool, reg, withRule(strings.Replace(syncRule, "fields.subcategory", "fields.subcategoy", 1))); err == nil ||
+		!strings.Contains(err.Error(), "incident records have no field subcategoy") {
+		t.Errorf("a misspelt field: %v", err)
+	}
+	if err := installBundle(t, pool, reg, withRule(strings.Replace(syncRule, "!has(record.fields.category)", "record.fields.category == 1", 1))); err == nil ||
+		!strings.Contains(err.Error(), "no matching overload") {
+		t.Errorf("a choice compared with a number: %v", err)
+	}
+
+	if err := installBundle(t, pool, reg, withRule(syncRule)); err != nil {
+		t.Fatal(err)
+	}
+	// What is stored has the real types, so every load compiles it the same way.
+	var fields string
+	if err := pool.QueryRow(context.Background(), `SELECT body->>'fields' FROM app_definitions
+		WHERE app_name = 'sn-sync' AND kind = 'rule' AND current`).Scan(&fields); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(fields, `"category": "text"`) || strings.Contains(fields, "any") {
+		t.Errorf("the stored rule's fields: %s", fields)
+	}
+	w := agent.do(h, "POST", "/api/v1/tickets", `{"title":"Imported printer","fields":{"sn_sync_number":"INC0000602"}}`)
+	expect(t, w, 201, "filing an imported incident")
+	if got := decodeBody[fieldsTicket](t, w); got.Fields["category"] != "hardware" || got.Fields["subcategory"] != "printer" {
+		t.Errorf("the rule set the owner's fields: %v", got.Fields)
+	}
+
+	// incident-management may not take subcategory away while sn-sync's rule sets it.
+	inc := decodeBody[formDef](t, admin.do(h, "GET", "/api/v1/forms/incident/definition", ""))
+	noSub, _ := json.Marshal(map[string]any{"form": without(inc.Form, "subcategory")})
+	refusal(t, admin.do(h, "PUT", "/api/v1/forms/incident/definition", string(noSub)), 422,
+		"sn-sync's rule imported-hardware uses fields.subcategory on incident records, which this would take away", "taking off a field another app uses")
+	if _, err := apps.Uninstall(context.Background(), pool, "incident-management"); err == nil || !strings.Contains(err.Error(), "sn-sync's rule imported-hardware") {
+		t.Errorf("uninstalling the owner: %v", err)
+	}
+	// Once sn-sync is gone, both are allowed again.
+	if _, err := apps.Uninstall(context.Background(), pool, "sn-sync"); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, admin.do(h, "PUT", "/api/v1/forms/incident/definition", string(noSub)), 200, "taking off subcategory now")
 }

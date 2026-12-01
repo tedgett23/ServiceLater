@@ -43,6 +43,10 @@ type Bundle struct {
 	// Studio is the local layer edited in ServiceLater itself (the workflow builder), kept in the database
 	// (app_overrides) and keyed like Instance. It overrides every other layer, and upgrades never touch it.
 	Studio map[string][]byte
+
+	// installed are the forms other apps provide, as installed, by record type: set by the install when the app
+	// uses fields of them, so they compile with the real types (see Compiled.Deferred).
+	installed map[string]*Form
 }
 
 // Definition is one validated piece of an app that gets stored: a lifecycle now, rules and workflows later.
@@ -98,6 +102,11 @@ type Compiled struct {
 	// FormFieldFilters are filters on extra fields of record types whose form another app provides, which the
 	// install checks against the form installed (checkFormFields).
 	FormFieldFilters []FormFieldFilter
+	// Deferred are fields of other apps' forms the app's expressions use, by record type, whose types the install
+	// finds on the forms installed: it compiles the app again with them (resolveDeferred).
+	Deferred map[string][]string
+
+	src *Bundle // what it was compiled from, to compile again at install
 }
 
 // definition folders: what each holds, and whether this version can install it.
@@ -399,6 +408,9 @@ func (b *Bundle) Compile() (*Compiled, error) {
 	var defs []Definition
 	seen := map[string]string{}
 	forms := formSet{}
+	for t, f := range b.installed {
+		forms[t] = f
+	}
 	scripts := map[string]string{}
 	for _, f := range files {
 		dir, rest, _ := strings.Cut(f.rel, "/")
@@ -455,7 +467,8 @@ func (b *Bundle) Compile() (*Compiled, error) {
 			studio[path] = string(content)
 		}
 	}
-	return &Compiled{Manifest: *m, Definitions: defs, Files: own, ForeignTypes: foreign, FormFieldFilters: fieldFilters, studio: studio}, nil
+	return &Compiled{Manifest: *m, Definitions: defs, Files: own, ForeignTypes: foreign, FormFieldFilters: fieldFilters, studio: studio,
+		Deferred: deferredFields(defs), src: b}, nil
 }
 
 // checkDefinitionFile reports whether a file in a layer is a definition this version can install.

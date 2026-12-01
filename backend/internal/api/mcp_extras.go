@@ -192,7 +192,9 @@ const automationGuide = "# Writing ServiceLater automation\n\n" +
 	"Fields set and record.update may set: title, description, priority, assignee_id, assignment_group (a group's name), " +
 	"resolution (incidents), risk and impact (changes), and a form's extra fields as fields.<name> (get_form). " +
 	"get_rule_options lists them with the app's templates and workflows. An app's rules and workflows read and set the " +
-	"extra fields of its own form for the record type, and those it adds to the type.\n\n" +
+	"extra fields of its own form for the record type, those it adds to the type, and, when it has no form of its own " +
+	"for the type, those of the form installed (incident-management's category, say): those are checked when the app " +
+	"is installed, and the owner may not then take them away.\n\n" +
 	"An app adds fields to a record type another app owns with `fields/<type>.yaml`: `kind: fields`, `record_type`, " +
 	"`section` (the heading they are shown under, after the form's own sections), optional `create: true` (also asked " +
 	"when filing), and `fields` like a form's. Every name starts with the app's name with underscores " +
