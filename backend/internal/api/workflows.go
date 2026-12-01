@@ -45,7 +45,10 @@ type runDTO struct {
 	// Only on a single run: what the workflow looked like when it started, the variables now, and what happened.
 	Start string      `json:"start,omitempty"`
 	Graph []graphStep `json:"graph,omitempty"`
-	Vars  any         `json:"vars,omitempty"`
+	// Definition is the workflow as it was when this run started, in the builder's shape (steps and their layout), so
+	// the run can be drawn on the same canvas.
+	Definition *runDefinition `json:"definition,omitempty"`
+	Vars       any            `json:"vars,omitempty"`
 	// Steps are what happened, oldest first: at most the last maxRunSteps of them (StepsRun says how many there were).
 	Steps []stepDTO `json:"steps,omitempty"`
 	// ParentID is the run whose subflow or foreach step started this one; Children the runs this one's steps started.
@@ -60,6 +63,12 @@ type childRunDTO struct {
 	Status   string    `json:"status"`
 	Step     string    `json:"step"`
 	Index    int32     `json:"index"`
+}
+
+type runDefinition struct {
+	Start  string                `json:"start"`
+	Steps  []apps.Step           `json:"steps"`
+	Layout map[string]apps.Point `json:"layout"`
 }
 
 type graphStep struct {
@@ -206,6 +215,9 @@ func (h *handlers) listRuns(w http.ResponseWriter, r *http.Request) {
 	if s := qs.Get("workflow"); s != "" {
 		arg.Workflow = pgtype.Text{String: s, Valid: true}
 	}
+	if s := qs.Get("app"); s != "" {
+		arg.App = pgtype.Text{String: s, Valid: true}
+	}
 	var out []runDTO
 	more := false
 	if !h.tx(w, r, func(q *dbgen.Queries, _ auth.Principal) error {
@@ -254,6 +266,13 @@ func (h *handlers) getRun(w http.ResponseWriter, r *http.Request) {
 		}
 		out = toRun(v.WorkflowExecution, v.Reference)
 		out.Graph, out.Start = graphOf(v.WorkflowExecution.Definition)
+		var wf apps.Workflow
+		if json.Unmarshal(v.WorkflowExecution.Definition, &wf) == nil {
+			out.Definition = &runDefinition{Start: wf.Start, Steps: wf.Steps, Layout: wf.Layout}
+			if out.Definition.Layout == nil {
+				out.Definition.Layout = map[string]apps.Point{}
+			}
+		}
 		_ = json.Unmarshal(v.WorkflowExecution.Vars, &out.Vars)
 		steps, err := q.ListLastSteps(r.Context(), dbgen.ListLastStepsParams{ExecutionID: id, Limit: maxRunSteps})
 		if err != nil {

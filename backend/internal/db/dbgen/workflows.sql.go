@@ -91,6 +91,23 @@ func (q *Queries) CountExecutionsByStatus(ctx context.Context) ([]CountExecution
 	return items, nil
 }
 
+const countPassesTo = `-- name: CountPassesTo :one
+SELECT count(*) FROM workflow_steps WHERE execution_id = $1 AND seq <= $2 AND vars_in IS NOT NULL
+`
+
+type CountPassesToParams struct {
+	ExecutionID uuid.UUID `json:"execution_id"`
+	Seq         int32     `json:"seq"`
+}
+
+// How many passes had begun by step seq (1 for a run that never repeated).
+func (q *Queries) CountPassesTo(ctx context.Context, arg CountPassesToParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countPassesTo, arg.ExecutionID, arg.Seq)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteOldWebhookDeliveries = `-- name: DeleteOldWebhookDeliveries :execrows
 DELETE FROM workflow_webhook_deliveries WHERE received_at < now() - interval '30 days'
 `
@@ -301,6 +318,30 @@ func (q *Queries) GetExecutionView(ctx context.Context, id uuid.UUID) (GetExecut
 	return i, err
 }
 
+const getPassStart = `-- name: GetPassStart :one
+SELECT seq, vars_in FROM workflow_steps
+WHERE execution_id = $1 AND seq <= $2 AND vars_in IS NOT NULL
+ORDER BY seq DESC LIMIT 1
+`
+
+type GetPassStartParams struct {
+	ExecutionID uuid.UUID `json:"execution_id"`
+	Seq         int32     `json:"seq"`
+}
+
+type GetPassStartRow struct {
+	Seq    int32  `json:"seq"`
+	VarsIn []byte `json:"vars_in"`
+}
+
+// The newest snapshot of a run's variables at or before step seq: where the pass it is in began.
+func (q *Queries) GetPassStart(ctx context.Context, arg GetPassStartParams) (GetPassStartRow, error) {
+	row := q.db.QueryRow(ctx, getPassStart, arg.ExecutionID, arg.Seq)
+	var i GetPassStartRow
+	err := row.Scan(&i.Seq, &i.VarsIn)
+	return i, err
+}
+
 const getScheduleLastDue = `-- name: GetScheduleLastDue :one
 SELECT last_due FROM workflow_schedules WHERE app = $1 AND workflow = $2
 `
@@ -315,6 +356,36 @@ func (q *Queries) GetScheduleLastDue(ctx context.Context, arg GetScheduleLastDue
 	var last_due pgtype.Timestamptz
 	err := row.Scan(&last_due)
 	return last_due, err
+}
+
+const getStepAt = `-- name: GetStepAt :one
+SELECT id, execution_id, seq, step_id, type, outcome, detail, error, duration_ms, created_at, vars_in, vars_out FROM workflow_steps WHERE execution_id = $1 AND seq = $2
+`
+
+type GetStepAtParams struct {
+	ExecutionID uuid.UUID `json:"execution_id"`
+	Seq         int32     `json:"seq"`
+}
+
+// One step of a run, by its place.
+func (q *Queries) GetStepAt(ctx context.Context, arg GetStepAtParams) (WorkflowStep, error) {
+	row := q.db.QueryRow(ctx, getStepAt, arg.ExecutionID, arg.Seq)
+	var i WorkflowStep
+	err := row.Scan(
+		&i.ID,
+		&i.ExecutionID,
+		&i.Seq,
+		&i.StepID,
+		&i.Type,
+		&i.Outcome,
+		&i.Detail,
+		&i.Error,
+		&i.DurationMs,
+		&i.CreatedAt,
+		&i.VarsIn,
+		&i.VarsOut,
+	)
+	return i, err
 }
 
 const insertChildExecution = `-- name: InsertChildExecution :one
@@ -405,9 +476,9 @@ func (q *Queries) InsertExecution(ctx context.Context, arg InsertExecutionParams
 }
 
 const insertStep = `-- name: InsertStep :exec
-INSERT INTO workflow_steps (execution_id, seq, step_id, type, outcome, detail, error, duration_ms)
+INSERT INTO workflow_steps (execution_id, seq, step_id, type, outcome, detail, error, duration_ms, vars_in, vars_out)
 VALUES ($1, $2, $3, $4, $5,
-        $6, $7, $8)
+        $6, $7, $8, $9, $10)
 `
 
 type InsertStepParams struct {
@@ -419,6 +490,8 @@ type InsertStepParams struct {
 	Detail      []byte    `json:"detail"`
 	Error       string    `json:"error"`
 	DurationMs  int32     `json:"duration_ms"`
+	VarsIn      []byte    `json:"vars_in"`
+	VarsOut     []byte    `json:"vars_out"`
 }
 
 func (q *Queries) InsertStep(ctx context.Context, arg InsertStepParams) error {
@@ -431,6 +504,8 @@ func (q *Queries) InsertStep(ctx context.Context, arg InsertStepParams) error {
 		arg.Detail,
 		arg.Error,
 		arg.DurationMs,
+		arg.VarsIn,
+		arg.VarsOut,
 	)
 	return err
 }
@@ -470,6 +545,46 @@ func (q *Queries) InsertWebhookDelivery(ctx context.Context, arg InsertWebhookDe
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const lastStepVisit = `-- name: LastStepVisit :one
+SELECT s.id, s.execution_id, s.seq, s.step_id, s.type, s.outcome, s.detail, s.error, s.duration_ms, s.created_at, s.vars_in, s.vars_out FROM (
+    SELECT id FROM workflow_executions WHERE app = $1 AND workflow = $2
+    ORDER BY created_at DESC LIMIT 50
+) e
+CROSS JOIN LATERAL (
+    SELECT id, execution_id, seq, step_id, type, outcome, detail, error, duration_ms, created_at, vars_in, vars_out FROM workflow_steps ws
+    WHERE ws.execution_id = e.id AND ws.step_id = $3 AND ws.vars_out IS NOT NULL
+    ORDER BY ws.seq DESC LIMIT 1
+) s
+ORDER BY s.created_at DESC LIMIT 1
+`
+
+type LastStepVisitParams struct {
+	App      string `json:"app"`
+	Workflow string `json:"workflow"`
+	StepID   string `json:"step_id"`
+}
+
+// The newest visit with recorded variables to a step of a workflow, among its 50 newest runs.
+func (q *Queries) LastStepVisit(ctx context.Context, arg LastStepVisitParams) (WorkflowStep, error) {
+	row := q.db.QueryRow(ctx, lastStepVisit, arg.App, arg.Workflow, arg.StepID)
+	var i WorkflowStep
+	err := row.Scan(
+		&i.ID,
+		&i.ExecutionID,
+		&i.Seq,
+		&i.StepID,
+		&i.Type,
+		&i.Outcome,
+		&i.Detail,
+		&i.Error,
+		&i.DurationMs,
+		&i.CreatedAt,
+		&i.VarsIn,
+		&i.VarsOut,
+	)
+	return i, err
 }
 
 const listChildExecutions = `-- name: ListChildExecutions :many
@@ -529,14 +644,16 @@ LEFT JOIN task_types tt ON tt.type = t.type
 WHERE ($1::text IS NULL OR e.status = $1)
   AND ($2::uuid IS NULL OR e.record_id = $2)
   AND ($3::text IS NULL OR e.workflow = $3)
+  AND ($4::text IS NULL OR e.app = $4)
 ORDER BY e.created_at DESC, e.id DESC
-LIMIT $5 OFFSET $4
+LIMIT $6 OFFSET $5
 `
 
 type ListExecutionViewsParams struct {
 	Status   pgtype.Text   `json:"status"`
 	RecordID uuid.NullUUID `json:"record_id"`
 	Workflow pgtype.Text   `json:"workflow"`
+	App      pgtype.Text   `json:"app"`
 	Offset   int32         `json:"offset"`
 	Limit    int32         `json:"limit"`
 }
@@ -552,6 +669,7 @@ func (q *Queries) ListExecutionViews(ctx context.Context, arg ListExecutionViews
 		arg.Status,
 		arg.RecordID,
 		arg.Workflow,
+		arg.App,
 		arg.Offset,
 		arg.Limit,
 	)
@@ -676,7 +794,7 @@ func (q *Queries) ListExecutions(ctx context.Context, arg ListExecutionsParams) 
 }
 
 const listLastSteps = `-- name: ListLastSteps :many
-SELECT id, execution_id, seq, step_id, type, outcome, detail, error, duration_ms, created_at FROM workflow_steps WHERE execution_id = $1 ORDER BY seq DESC LIMIT $2
+SELECT id, execution_id, seq, step_id, type, outcome, detail, error, duration_ms, created_at, vars_in, vars_out FROM workflow_steps WHERE execution_id = $1 ORDER BY seq DESC LIMIT $2
 `
 
 type ListLastStepsParams struct {
@@ -705,6 +823,8 @@ func (q *Queries) ListLastSteps(ctx context.Context, arg ListLastStepsParams) ([
 			&i.Error,
 			&i.DurationMs,
 			&i.CreatedAt,
+			&i.VarsIn,
+			&i.VarsOut,
 		); err != nil {
 			return nil, err
 		}
@@ -787,8 +907,46 @@ func (q *Queries) ListScheduledRunsInFlight(ctx context.Context, arg ListSchedul
 	return items, nil
 }
 
+const listStepChanges = `-- name: ListStepChanges :many
+SELECT seq, vars_out FROM workflow_steps
+WHERE execution_id = $1 AND seq >= $2 AND seq < $3
+ORDER BY seq
+`
+
+type ListStepChangesParams struct {
+	ExecutionID uuid.UUID `json:"execution_id"`
+	FromSeq     int32     `json:"from_seq"`
+	ToSeq       int32     `json:"to_seq"`
+}
+
+type ListStepChangesRow struct {
+	Seq     int32  `json:"seq"`
+	VarsOut []byte `json:"vars_out"`
+}
+
+// The changes steps made from one place in a run up to (not including) another, in order.
+func (q *Queries) ListStepChanges(ctx context.Context, arg ListStepChangesParams) ([]ListStepChangesRow, error) {
+	rows, err := q.db.Query(ctx, listStepChanges, arg.ExecutionID, arg.FromSeq, arg.ToSeq)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListStepChangesRow
+	for rows.Next() {
+		var i ListStepChangesRow
+		if err := rows.Scan(&i.Seq, &i.VarsOut); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSteps = `-- name: ListSteps :many
-SELECT id, execution_id, seq, step_id, type, outcome, detail, error, duration_ms, created_at FROM workflow_steps WHERE execution_id = $1 ORDER BY seq
+SELECT id, execution_id, seq, step_id, type, outcome, detail, error, duration_ms, created_at, vars_in, vars_out FROM workflow_steps WHERE execution_id = $1 ORDER BY seq
 `
 
 func (q *Queries) ListSteps(ctx context.Context, executionID uuid.UUID) ([]WorkflowStep, error) {
@@ -811,6 +969,8 @@ func (q *Queries) ListSteps(ctx context.Context, executionID uuid.UUID) ([]Workf
 			&i.Error,
 			&i.DurationMs,
 			&i.CreatedAt,
+			&i.VarsIn,
+			&i.VarsOut,
 		); err != nil {
 			return nil, err
 		}

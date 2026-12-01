@@ -67,6 +67,11 @@ test('a workflow started by a rule runs to the end and can be followed in the ru
 		await expect(history).toHaveCount(5);
 		await expect(history.nth(1)).toContainText('Went to sleep');
 		await expect(history.nth(2)).toContainText('nap');
+		// A step picked on the canvas shows what it worked with in this run.
+		await page.locator('.svelte-flow__node-step', { hasText: 'note' }).click();
+		await expect(page.getByRole('heading', { name: 'Coming in' })).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'Going out' })).toBeVisible();
+		await page.getByRole('tab', { name: 'Variables' }).click();
 		await expect(page.locator('dt', { hasText: 'reason' })).toBeVisible();
 		await expect(page.getByRole('link', { name: t.reference })).toBeVisible();
 	} finally {
@@ -114,7 +119,10 @@ steps:
 
 		await expect(page.getByRole('alert').filter({ hasText: 'It stopped at second.' })).toBeVisible();
 		await expect(page.locator('.step.failed')).toContainText('second');
-		await expect(page.locator('.step').first()).toContainText('Done');
+		await expect(page.locator('.step').first()).toHaveClass(/visited/);
+		// It opens on the step that failed; every step is a tab away.
+		await expect(page.getByRole('tab', { name: 'second' })).toHaveAttribute('aria-selected', 'true');
+		await page.getByRole('tab', { name: 'What happened' }).click();
 		await expect(page.locator('tbody tr.failed')).toContainText('Failed');
 		// The step before it kept its effect: its comment is on the ticket.
 		await expect(page.getByRole('button', { name: 'Cancel this run' })).toHaveCount(0);

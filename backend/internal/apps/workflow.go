@@ -986,3 +986,50 @@ func checkTransitionTargets(defs []Definition, p *Problems) {
 		}
 	}
 }
+
+// Starter is something in an app that starts a workflow: a rule or SLA (workflow.start), another workflow (a subflow
+// or foreach step), or a catalog item (its requests). The builder shows them on the workflow's first node.
+type Starter struct {
+	// Kind is rule, sla, workflow or catalog_item.
+	Kind string `json:"kind"`
+	// Name is the rule, SLA, workflow or item; Step the calling workflow's step.
+	Name  string `json:"name"`
+	Label string `json:"label,omitempty"`
+	Step  string `json:"step,omitempty"`
+}
+
+// StartersOf lists what in an app's definitions starts its workflow name, in the order they are defined. A schedule or
+// webhook is on the workflow itself; a person can also start one by hand.
+func StartersOf(defs []Definition, name string) []Starter {
+	out := []Starter{}
+	for _, d := range defs {
+		switch {
+		case d.Workflow != nil:
+			for _, s := range d.Workflow.Steps {
+				if (s.Type == StepSubflow || s.Type == StepForeach) && s.Workflow == name {
+					out = append(out, Starter{Kind: "workflow", Name: d.Workflow.Name, Step: s.ID})
+				}
+			}
+		case d.CatalogItem != nil:
+			if d.CatalogItem.Workflow == name {
+				out = append(out, Starter{Kind: "catalog_item", Name: d.CatalogItem.Name, Label: d.CatalogItem.Label})
+			}
+		default:
+			kind, label := "rule", ""
+			if d.SLA != nil {
+				kind, label = "sla", d.SLA.Label
+			}
+			for _, lr := range d.actionRules() {
+				if slices.ContainsFunc(lr.rule.Run, func(a Action) bool { return a.Action == "workflow.start" && a.Workflow == name }) {
+					n := lr.rule.Name
+					if d.SLA != nil {
+						n = d.SLA.Name
+					}
+					out = append(out, Starter{Kind: kind, Name: n, Label: label})
+					break
+				}
+			}
+		}
+	}
+	return out
+}

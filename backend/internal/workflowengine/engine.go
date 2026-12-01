@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"sync"
 	"time"
@@ -187,11 +188,16 @@ func (e *Engine) step(ctx context.Context, owner runAs, id uuid.UUID, last bool)
 		if err := json.Unmarshal(ex.Vars, &vars); err != nil || vars == nil {
 			vars = map[string]any{}
 		}
+		before := maps.Clone(vars)
 		out, err := e.run(ctx, q, ex, st, vars)
 		if err != nil {
 			return err
 		}
 		seq := ex.StepsRun + 1
+		var varsIn []byte
+		if firstOfPass(ex) {
+			varsIn = keepVars(before)
+		}
 		if st.Type == apps.StepRepeat {
 			// The next pass: from the first step, with the variables as this step left them.
 			pass := int(ex.Iteration) + 1
@@ -206,7 +212,8 @@ func (e *Engine) step(ctx context.Context, owner runAs, id uuid.UUID, last bool)
 		}
 		detail, _ := json.Marshal(out.detail)
 		if err := q.InsertStep(ctx, dbgen.InsertStepParams{ExecutionID: id, Seq: seq, StepID: st.ID, Type: st.Type, Outcome: out.kind,
-			Detail: detail, DurationMs: int32(min(time.Since(began).Milliseconds(), 1<<30))}); err != nil { //nolint:gosec // clamped
+			Detail: detail, DurationMs: int32(min(time.Since(began).Milliseconds(), 1<<30)), //nolint:gosec // clamped
+			VarsIn: varsIn, VarsOut: keepVars(stepChanges(before, out.vars))}); err != nil {
 			return err
 		}
 		save := dbgen.SaveExecutionParams{ID: id, Status: workflow.Running, CurrentStep: out.next, StepsRun: seq}
@@ -251,13 +258,28 @@ func (e *Engine) fail(ctx context.Context, owner runAs, id uuid.UUID, msg string
 				stepType = st.Type
 			}
 		}
+		// The step's changes were rolled back: it changed nothing, and saw the variables as they are.
+		var varsIn []byte
+		if firstOfPass(ex) {
+			var vars map[string]any
+			if json.Unmarshal(ex.Vars, &vars) != nil || vars == nil {
+				vars = map[string]any{}
+			}
+			varsIn = keepVars(vars)
+		}
 		if err := q.InsertStep(ctx, dbgen.InsertStepParams{ExecutionID: id, Seq: ex.StepsRun + 1, StepID: ex.CurrentStep, Type: stepType,
-			Outcome: "failed", Detail: []byte("{}"), Error: truncate(msg)}); err != nil {
+			Outcome: "failed", Detail: []byte("{}"), Error: truncate(msg), VarsIn: varsIn, VarsOut: []byte("{}")}); err != nil {
 			return err
 		}
 		return q.SaveExecution(ctx, dbgen.SaveExecutionParams{ID: id, Status: workflow.Failed, CurrentStep: ex.CurrentStep, Vars: ex.Vars,
 			StepsRun: ex.StepsRun + 1, Error: truncate(msg)})
 	})
+}
+
+// firstOfPass says whether the execution's next step begins a pass: the run's first step, or the first after a repeat.
+// Its row keeps all the variables, so what any later step saw can be worked out from there.
+func firstOfPass(ex dbgen.WorkflowExecution) bool {
+	return ex.StepsRun == 0 || ex.Iteration > 0 && ex.StepsRun == ex.IterationSeq
 }
 
 func truncate(s string) string {

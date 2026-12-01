@@ -1,4 +1,4 @@
-import { as, createTicket, details, expect, openTicket, test, uid } from './helpers';
+import { addStep, as, createTicket, details, expect, openTicket, test, uid } from './helpers';
 
 // A script step in the workflow builder: written in CodeMirror, its mistakes marked as it is typed, tried against a
 // ticket (which says what it would do and changes nothing), saved, and run. The workflow is removed in finally.
@@ -18,8 +18,7 @@ test('an admin writes a script step, tries it on a ticket, and it runs', async (
 		await form.getByRole('button', { name: 'Create workflow' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
 
-		await page.getByLabel('Add a step').selectOption('script');
-		const panel = page.getByRole('complementary', { name: 'Step script' });
+		const panel = await addStep(page, 'Run a script', 'script');
 		const editor = panel.getByRole('textbox', { name: 'Script of script' });
 		await expect(editor).toBeVisible();
 
@@ -44,7 +43,7 @@ test('an admin writes a script step, tries it on a ticket, and it runs', async (
 		await expect(trial.getByRole('status')).toContainText('priority = 1');
 		await expect(trial.getByRole('status')).toContainText('was 3');
 
-		await page.getByRole('button', { name: 'Save', exact: true }).click();
+		await panel.getByRole('button', { name: 'Save', exact: true }).click();
 		await expect(page.locator('.lede')).toContainText('Edited here');
 
 		// It runs: the ticket is raised, with the script's comment.
@@ -57,7 +56,7 @@ test('an admin writes a script step, tries it on a ticket, and it runs', async (
 		// An agent sees the script but cannot change it.
 		const agent = await as(browser, 'agent');
 		await agent.page.goto(`/workflows/change-management/${name}`);
-		await agent.page.locator('.svelte-flow__node', { hasText: 'script' }).click();
+		await agent.page.locator('.svelte-flow__node-step', { hasText: 'script' }).click();
 		await expect(agent.page.getByRole('textbox', { name: 'Script of script' })).toHaveAttribute('contenteditable', 'false');
 	} finally {
 		await admin.context.request.delete(`/api/v1/workflows/change-management/${name}/edits`);

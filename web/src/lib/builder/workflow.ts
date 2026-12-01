@@ -149,6 +149,37 @@ export interface WorkflowDef {
 	app_workflows?: string[];
 	app_secrets?: string[];
 	app_hosts?: string[];
+	/** What in the app starts it: rules and SLAs, other workflows' steps, catalog items (schedule and webhook are above). */
+	started_by?: Starter[];
+}
+
+export interface Starter {
+	kind: 'rule' | 'sla' | 'workflow' | 'catalog_item';
+	name: string;
+	label?: string;
+	step?: string;
+}
+
+/**
+ * One visit to a step, from GET /workflows/{app}/{name}/steps/{step}/last or /workflow-runs/{id}/steps/{seq}: every
+ * variable as the step found them (in) and what it changed (out, a removed one as null). Large values come as
+ * {"$trimmed": {...}, "$value": their first part}. recorded is false for visits made before steps kept them.
+ */
+export interface StepVisit {
+	run_id: string;
+	seq: number;
+	step_id: string;
+	type: string;
+	outcome: 'ok' | 'waiting' | 'timeout' | 'failed';
+	detail: Record<string, unknown>;
+	error: string;
+	duration_ms: number;
+	at: string;
+	pass: number;
+	recorded: boolean;
+	in: Record<string, unknown>;
+	out: Record<string, unknown>;
+	reference?: string;
 }
 
 export type StepType = 'set' | 'condition' | 'wait' | 'record.update' | 'record.transition' | 'comment.add' | 'approval' | 'task.create' | 'script' | 'subflow' | 'foreach' | 'http.request' | 'query' | 'record.create' | 'notify' | 'repeat' | 'end';

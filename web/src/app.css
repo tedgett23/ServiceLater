@@ -36,6 +36,17 @@
 	--breached: #cf2338;
 	--running: #a6aabb;
 	--grid: #ececf1;
+	/* Kinds of workflow step (the builder's tiles): an ink and a soft ground each. */
+	--kind-code: #3d46e6;
+	--kind-code-soft: #eef0fe;
+	--kind-http: #b4400b;
+	--kind-http-soft: #fdeee6;
+	--kind-records: #0a6f88;
+	--kind-records-soft: #e3f4f8;
+	--kind-flow: #4b5064;
+	--kind-flow-soft: #eceef3;
+	--kind-people: #8a3fb5;
+	--kind-people-soft: #f6eefb;
 
 	--font-body: 'Inter Variable', system-ui, sans-serif;
 	--font-display: 'Inter Variable', system-ui, sans-serif;
@@ -75,6 +86,16 @@
 		--breached: #e5485b;
 		--running: #4b4f62;
 		--grid: #22263a;
+		--kind-code: #8f99ff;
+		--kind-code-soft: #1c2142;
+		--kind-http: #ff9a62;
+		--kind-http-soft: #3a1f10;
+		--kind-records: #4fc3df;
+		--kind-records-soft: #0f2c34;
+		--kind-flow: #b4b8c9;
+		--kind-flow-soft: #22263a;
+		--kind-people: #d39af0;
+		--kind-people-soft: #2e1a3a;
 		color-scheme: dark;
 	}
 }
@@ -109,6 +130,16 @@
 	--breached: #e5485b;
 	--running: #4b4f62;
 	--grid: #22263a;
+	--kind-code: #8f99ff;
+	--kind-code-soft: #1c2142;
+	--kind-http: #ff9a62;
+	--kind-http-soft: #3a1f10;
+	--kind-records: #4fc3df;
+	--kind-records-soft: #0f2c34;
+	--kind-flow: #b4b8c9;
+	--kind-flow-soft: #22263a;
+	--kind-people: #d39af0;
+	--kind-people-soft: #2e1a3a;
 	color-scheme: dark;
 }
 

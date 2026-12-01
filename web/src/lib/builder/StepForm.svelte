@@ -22,6 +22,7 @@
 		appSecrets = [],
 		appHosts = [],
 		canScript = false,
+		heading = true,
 		onchange,
 		onstart,
 		ondelete
@@ -39,6 +40,8 @@
 		appSecrets?: string[];
 		appHosts?: string[];
 		canScript?: boolean;
+		/** Show the step's name over the form (the step window has its own). */
+		heading?: boolean;
 		onchange: (s: Step) => void;
 		onstart: () => void;
 		ondelete: () => void;
@@ -129,10 +132,12 @@
 </script>
 
 <div class="form">
-	<div class="head">
-		<h2>{step.id}</h2>
-		{#if isStart}<span class="badge">Start</span>{/if}
-	</div>
+	{#if heading}
+		<div class="head">
+			<h2>{step.id}</h2>
+			{#if isStart}<span class="badge">Start</span>{/if}
+		</div>
+	{/if}
 	<p class="hint">{info?.help}</p>
 
 	<div class="field">

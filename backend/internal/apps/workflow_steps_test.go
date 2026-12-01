@@ -225,3 +225,21 @@ func TestStepTimesRoundTrip(t *testing.T) {
 		t.Errorf("at on a set step: %v", p)
 	}
 }
+
+// What starts a workflow: rules and SLAs that start it, workflows that call it, catalog items that order it.
+func TestStartersOfAWorkflow(t *testing.T) {
+	defs := []Definition{
+		{Workflow: &Workflow{Name: "parent", Steps: []Step{{ID: "each", Type: StepForeach, Workflow: "child"}, {ID: "call", Type: StepSubflow, Workflow: "other"}}}},
+		{Rule: &Rule{Name: "on-create", Run: []Action{{Action: "workflow.start", Workflow: "child"}}}},
+		{Rule: &Rule{Name: "unrelated", Run: []Action{{Action: "workflow.start", Workflow: "other"}}}},
+		{CatalogItem: &CatalogItem{Name: "laptop", Label: "Laptop", Workflow: "child"}},
+	}
+	got := StartersOf(defs, "child")
+	if len(got) != 3 || got[0] != (Starter{Kind: "workflow", Name: "parent", Step: "each"}) || got[1] != (Starter{Kind: "rule", Name: "on-create"}) ||
+		got[2] != (Starter{Kind: "catalog_item", Name: "laptop", Label: "Laptop"}) {
+		t.Errorf("starters: %+v", got)
+	}
+	if got := StartersOf(defs, "nobody"); len(got) != 0 {
+		t.Errorf("none: %+v", got)
+	}
+}

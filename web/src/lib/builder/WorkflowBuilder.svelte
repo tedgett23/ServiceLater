@@ -1,21 +1,23 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { untrack } from 'svelte';
-	import { Background, Controls, MarkerType, Position, SvelteFlow, type Connection, type Edge, type Node, type Viewport } from '@xyflow/svelte';
+	import { Background, Controls, SvelteFlow, type Connection, type Edge, type Node, type Viewport } from '@xyflow/svelte';
 	import '@xyflow/svelte/dist/style.css';
 	import { lifecycle } from '$lib/lifecycle.svelte';
 	import StepNode from './StepNode.svelte';
-	import QueryEditor from './QueryEditor.svelte';
-	import WebhookSettings from './WebhookSettings.svelte';
-	import StepForm from './StepForm.svelte';
+	import TriggerNode from './TriggerNode.svelte';
+	import StepPalette from './StepPalette.svelte';
+	import StepWindow from './StepWindow.svelte';
+	import WorkflowSettings from './WorkflowSettings.svelte';
 	import { autoLayout, NODE_H, NODE_W } from './layout';
-	import { when } from '$lib/format';
-	import { exitsOf, freshId, linkOf, retarget, scriptTemplate, setLink, stepTypes, tidy, typeInfo, type Step, type StepType, type Schedule, type Webhook, type WorkflowActivity, type WorkflowDef, type WorkflowSave } from './workflow';
+	import { flowEdges, flowNodes, starterLines, TRIGGER } from './graph';
+	import { exitsOf, freshId, linkOf, retarget, scriptTemplate, setLink, tidy, type Step, type StepType, type Schedule, type Webhook, type WorkflowActivity, type WorkflowDef, type WorkflowSave } from './workflow';
 
 	/**
-	 * The workflow builder: the steps as a diagram to drag, connect and delete, and the selected step's fields beside it.
+	 * The workflow builder: the steps as tiles to drag and connect, each opened in a window over the canvas (what came
+	 * in, its settings, what went out); new steps from the palette; the workflow's own settings in a sheet beside it.
 	 * It edits a copy; save sends the whole definition, which the server checks and installs (or answers with every
-	 * problem). Positions are saved with it, so the diagram stays as it was arranged.
+	 * problem). Positions are saved with it, so the canvas stays as it was arranged.
 	 */
 	let {
 		def,
@@ -41,74 +43,43 @@
 	let schedule = $state<Schedule | null>(untrack(() => (def.schedule ? structuredClone($state.snapshot(def.schedule) as Schedule) : null)));
 	let webhook = $state<Webhook | null>(untrack(() => (def.webhook ? structuredClone($state.snapshot(def.webhook) as Webhook) : null)));
 	let selectedId = $state<string | null>(null);
+	/** The step open in the window, if any. */
+	let openId = $state<string | null>(null);
+	let panel = $state<'palette' | 'settings' | null>(null);
 	let dirty = $state(false);
 	let saving = $state(false);
 	let nodes = $state.raw<Node[]>([]);
 	let edges = $state.raw<Edge[]>([]);
 
-	const nodeTypes = { step: StepNode };
+	const nodeTypes = { step: StepNode, trigger: TriggerNode };
 	const selected = $derived(steps.find((s) => s.id === selectedId) ?? null);
+	const opened = $derived(steps.find((s) => s.id === openId) ?? null);
 
 	/** Where each step is now: as dragged, else as saved, else laid out from the graph. */
 	function positions(renamed?: { from: string; to: string }) {
 		const auto = autoLayout(steps, start);
-		const current = new Map(nodes.map((n) => [n.id === renamed?.from ? renamed.to : n.id, n.position]));
+		const current = new Map(nodes.filter((n) => n.type === 'step').map((n) => [n.id === renamed?.from ? renamed.to : n.id, n.position]));
 		return (id: string) => current.get(id) ?? def.layout[id] ?? auto.get(id) ?? { x: 0, y: 0 };
 	}
 
 	function rebuild(renamed?: { from: string; to: string }) {
-		const at = positions(renamed);
-		nodes = steps.map((s) => ({
-			id: s.id,
-			type: 'step',
-			position: { ...at(s.id) },
-			width: NODE_W,
-			height: NODE_H,
-			selected: s.id === selectedId,
-			draggable: editable,
-			connectable: editable,
-			deletable: editable,
-			sourcePosition: Position.Right,
-			targetPosition: Position.Left,
-			data: {
-				id: s.id,
-				type: s.type,
-				label: typeInfo(s.type)?.label ?? s.type,
-				start: s.id === start,
-				exits: exitsOf(s),
-				editable,
-				activity: activity?.steps[s.id]
-			}
-		}));
-		const ids = new Set(steps.map((s) => s.id));
-		const out: Edge[] = [];
-		for (const s of steps) {
-			for (const e of exitsOf(s)) {
-				const to = linkOf(s, e.key);
-				if (!to || !ids.has(to)) continue;
-				out.push({
-					id: `${s.id}:${e.key}`,
-					source: s.id,
-					sourceHandle: e.key,
-					target: to,
-					type: 'smoothstep',
-					deletable: editable,
-					markerEnd: { type: MarkerType.ArrowClosed },
-					style: 'stroke: var(--ink-2);'
-				});
-			}
-		}
-		edges = out;
+		nodes = flowNodes(steps, start, positions(renamed), {
+			editable,
+			selectedId,
+			activity: activity?.steps,
+			starters: starterLines({ schedule, webhook, started_by: def.started_by })
+		});
+		edges = flowEdges(steps, start, { editable, trigger: true });
 	}
 	rebuild();
-	// Runs move on their own: show them where they are now, keeping the boxes where they are.
+	// Runs move on their own: show them where they are now, keeping the tiles where they are.
 	$effect(() => {
 		void activity;
 		untrack(() => rebuild());
 	});
 	// Where each step started out, so saving keeps only the positions someone set (moved here, or saved before), and an
 	// edit of a shipped workflow does not carry a position for every step.
-	const startedAt = new Map(untrack(() => nodes.map((n) => [n.id, { ...n.position }])));
+	const startedAt = new Map(untrack(() => nodes.filter((n) => n.type === 'step').map((n) => [n.id, { ...n.position }])));
 
 	function changed(renamed?: { from: string; to: string }) {
 		dirty = true;
@@ -119,14 +90,15 @@
 
 	function connect(c: Connection) {
 		const s = steps.find((x) => x.id === c.source);
-		if (!s || !c.sourceHandle || c.source === c.target) return;
+		if (!s || !c.sourceHandle || c.source === c.target || c.target === TRIGGER) return;
 		setLink(s, c.sourceHandle, c.target);
 		changed();
 	}
 
 	function removed({ nodes: gone, edges: cut }: { nodes: Node[]; edges: Edge[] }) {
-		const goneIds = new Set(gone.map((n) => n.id));
+		const goneIds = new Set(gone.filter((n) => n.type === 'step').map((n) => n.id));
 		for (const e of cut) {
+			if (e.source === TRIGGER || e.sourceHandle === 'repeat') continue;
 			// The edge id is step:key, and a branch's key has a colon of its own.
 			const at = e.id.indexOf(':');
 			const s = steps.find((x) => x.id === e.id.slice(0, at));
@@ -141,9 +113,9 @@
 		for (const s of steps) for (const id of ids) retarget(s, id, null);
 		if (ids.has(start)) start = steps[0]?.id ?? '';
 		if (selectedId && ids.has(selectedId)) selectedId = null;
+		if (openId && ids.has(openId)) openId = null;
 	}
 
-	let adding = $state<StepType | ''>('');
 	function add(type: StepType) {
 		const id = freshId(steps, type);
 		const near = selected ? nodes.find((n) => n.id === selected.id)?.position : undefined;
@@ -163,22 +135,28 @@
 		if (!start) start = id;
 		selectedId = id;
 		rebuild();
-		if (near) nodes = nodes.map((n) => (n.id === id ? { ...n, position: { x: near.x + 230, y: near.y } } : n));
+		if (near) nodes = nodes.map((n) => (n.id === id ? { ...n, position: { x: near.x + 190, y: near.y } } : n));
 		dirty = true;
-		adding = '';
+		panel = null;
+		openId = id;
 	}
 
 	function update(next: Step) {
-		const prev = steps.find((s) => s.id === selectedId);
+		const prev = steps.find((s) => s.id === openId);
 		if (!prev) return;
 		const renamed = next.id !== prev.id ? { from: prev.id, to: next.id } : undefined;
 		steps = steps.map((s) => (s.id === prev.id ? next : s));
 		if (renamed) {
 			for (const s of steps) retarget(s, renamed.from, renamed.to);
 			if (start === renamed.from) start = renamed.to;
-			selectedId = renamed.to;
+			selectedId = openId = renamed.to;
 		}
 		changed(renamed);
+	}
+
+	function openStep(id: string) {
+		selectedId = openId = id;
+		rebuild();
 	}
 
 	// ---- saving ----
@@ -189,6 +167,7 @@
 		problems = [];
 		const layout: Record<string, { x: number; y: number }> = {};
 		for (const n of nodes) {
+			if (n.type !== 'step') continue;
 			const was = startedAt.get(n.id);
 			const moved = !was || Math.round(was.x) !== Math.round(n.position.x) || Math.round(was.y) !== Math.round(n.position.y);
 			if (moved || def.layout[n.id]) layout[n.id] = { x: Math.round(n.position.x), y: Math.round(n.position.y) };
@@ -203,50 +182,58 @@
 		problems = list;
 	}
 
-	// The diagram is fitted once the canvas has a size; the run viewer explains why it does not trust fitView.
-	// Below TOO_SMALL the whole diagram cannot be read, so it opens at READABLE instead.
+	/** Lay every step out again from the graph, forgetting where they were dragged. */
+	function tidyUp() {
+		const auto = autoLayout(steps, start);
+		nodes = nodes.map((n) => (n.type === 'step' ? { ...n, position: auto.get(n.id) ?? n.position } : n));
+		rebuild();
+		dirty = true;
+	}
+
+	// The canvas is fitted once it has a size; the run viewer explains why it does not trust fitView.
+	// Below TOO_SMALL the whole workflow cannot be read, so it opens at READABLE instead.
 	const TOO_SMALL = 0.45;
 	const READABLE = 0.75;
 	let cw = $state(0);
 	let ch = $state(0);
 	const initialViewport = $derived.by((): Viewport | undefined => {
 		if (!cw || !ch) return undefined;
-		const ns = untrack(() => nodes);
+		return fitted(untrack(() => nodes), cw, ch, untrack(() => start));
+	});
+	function fitted(ns: Node[], w0: number, h0: number, first: string): Viewport {
 		if (!ns.length) return { x: 40, y: 40, zoom: 1 };
 		const xs = ns.map((n) => n.position.x);
 		const ys = ns.map((n) => n.position.y);
-		const w = Math.max(...xs) + NODE_W - Math.min(...xs);
-		const h = Math.max(...ys) + NODE_H - Math.min(...ys);
-		const zoom = Math.min((cw - 64) / Math.max(w, 1), (ch - 64) / Math.max(h, 1), 1.1);
+		// Room for the names under the tiles and the labels beside their dots.
+		const w = Math.max(...xs) + NODE_W + 90 - Math.min(...xs);
+		const h = Math.max(...ys) + NODE_H + 50 - Math.min(...ys);
+		const zoom = Math.min((w0 - 64) / Math.max(w, 1), (h0 - 64) / Math.max(h, 1), 1.15);
 		if (zoom < TOO_SMALL) {
-			// Too wide to read whole (a phone): open on the start step at a size that can be read, and pan from there.
-			const first = ns.find((n) => n.id === untrack(() => start)) ?? ns[0];
-			return { zoom: READABLE, x: 24 - first.position.x * READABLE, y: ch / 2 - (first.position.y + NODE_H / 2) * READABLE };
+			const s = ns.find((n) => n.id === first) ?? ns[0];
+			return { zoom: READABLE, x: 200 - s.position.x * READABLE, y: h0 / 2 - (s.position.y + NODE_H / 2) * READABLE };
 		}
-		return { zoom, x: (cw - w * zoom) / 2 - Math.min(...xs) * zoom, y: (ch - h * zoom) / 2 - Math.min(...ys) * zoom };
-	});
+		return { zoom, x: (w0 - w * zoom) / 2 - (Math.min(...xs) - 20) * zoom, y: (h0 - h * zoom) / 2 - Math.min(...ys) * zoom };
+	}
 	$effect(() => {
 		void lifecycle.ensure();
 	});
 </script>
 
 <div class="builder">
-	{#if editable || tools}
-		<div class="toolbar" role="toolbar" aria-label="Workflow">
-			{#if editable}
-				<label class="sr-only" for="add-step">Add a step</label>
-				<select id="add-step" bind:value={adding} onchange={() => adding && add(adding)}>
-					<option value="">Add a step…</option>
-					{#each stepTypes as t (t.type)}<option value={t.type}>{t.label}</option>{/each}
-				</select>
-				<span class="hint">Drag from a step’s right-hand dot to another step to connect them. Select a step or connection and press Delete to remove it.</span>
-			{/if}
-			<div class="end">
-				{@render tools?.()}
-				{#if editable}<button class="btn primary" disabled={!dirty || saving} onclick={save}>{saving ? 'Saving…' : 'Save'}</button>{/if}
-			</div>
+	<div class="toolbar" role="toolbar" aria-label="Workflow">
+		{#if editable}
+			<button type="button" class="btn" aria-pressed={panel === 'palette'} onclick={() => (panel = panel === 'palette' ? null : 'palette')}>
+				<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" /></svg>
+				Add a step
+			</button>
+		{/if}
+		<button type="button" class="btn" aria-pressed={panel === 'settings'} onclick={() => (panel = panel === 'settings' ? null : 'settings')}>Settings</button>
+		<span class="hint">{editable ? 'Click a step to open it. Drag from a dot to connect; select a connection and press Delete to remove it.' : 'Click a step to see it.'}</span>
+		<div class="end">
+			{@render tools?.()}
+			{#if editable}<button class="btn primary" disabled={!dirty || saving} onclick={save}>{saving ? 'Saving…' : 'Save'}</button>{/if}
 		</div>
-	{/if}
+	</div>
 
 	{#if problems.length}
 		<div class="problems" role="alert">
@@ -257,159 +244,81 @@
 		</div>
 	{/if}
 
-	<div class="work">
-		<div class="canvas" bind:clientWidth={cw} bind:clientHeight={ch} aria-label="Workflow diagram" role="figure">
-			{#if initialViewport}
-				<SvelteFlow
-					bind:nodes
-					bind:edges
-					{nodeTypes}
-					{initialViewport}
-					minZoom={0.1}
-					colorMode="system"
-					nodesDraggable={editable}
-					nodesConnectable={editable}
-					elementsSelectable
-					deleteKey={editable ? ['Backspace', 'Delete'] : null}
-					onconnect={connect}
-					ondelete={removed}
-					onnodeclick={({ node }) => (selectedId = node.id)}
-					onpaneclick={() => (selectedId = null)}
-					onnodedragstop={() => (dirty = true)}
-					proOptions={{ hideAttribution: true }}
-				>
-					<Background />
-					<Controls showLock={false} />
-				</SvelteFlow>
-			{/if}
-		</div>
-
-		<aside class="panel" aria-label={selected ? `Step ${selected.id}` : 'Workflow settings'}>
-			{#if selected}
-				{#key selected.id}
-					{#if activity}
-						{@const here = activity.in_flight.filter((r) => r.step === selected!.id)}
-						{#if here.length}
-							<p class="here">
-								{here.length} {here.length === 1 ? 'run is' : 'runs are'} here now:
-								{#each here.slice(0, 5) as r, i (r.id)}{i ? ', ' : ''}<a href="/runs/{r.id}">{r.reference ?? 'a run'}</a>{/each}{here.length > 5 ? '…' : ''}
-							</p>
-						{/if}
-					{/if}
-					<StepForm
-						step={selected}
-						{steps}
-						recordType={def.record_type}
-						isStart={selected.id === start}
-						{editable}
-						{canScript}
-						app={def.app}
-						workflowName={def.name}
-						appWorkflows={def.app_workflows ?? []}
-						appSecrets={def.app_secrets ?? []}
-						appHosts={def.app_hosts ?? []}
-						onchange={update}
-						onstart={() => ((start = selected!.id), changed())}
-						ondelete={() => (removeSteps(new Set([selected!.id])), changed())}
-					/>
-				{/key}
-			{:else}
-				<h2>{def.name}</h2>
-				<dl>
-					<div><dt>App</dt><dd>{def.app}</dd></div>
-					<div><dt>For</dt><dd>{lifecycle.typeLabel(def.record_type)} records</dd></div>
-					<div><dt>Steps</dt><dd>{steps.length}</dd></div>
-				</dl>
-				<div class="field">
-					<label for="wf-start">Starts with</label>
-					<select id="wf-start" bind:value={start} disabled={!editable} onchange={() => changed()}>
-						{#each steps as s (s.id)}<option value={s.id}>{s.id}</option>{/each}
-					</select>
-				</div>
-				<fieldset class="schedule">
-					<legend>Schedule</legend>
-					<label class="check">
-						<input type="checkbox" checked={!!schedule} disabled={!editable} onchange={(e) => ((schedule = e.currentTarget.checked ? { cron: '0 8 * * 1-5' } : null), changed())} />
-						Also start it by the clock
-					</label>
-					{#if schedule}
-						<div class="field">
-							<label for="wf-cron">When (cron)</label>
-							<input id="wf-cron" value={schedule.cron} disabled={!editable} placeholder="0 8 * * 1-5" onchange={(e) => ((schedule = { ...schedule!, cron: e.currentTarget.value.trim() }), changed())} />
-							<small class="hint">Minute hour day month weekday: 0 8 * * 1-5 is 8:00 on weekdays; */15 * * * * every 15 minutes.</small>
-						</div>
-						<div class="field">
-							<label for="wf-tz">Time zone</label>
-							<input id="wf-tz" value={schedule.timezone ?? ''} disabled={!editable} placeholder="UTC, or Europe/London" onchange={(e) => ((schedule = { ...schedule!, timezone: e.currentTarget.value.trim() || undefined }), changed())} />
-						</div>
-						<label class="check">
-							<input type="checkbox" checked={!!schedule.for_each} disabled={!editable}
-								onchange={(e) => ((schedule = { ...schedule!, for_each: e.currentTarget.checked ? { type: def.record_type, where: { state_category: { eq: { literal: 'open' } } } } : undefined }), changed())} />
-							Once for each {lifecycle.typeLabel(def.record_type).toLowerCase()} that matches
-						</label>
-						{#if schedule.for_each}
-							<QueryEditor query={schedule.for_each} {editable} fixedType={def.record_type} idPrefix="wf-each" onchange={(q) => ((schedule = { ...schedule!, for_each: q }), changed())} />
-						{/if}
-						<label class="check">
-							<input type="checkbox" checked={schedule.overlap !== 'allow'} disabled={!editable}
-								onchange={(e) => ((schedule = { ...schedule!, overlap: e.currentTarget.checked ? undefined : 'allow' }), changed())} />
-							Skip a time while the last run{schedule.for_each ? ' for that record' : ''} is still going
-						</label>
-						<p class="hint">Scheduled runs act as the {def.app} app, for nobody{schedule.for_each ? '' : ', with no record'}.</p>
-					{/if}
-				</fieldset>
-				<WebhookSettings {def} {webhook} {editable} onchange={(h) => ((webhook = h), changed())} />
-				<p class="hint">
-					Its steps act as the {def.app} app for whoever started it, so they can do only what the app may:
-					{def.app_permissions?.length ? def.app_permissions.join(', ') : 'nothing on records'}.
-				</p>
-				<p class="hint">Select a step to change it.</p>
-				{#if activity}
-					<section class="live" aria-labelledby="live-h">
-						<h3 id="live-h">Running now</h3>
-						{#if activity.in_flight.length === 0}
-							<p class="hint">No runs are going.</p>
-						{:else}
-							<ul>
-								{#each activity.in_flight as r (r.id)}
-									<li>
-										<a href="/runs/{r.id}">{r.reference ? `${r.reference} ${r.title}` : 'A run'}</a>
-										<span class="hint">at {r.step}, {r.status === 'waiting' && r.wake_at ? `waiting until ${when(r.wake_at)}` : r.status}</span>
-									</li>
-								{/each}
-							</ul>
-							{#if activity.more}<p class="hint">And more: see <a href="/runs">Runs</a>.</p>{/if}
-						{/if}
-						<p class="hint">
-							In the last 7 days: {Object.values(activity.runs).reduce((a, b) => a + b, 0)} started{activity.runs.failed
-								? `, ${activity.runs.failed} failed`
-								: ''}.
-						</p>
-					</section>
-				{/if}
-			{/if}
-		</aside>
+	<div class="canvas" bind:clientWidth={cw} bind:clientHeight={ch} aria-label="Workflow diagram" role="figure">
+		{#if initialViewport}
+			<SvelteFlow
+				bind:nodes
+				bind:edges
+				{nodeTypes}
+				{initialViewport}
+				minZoom={0.1}
+				colorMode="system"
+				nodesDraggable={editable}
+				nodesConnectable={editable}
+				elementsSelectable
+				deleteKey={editable && !openId ? ['Backspace', 'Delete'] : null}
+				onconnect={connect}
+				ondelete={removed}
+				onnodeclick={({ node }) => (node.type === 'trigger' ? (panel = 'settings') : openStep(node.id))}
+				onpaneclick={() => (selectedId = null)}
+				onnodedragstop={() => (dirty = true)}
+				proOptions={{ hideAttribution: true }}
+			>
+				<Background gap={20} />
+				<Controls showLock={false} />
+			</SvelteFlow>
+		{/if}
+		{#if editable}<button type="button" class="btn tidy" onclick={tidyUp}>Tidy up</button>{/if}
+		{#if panel === 'palette'}
+			<StepPalette after={selected?.id ?? null} onpick={add} onclose={() => (panel = null)} />
+		{:else if panel === 'settings'}
+			<WorkflowSettings {def} {steps} {editable} {activity} bind:start bind:schedule bind:webhook onchange={() => changed()} onclose={() => (panel = null)} />
+		{/if}
 	</div>
 </div>
 
+{#if opened}
+	{#key opened.id}
+		<StepWindow
+			{def}
+			step={opened}
+			{steps}
+			isStart={opened.id === start}
+			{editable}
+			{canScript}
+			here={activity?.in_flight.filter((r) => r.step === opened.id) ?? []}
+			{dirty}
+			{saving}
+			{problems}
+			onsave={save}
+			onchange={update}
+			onstart={() => ((start = opened.id), changed())}
+			ondelete={() => (removeSteps(new Set([opened.id])), changed())}
+			onopen={openStep}
+			onclose={() => (openId = null)}
+		/>
+	{/key}
+{/if}
+
 <style>
-	/* The builder fills what the page leaves it: the toolbar, then the canvas and panel to the bottom of the window. */
+	/* The builder fills what the page leaves it: the toolbar, then the canvas to the bottom of the window. */
 	.builder {
 		flex: 1 1 auto;
 		min-height: 30rem;
 		display: flex;
 		flex-direction: column;
-		gap: 0.75rem;
+		gap: 0.6rem;
 	}
 	.toolbar {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: 0.6rem 0.75rem;
-		padding: 0.45rem 0.5rem 0.45rem 0.45rem;
-		border: 1px solid var(--rule);
-		border-radius: var(--radius);
-		background: var(--surface);
+		gap: 0.5rem 0.6rem;
+	}
+	.toolbar .btn[aria-pressed='true'] {
+		background: var(--blue-soft);
+		color: var(--blue);
+		border-color: color-mix(in srgb, var(--blue) 40%, var(--rule));
 	}
 	.toolbar .hint {
 		flex: 1 1 16rem;
@@ -421,16 +330,9 @@
 		gap: 0.75rem;
 		margin-left: auto;
 	}
-	.toolbar select {
-		min-height: 2.25rem;
-		padding: 0.4rem 0.6rem;
-		border: 1px solid var(--rule);
-		border-radius: var(--radius);
-		background: var(--raised);
-	}
 	.hint {
 		color: var(--ink-2);
-		font-size: 0.85rem;
+		font-size: 0.82rem;
 	}
 	.problems {
 		padding: 0.6rem 0.75rem;
@@ -446,112 +348,34 @@
 		padding-left: 1.2rem;
 		font-size: 0.9rem;
 	}
-	.work {
-		flex: 1 1 auto;
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) 22rem;
-		grid-template-rows: minmax(0, 1fr);
-		gap: 1rem;
-		min-height: 0;
-	}
 	.canvas {
+		position: relative;
+		flex: 1 1 auto;
 		min-height: 22rem;
 		border: 1px solid var(--rule);
 		border-radius: var(--radius);
 		background: var(--surface);
+		overflow: hidden;
 		/* Connections that read in both themes. */
 		--xy-edge-stroke-default: color-mix(in srgb, var(--ink-2) 75%, transparent);
-		--xy-edge-stroke-width-default: 1.4;
+		--xy-edge-stroke-width-default: 1.6;
+		--xy-background-color-default: var(--surface);
+		--xy-background-pattern-dots-color-default: color-mix(in srgb, var(--ink-2) 35%, transparent);
+		--xy-edge-label-background-color-default: var(--surface);
+		--xy-edge-label-color-default: var(--ink-2);
 	}
-	.panel {
-		display: grid;
-		gap: 0.75rem;
-		padding: 0.9rem;
-		border: 1px solid var(--rule);
-		border-radius: var(--radius);
-		background: var(--surface);
-		max-height: 100%;
-		overflow-y: auto;
-		align-self: start;
-	}
-	.panel h2 {
-		font: 650 1.0625rem/1.3 var(--font-display);
-		overflow-wrap: anywhere;
-	}
-	.live {
-		display: grid;
-		gap: 0.4rem;
-		padding-top: 0.75rem;
-		border-top: 1px solid var(--rule);
-	}
-	.live h3 {
-		font-size: 0.9rem;
-		font-weight: 700;
-	}
-	.live ul {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-		display: grid;
-		gap: 0.35rem;
-	}
-	.live li {
-		display: grid;
-		overflow-wrap: anywhere;
-	}
-	.here {
-		padding: 0.45rem 0.6rem;
-		border-left: 3px solid var(--marker);
-		background: var(--marker-soft);
-		font-size: 0.85rem;
-	}
-	dl {
-		display: grid;
-		gap: 0.3rem;
-		margin: 0;
-	}
-	dl div {
-		display: flex;
-		gap: 0.5rem;
-	}
-	dt {
-		color: var(--ink-2);
-		min-width: 4rem;
-	}
-	dd {
-		margin: 0;
+	.tidy {
+		position: absolute;
+		left: 3.25rem;
+		bottom: 0.9rem;
+		z-index: 4;
+		height: 2rem;
+		font-size: 0.8rem;
 	}
 	@media (max-width: 62rem) {
-		.work {
-			flex: none;
-			grid-template-columns: minmax(0, 1fr);
-			grid-template-rows: auto;
-		}
 		.canvas {
-			height: min(32rem, calc(100dvh - 12rem));
+			flex: none;
+			height: min(34rem, calc(100dvh - 12rem));
 		}
-		.panel {
-			max-height: none;
-		}
-	}
-	.schedule {
-		display: grid;
-		gap: 0.55rem;
-		margin: 0.4rem 0 0;
-		padding: 0.6rem 0 0;
-		border: 0;
-		border-top: 1px solid var(--rule);
-		min-width: 0;
-	}
-	.schedule legend {
-		padding: 0;
-		font-size: 0.85rem;
-		font-weight: 700;
-	}
-	.check {
-		display: flex;
-		align-items: center;
-		gap: 0.45rem;
-		font-size: 0.875rem;
 	}
 </style>

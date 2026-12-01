@@ -527,6 +527,46 @@
         ],
         "type": "object"
       },
+      "ApiStep": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "detail": {},
+          "duration_ms": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "seq": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "step_id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "detail",
+          "duration_ms",
+          "error",
+          "outcome",
+          "seq",
+          "step_id",
+          "type"
+        ],
+        "type": "object"
+      },
       "AppAccess": {
         "description": "Who sees an app's records.",
         "properties": {
@@ -816,256 +856,6 @@
           "category",
           "id",
           "label"
-        ],
-        "type": "object"
-      },
-      "AppsStep": {
-        "properties": {
-          "approvers": {
-            "type": "string"
-          },
-          "at": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Value"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "auth": {
-            "type": "string"
-          },
-          "auth_header": {
-            "type": "string"
-          },
-          "body": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Value"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "branches": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "type": "object"
-          },
-          "created_at": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Value"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "description": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Value"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "each": {
-            "type": "string"
-          },
-          "else": {
-            "type": "string"
-          },
-          "fields": {
-            "items": {
-              "$ref": "#/components/schemas/NamedValue"
-            },
-            "type": "array"
-          },
-          "find": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/RecordQuery"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "for": {
-            "type": "string"
-          },
-          "group": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Value"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "groups": {
-            "type": "string"
-          },
-          "headers": {
-            "items": {
-              "$ref": "#/components/schemas/NamedValue"
-            },
-            "type": "array"
-          },
-          "id": {
-            "type": "string"
-          },
-          "if": {
-            "type": "string"
-          },
-          "inputs": {
-            "items": {
-              "$ref": "#/components/schemas/NamedValue"
-            },
-            "type": "array"
-          },
-          "internal": {
-            "type": "boolean"
-          },
-          "items": {
-            "type": "string"
-          },
-          "keep_going": {
-            "type": "boolean"
-          },
-          "max": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "method": {
-            "type": "string"
-          },
-          "next": {
-            "type": "string"
-          },
-          "on_error": {
-            "type": "string"
-          },
-          "on_timeout": {
-            "type": "string"
-          },
-          "parallel": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "parent": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Value"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "recipients": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "record": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Value"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "record_type": {
-            "type": "string"
-          },
-          "retries": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "rule": {
-            "type": "string"
-          },
-          "script": {
-            "type": "string"
-          },
-          "secret": {
-            "type": "string"
-          },
-          "set": {
-            "items": {
-              "$ref": "#/components/schemas/NamedValue"
-            },
-            "type": "array"
-          },
-          "template": {
-            "type": "string"
-          },
-          "then": {
-            "type": "string"
-          },
-          "timeout": {
-            "type": "string"
-          },
-          "title": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Value"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "to": {
-            "type": "string"
-          },
-          "type": {
-            "type": "string"
-          },
-          "until": {
-            "type": "string"
-          },
-          "url": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Value"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "vars": {
-            "items": {
-              "$ref": "#/components/schemas/NamedValue"
-            },
-            "type": "array"
-          },
-          "wait": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "workflow": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "type"
         ],
         "type": "object"
       },
@@ -7015,6 +6805,17 @@
           "current_step": {
             "type": "string"
           },
+          "definition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunDefinition"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The workflow as it was when this run started, in the builder's shape (steps and their layout), so the run can be drawn on the same canvas."
+          },
           "error": {
             "type": "string"
           },
@@ -7065,7 +6866,7 @@
           "steps": {
             "description": "What happened, oldest first: at most the last maxRunSteps of them (StepsRun says how many there were).",
             "items": {
-              "$ref": "#/components/schemas/Step"
+              "$ref": "#/components/schemas/ApiStep"
             },
             "type": "array"
           },
@@ -7113,6 +6914,31 @@
           "updated_at",
           "wake_at",
           "workflow"
+        ],
+        "type": "object"
+      },
+      "RunDefinition": {
+        "properties": {
+          "layout": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Point"
+            },
+            "type": "object"
+          },
+          "start": {
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/Step"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "layout",
+          "start",
+          "steps"
         ],
         "type": "object"
       },
@@ -8617,6 +8443,27 @@
         ],
         "type": "object"
       },
+      "Starter": {
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "step": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "name"
+        ],
+        "type": "object"
+      },
       "State": {
         "properties": {
           "environment": {
@@ -8645,40 +8492,250 @@
       },
       "Step": {
         "properties": {
+          "approvers": {
+            "type": "string"
+          },
           "at": {
-            "format": "date-time",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Value"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "auth": {
             "type": "string"
           },
-          "detail": {},
-          "duration_ms": {
-            "format": "int32",
+          "auth_header": {
+            "type": "string"
+          },
+          "body": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Value"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "branches": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Value"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Value"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "each": {
+            "type": "string"
+          },
+          "else": {
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/NamedValue"
+            },
+            "type": "array"
+          },
+          "find": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecordQuery"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "for": {
+            "type": "string"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Value"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "groups": {
+            "type": "string"
+          },
+          "headers": {
+            "items": {
+              "$ref": "#/components/schemas/NamedValue"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "if": {
+            "type": "string"
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/NamedValue"
+            },
+            "type": "array"
+          },
+          "internal": {
+            "type": "boolean"
+          },
+          "items": {
+            "type": "string"
+          },
+          "keep_going": {
+            "type": "boolean"
+          },
+          "max": {
+            "format": "int64",
             "type": "integer"
           },
-          "error": {
+          "method": {
             "type": "string"
           },
-          "outcome": {
+          "next": {
             "type": "string"
           },
-          "seq": {
-            "format": "int32",
+          "on_error": {
+            "type": "string"
+          },
+          "on_timeout": {
+            "type": "string"
+          },
+          "parallel": {
+            "format": "int64",
             "type": "integer"
           },
-          "step_id": {
+          "parent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Value"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recipients": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "record": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Value"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "record_type": {
+            "type": "string"
+          },
+          "retries": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "rule": {
+            "type": "string"
+          },
+          "script": {
+            "type": "string"
+          },
+          "secret": {
+            "type": "string"
+          },
+          "set": {
+            "items": {
+              "$ref": "#/components/schemas/NamedValue"
+            },
+            "type": "array"
+          },
+          "template": {
+            "type": "string"
+          },
+          "then": {
+            "type": "string"
+          },
+          "timeout": {
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Value"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "to": {
             "type": "string"
           },
           "type": {
             "type": "string"
+          },
+          "until": {
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Value"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "vars": {
+            "items": {
+              "$ref": "#/components/schemas/NamedValue"
+            },
+            "type": "array"
+          },
+          "wait": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "workflow": {
+            "type": "string"
           }
         },
         "required": [
-          "at",
-          "detail",
-          "duration_ms",
-          "error",
-          "outcome",
-          "seq",
-          "step_id",
+          "id",
           "type"
         ],
         "type": "object"
@@ -8710,6 +8767,78 @@
           "now",
           "timeouts",
           "visits"
+        ],
+        "type": "object"
+      },
+      "StepData": {
+        "description": "One visit to a workflow step with the variables it started with and those it changed, for the builder's step window and the run viewer. Values too large to keep whole come as {\"$trimmed\": {bytes, items or chars}, \"$value\": their first part}.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "detail": {},
+          "duration_ms": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "in": {
+            "additionalProperties": {},
+            "description": "Every variable as the step found it; Out what it changed (a removed variable as null).",
+            "type": "object"
+          },
+          "out": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "pass": {
+            "description": "The pass of a run that repeats the visit was in, from 1.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "recorded": {
+            "description": "False for a visit made before steps kept their variables: In and Out are then empty.",
+            "type": "boolean"
+          },
+          "reference": {
+            "description": "The run's record, when it has one and the reader may see it.",
+            "type": "string"
+          },
+          "run_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "seq": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "step_id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "detail",
+          "duration_ms",
+          "error",
+          "in",
+          "out",
+          "outcome",
+          "pass",
+          "recorded",
+          "run_id",
+          "seq",
+          "step_id",
+          "type"
         ],
         "type": "object"
       },
@@ -9894,10 +10023,17 @@
           "start": {
             "type": "string"
           },
+          "started_by": {
+            "description": "What in the app starts this workflow: rules and SLAs (workflow.start), other workflows (subflow or foreach steps) and catalog items. A schedule and a webhook are on the workflow itself.",
+            "items": {
+              "$ref": "#/components/schemas/Starter"
+            },
+            "type": "array"
+          },
           "steps": {
             "description": "In the order they are written; which fields a step has depends on its type (see the workflow docs).",
             "items": {
-              "$ref": "#/components/schemas/AppsStep"
+              "$ref": "#/components/schemas/Step"
             },
             "type": "array"
           },
@@ -9935,6 +10071,7 @@
           "record_type",
           "shipped",
           "start",
+          "started_by",
           "steps",
           "webhook_secret_set",
           "yaml"
@@ -9969,7 +10106,7 @@
           },
           "steps": {
             "items": {
-              "$ref": "#/components/schemas/AppsStep"
+              "$ref": "#/components/schemas/Step"
             },
             "type": "array"
           },
@@ -35660,6 +35797,13 @@
           },
           {
             "in": "query",
+            "name": "app",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "ticket",
             "schema": {
               "type": "string"
@@ -36134,6 +36278,128 @@
         ],
         "x-permissions": [
           "workflows:run"
+        ]
+      }
+    },
+    "/api/v1/workflow-runs/{id}/steps/{seq}": {
+      "get": {
+        "description": "(workflows:read_all): one step of a run, with the variables it started with and those it changed.\n\nRequires the `workflows:read_all` permission.",
+        "operationId": "getRunStep",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "seq",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StepData"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get run step",
+        "tags": [
+          "workflow-runs"
+        ],
+        "x-permissions": [
+          "workflows:read_all"
         ]
       }
     },
@@ -36876,6 +37142,136 @@
           "workflows"
         ],
         "x-permissions": [
+          "workflows:edit"
+        ]
+      }
+    },
+    "/api/v1/workflows/{app}/{name}/steps/{step}/last": {
+      "get": {
+        "description": "(workflows:read_all or workflows:edit): the newest visit to a step among the workflow's 50 newest runs, with its variables, so the builder can show what the step works with. 404 when no recent run reached it.\n\nRequires the `workflows:read_all` or `workflows:edit` permission.",
+        "operationId": "getLastStepVisit",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "app",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "step",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StepData"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get last step visit",
+        "tags": [
+          "workflows"
+        ],
+        "x-permissions": [
+          "workflows:read_all",
           "workflows:edit"
         ]
       }

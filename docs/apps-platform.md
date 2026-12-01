@@ -1313,12 +1313,48 @@ Agreed with the user 2026-11-18, alongside scripts (§6.7). Each runs in the ste
 ### 7.7 The workflow builder (built, slice 9)
 
 Admins (`workflows:edit`) edit workflows in the browser at `/workflows/{app}/{name}`; staff who follow runs
-(`workflows:read_all`) can open the same page to look. The builder is a Svelte Flow canvas (`lib/builder`): steps
-are boxes with a dot to connect into and one dot per way out (next; then and else; next and on timeout), connections
-are drawn between dots, and a selected step or connection is deleted with Delete. The panel beside it holds the
-selected step's fields by type (expressions as CEL text, values as text, a number, true/false or `=expression`,
-statuses from the record type's lifecycle) and the workflow's start step. Where the steps sit is saved with it
-(`layout:` in the definition, ignored by the engine), so a diagram stays as it was arranged.
+(`workflows:read_all`) can open the same page to look. The page has three views, kept in the address (`?view=`):
+**Editor**, **Runs** and **YAML**; the editor stays mounted while another view is shown, so unsaved changes survive a
+look at the runs. Redesigned 2026-12-01 after n8n (the user chose option B of two sets of mockups, with live data):
+
+- **The canvas** (Svelte Flow, `lib/builder`). Each step is a tile (`StepNode.svelte`) in its kind's colour with its
+  type's icon (`kinds.ts`: code, other systems, records, flow, people; tokens `--kind-*` in `app.css`;
+  `StepIcon.svelte`), its name and a one-line summary under it (`stepSummary`: `GET · api.example.com`, `Find
+  incident`), a dot to connect into and one dot per way out, labelled when there is more than next (on error and on
+  timeout red, their connections dashed). A **When started** node (`TriggerNode.svelte`) comes first, listing what
+  starts the workflow: rules and SLAs (`workflow.start`), other workflows' subflow and foreach steps, catalog items
+  (`started_by` on the definition, `apps.StartersOf`), its schedule and webhook, and by hand. A repeat step has a
+  dashed connection back to the start ("next pass"). Steps without a saved position are laid out by distance from
+  the start, wrapping into bands of six columns (`autoLayout`); **Tidy up** lays them all out again. Where the steps
+  sit is saved with it (`layout:` in the definition, ignored by the engine).
+- **Adding a step**: the palette (`StepPalette.svelte`), grouped and searchable; the new step joins the selected one's
+  first free way out and opens.
+- **The step window** (`StepWindow.svelte`): clicking a step opens it over the canvas in three columns. In the middle
+  its settings (`StepForm.svelte`); on the left **Coming in**, every variable as the newest run that reached it found
+  them; on the right **Going out**, how that visit went, the variables it set and what it did (its detail). Values are
+  a tree (`JsonTree.svelte`); a variable's name is the path an expression reads (`vars.fetch_body.result`): drag it
+  into a field or click to copy it. The window has its own Save, steps to the step before and after, and the runs at
+  the step now. On a phone it fills the screen, settings first.
+- **Workflow settings** (`WorkflowSettings.svelte`): the start step, schedule, webhook, what the app may do and the
+  runs in flight, in a sheet beside the canvas (the Settings button, or the When started node).
+- **The Runs view** (`WorkflowRuns.svelte`): the workflow's newest runs (`GET /workflow-runs?app=&workflow=`) beside
+  the one picked (`?run=`), drawn by `RunView.svelte`, which the run page (`/runs/{id}`) also uses, at full width: the
+  run on the same tiles (`RunCanvas.svelte`: the path taken green with how often each connection was taken, where it
+  is marked, a failure red, what it never reached faded), and a panel of tabs: the step picked on the canvas (coming
+  in and going out, visit by visit or pass by pass), every step in order (with its pass when the run repeats), the
+  variables now, and the runs it started. A failed run opens on the step that failed.
+
+**Step data** (`00020_step_data`): every step row keeps what the step changed (`workflow_steps.vars_out`, a removed
+variable as null), and the first step of each pass (the run's first, and the first after each repeat) every
+variable (`vars_in`), so what any step started with is that snapshot plus the changes since (`stepData` in
+`internal/api/step_data.go`). Values over 16 KB keep their first part, wrapped as `{"$trimmed": {bytes, items or
+chars}, "$value": part}`, and past 256 KB for one step only the note (`workflowengine/stepdata.go`); a value a step
+was given and left as it was is not counted as a change (compared by identity, then by JSON). APIs:
+`GET /workflow-runs/{id}/steps/{seq}` and `GET /workflows/{app}/{name}/steps/{step}/last` (the newest visit among the
+workflow's 50 newest runs, 404 for none), both for `workflows:read_all`; a single run carries `definition` (its steps
+and layout as it started) to be drawn. Visits from before 00020 answer `recorded: false`. Tests:
+`internal/api/step_data_test.go`, `internal/workflowengine/stepdata_internal_test.go`, e2e `builder.spec.ts` ("a step
+shows what the last run worked with").
 
 Saving sends the whole definition (`PUT /workflows/{app}/{name}`). The server writes it back as YAML
 (`apps.WorkflowYAML`, the same file an author would write) and keeps, in the app's studio layer, **only what changed**
@@ -1335,7 +1371,7 @@ whose manifest reads no records cannot touch them (the builder says so, and sugg
 
 **Where its runs are, live.** The builder shows, on each step, how many runs are there now (highlighted with the
 marker, as the run viewer marks a run's current step) and how many visits the runs started in the last 7 days made,
-and how many failed there; the panel lists the runs in flight with their records. `GET /workflows/{app}/{name}/activity`
+and how many failed there; the settings sheet lists the runs in flight with their records, and a step's window those at it. `GET /workflows/{app}/{name}/activity`
 gives it, and a trigger on `workflow_executions` (`00008_workflows`) sends `run.changed` (run id, app and workflow name only, to
 those with `workflows:read_all`) when a run starts, moves or ends, so the page asks again; a 30 second refresh covers
 waits that end on their own time. A run started on an older version can be at a step the current one no longer has.

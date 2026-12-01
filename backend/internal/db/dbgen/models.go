@@ -1072,6 +1072,8 @@ type WorkflowStep struct {
 	Error       string             `json:"error"`
 	DurationMs  int32              `json:"duration_ms"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	VarsIn      []byte             `json:"vars_in"`
+	VarsOut     []byte             `json:"vars_out"`
 }
 
 type WorkflowWebhookDelivery struct {

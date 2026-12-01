@@ -86,17 +86,18 @@
 		{#each runs as r (r.id)}
 			<li>
 				<a class="row" href="/runs/{r.id}">
-					<span class="name">{r.workflow}</span>
-					<time class="age" datetime={r.updated_at}>{age(r.updated_at)}</time>
+					<span class="name">{r.workflow}<span class="app">{r.app}</span></span>
+					<span class="status"><RunStatus status={r.status} /></span>
+					<span class="ref">{r.reference}</span>
 					<span class="sub">
-						<RunStatus status={r.status} />
-						{#if r.reference}<span class="ref">{r.reference}</span>{/if}
 						{#if r.status === 'failed'}
 							<span class="why">{r.error}</span>
 						{:else if !runFinished(r.status)}
 							<span class="at">at {r.current_step}</span>
 						{/if}
 					</span>
+					<span class="count">{r.iteration > 0 ? `${r.iteration + 1} passes · ` : ''}{r.steps_run} {r.steps_run === 1 ? 'step' : 'steps'}</span>
+					<time class="age" datetime={r.updated_at}>{age(r.updated_at)}</time>
 				</a>
 			</li>
 		{/each}
@@ -113,8 +114,6 @@
 		height: 100%;
 		overflow-y: auto;
 		padding: 1rem 1.25rem 2rem;
-		max-width: 56rem;
-		margin: 0 auto;
 	}
 	.head {
 		display: flex;
@@ -154,11 +153,13 @@
 		padding: 0;
 		border-top: 1px solid var(--rule);
 	}
+	/* One line per run on a wide screen: workflow, status, record, where it is or why it failed, size, when. */
 	.row {
 		display: grid;
-		grid-template-columns: 1fr auto;
-		gap: 0.15rem 0.75rem;
-		padding: 0.65rem 0.25rem;
+		grid-template-columns: minmax(12rem, 1.2fr) 7.5rem 6rem minmax(0, 2fr) 9rem 5rem;
+		align-items: baseline;
+		gap: 0.15rem 1rem;
+		padding: 0.6rem 0.5rem;
 		border-bottom: 1px solid var(--rule);
 		text-decoration: none;
 	}
@@ -175,8 +176,21 @@
 		color: var(--ink-2);
 		font-size: 0.85rem;
 	}
+	.app {
+		margin-left: 0.5rem;
+		font-weight: 400;
+		font-size: 0.8rem;
+		color: var(--ink-2);
+	}
+	.count {
+		font-size: 0.85rem;
+		color: var(--ink-2);
+		white-space: nowrap;
+	}
+	.age {
+		text-align: right;
+	}
 	.sub {
-		grid-column: 1 / -1;
 		display: flex;
 		align-items: baseline;
 		gap: 0.9rem;
@@ -185,8 +199,19 @@
 		min-width: 0;
 	}
 	.ref {
+		font-family: var(--font-mono);
+		font-size: 0.85rem;
 		font-weight: 600;
 		color: var(--ink);
+	}
+	@media (max-width: 62rem) {
+		.row {
+			grid-template-columns: minmax(0, 1fr) auto;
+		}
+		.sub,
+		.count {
+			grid-column: 1 / -1;
+		}
 	}
 	.why {
 		color: var(--red);

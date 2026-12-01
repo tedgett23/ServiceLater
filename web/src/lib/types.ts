@@ -455,6 +455,8 @@ export interface WorkflowRun {
 	// Only when one run is fetched: the graph it started with, its variables now, and what happened.
 	start?: string;
 	graph?: GraphStep[];
+	/** The workflow as it was when the run started, in the builder's shape, to draw it on the same canvas. */
+	definition?: { start: string; steps: import('$lib/builder/workflow').Step[]; layout: Record<string, { x: number; y: number }> };
 	/** The run whose subflow or foreach step started this one; and the runs this one's steps started. */
 	parent_id?: string;
 	children?: { id: string; workflow: string; status: RunStatus; step: string; index: number }[];

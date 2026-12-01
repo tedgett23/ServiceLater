@@ -1,4 +1,4 @@
-import { as, createTicket, expect, openTicket, test, uid } from './helpers';
+import { addStep, as, createTicket, expect, openTicket, test, uid } from './helpers';
 
 // The new workflow steps in the builder: a For each step is added and filled in from the step form, runs a child
 // workflow per item, and the run viewer lists the runs it started. The workflows are removed in finally.
@@ -28,8 +28,7 @@ test('a for each step runs a workflow per item, and the viewer shows the runs it
 		await form.getByLabel('Name').fill(parent);
 		await form.getByRole('button', { name: 'Create workflow' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(parent);
-		await page.getByLabel('Add a step').selectOption('foreach');
-		const panel = page.getByRole('complementary', { name: 'Step foreach' });
+		const panel = await addStep(page, 'For each', 'foreach');
 		await panel.getByLabel('Workflow to run').selectOption(child);
 		await panel.getByLabel('For each item of').fill('[1, 2]');
 		await panel.getByLabel('For each item of').blur();
@@ -37,7 +36,7 @@ test('a for each step runs a workflow per item, and the viewer shows the runs it
 		await panel.getByLabel('At once').blur();
 		await panel.getByLabel('Next step').selectOption('done');
 		await panel.getByRole('button', { name: 'Start here' }).click();
-		await page.getByRole('button', { name: 'Save', exact: true }).click();
+		await panel.getByRole('button', { name: 'Save', exact: true }).click();
 		await expect(page.locator('.lede')).toContainText('Edited here');
 
 		const t = await createTicket(admin.context, { type: 'change', title: `Fan out ${id}` });
@@ -51,6 +50,7 @@ test('a for each step runs a workflow per item, and the viewer shows the runs it
 		await page.goto(`/runs/${run.id}`);
 		// Regressed: navigating from a finished parent reused its page; its stopped poll never loaded the child.
 		await expect(page.locator('header .meta')).toContainText('Finished');
+		await page.getByRole('tab', { name: /^Runs it started/ }).click();
 		const children = page.getByRole('region', { name: 'Runs it started' });
 		await expect(children.getByRole('link', { name: child })).toHaveCount(2);
 		await children.getByRole('link', { name: child }).first().click();

@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import { api, ApiError } from '$lib/api';
 	import WorkflowBuilder from '$lib/builder/WorkflowBuilder.svelte';
+	import WorkflowRuns from '$lib/builder/WorkflowRuns.svelte';
 	import type { WorkflowActivity, WorkflowDef, WorkflowSave } from '$lib/builder/workflow';
 	import { realtime } from '$lib/realtime.svelte';
 	import { when } from '$lib/format';
@@ -47,7 +48,10 @@
 	});
 	$effect(() => {
 		const off = realtime.on((e) => {
-			if ((e.type === 'run.changed' && e.app === app && e.workflow === name) || e.type === 'resync') refresh();
+			if ((e.type === 'run.changed' && e.app === app && e.workflow === name) || e.type === 'resync') {
+				refresh();
+				runsTick++;
+			}
 		});
 		// A safety net: a wait that ends on its own time sends nothing until the run moves.
 		const tick = setInterval(loadActivity, 30_000);
@@ -58,6 +62,22 @@
 		};
 	});
 	let error = $state('');
+
+	// Editor, Runs or YAML, kept in the address so a tab (and a run in it) can be linked to. The builder stays mounted
+	// while another tab is shown, so unsaved changes survive a look at the runs.
+	type View = 'editor' | 'runs' | 'yaml';
+	const view = $derived<View>(((v) => (v === 'runs' || v === 'yaml' ? v : 'editor'))(page.url.searchParams.get('view')));
+	const runId = $derived(page.url.searchParams.get('run'));
+	function show(v: View, run?: string) {
+		const u = new URL(page.url);
+		u.searchParams.delete('run');
+		if (v === 'editor') u.searchParams.delete('view');
+		else u.searchParams.set('view', v);
+		if (run) u.searchParams.set('run', run);
+		void goto(u, { replaceState: !!run && view === 'runs', keepFocus: true, noScroll: true });
+	}
+	/** Bumped when one of the workflow's runs starts, moves or ends, for the Runs tab. */
+	let runsTick = $state(0);
 
 	async function load() {
 		try {
@@ -150,7 +170,7 @@
 		<p class="msg" role="alert">{loadError}</p>
 	{:else if def}
 		<div class="top">
-			<div>
+			<div class="title">
 				<h1>{def.name}</h1>
 				<p class="lede">
 					{def.app} · {lifecycle.typeLabel(def.record_type)} records
@@ -161,34 +181,50 @@
 					{/if}
 				</p>
 			</div>
-			{#if editable && def.edited}
-				<div class="reset">
+			<div class="views segmented" role="group" aria-label="View">
+				<button aria-pressed={view === 'editor'} onclick={() => show('editor')}>Editor</button>
+				<button aria-pressed={view === 'runs'} onclick={() => show('runs')}>Runs{activity?.in_flight.length ? ` · ${activity.in_flight.length}${activity.more ? '+' : ''} live` : ''}</button>
+				<button aria-pressed={view === 'yaml'} onclick={() => show('yaml')}>YAML</button>
+			</div>
+			<div class="reset">
+				{#if editable && def.edited}
 					{#if confirmingReset}
 						<button class="btn reject" onclick={reset}>{def.shipped ? "Go back to the app's version" : 'Delete this workflow'}</button>
 						<button class="btn" onclick={() => (confirmingReset = false)}>Keep it</button>
 					{:else}
 						<button class="btn" onclick={() => (confirmingReset = true)}>{def.shipped ? 'Reset to the app’s version' : 'Delete workflow'}</button>
 					{/if}
-				</div>
-			{/if}
+				{/if}
+			</div>
 		</div>
-		{#if !editable}<p class="hint">You can look at this workflow; changing it needs the workflows:edit permission.</p>{/if}
+		{#if !editable && view === 'editor'}<p class="hint">You can look at this workflow; changing it needs the workflows:edit permission.</p>{/if}
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
 
-		{#key generation}
-			<WorkflowBuilder bind:this={builder} {def} {editable} {canScript} activity={showActivity ? activity : null} onsave={save}>
-				{#snippet tools()}
-					{#if activity}
-						<label class="live-toggle"><input type="checkbox" bind:checked={showActivity} /> Show where its runs are</label>
-					{/if}
-				{/snippet}
-			</WorkflowBuilder>
-		{/key}
+		<div class="tab" class:hidden={view !== 'editor'}>
+			{#key generation}
+				<WorkflowBuilder bind:this={builder} {def} {editable} {canScript} activity={showActivity ? activity : null} onsave={save}>
+					{#snippet tools()}
+						{#if activity}
+							<label class="live-toggle"><input type="checkbox" bind:checked={showActivity} /> Show where its runs are</label>
+						{/if}
+					{/snippet}
+				</WorkflowBuilder>
+			{/key}
+		</div>
 
-		{#if def.yaml}
-			<details class="yaml">
-				<summary>YAML</summary>
-				{#if def.override}
+		{#if view === 'runs'}
+			<div class="tab">
+				{#if def.shipped || def.edited}
+					<WorkflowRuns {app} {name} {runId} tick={runsTick} onpick={(id) => show('runs', id)} />
+				{:else}
+					<p class="hint">Save the workflow to run it.</p>
+				{/if}
+			</div>
+		{:else if view === 'yaml'}
+			<section class="yaml" aria-label="YAML">
+				{#if !def.yaml}
+					<p class="hint">Save the workflow to see it as a file.</p>
+				{:else if def.override}
 					<h2>Your change</h2>
 					<p class="hint">
 						Kept in ServiceLater, apart from the app, as only what you changed, so upgrades of {def.app} still bring their
@@ -197,11 +233,12 @@
 					</p>
 					<pre>{def.override}</pre>
 					<h2>The whole workflow</h2>
+					<pre>{def.yaml}</pre>
 				{:else}
 					<p class="hint">The workflow as a file, for keeping apps in version control.</p>
+					<pre>{def.yaml}</pre>
 				{/if}
-				<pre>{def.yaml}</pre>
-			</details>
+			</section>
 		{/if}
 	{/if}
 </div>
@@ -243,13 +280,39 @@
 		font-family: var(--font-mono);
 		font-size: 0.75rem;
 	}
+	/* The name on the left, the views in the middle, resetting on the right. */
 	.top {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: flex-start;
-		justify-content: space-between;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+		align-items: center;
 		gap: 0.75rem;
 		margin-bottom: 0.75rem;
+	}
+	.title {
+		min-width: 0;
+	}
+	.reset {
+		justify-self: end;
+	}
+	.tab {
+		flex: 1 1 auto;
+		min-height: 0;
+		display: flex;
+		flex-direction: column;
+	}
+	.tab.hidden {
+		display: none;
+	}
+	@media (max-width: 62rem) {
+		.top {
+			grid-template-columns: minmax(0, 1fr);
+		}
+		.views {
+			justify-self: start;
+		}
+		.reset {
+			justify-self: start;
+		}
 	}
 	h1 {
 		font: 650 1.375rem/1.3 var(--font-display);
@@ -293,15 +356,11 @@
 		margin-bottom: 0.5rem;
 	}
 	.yaml {
-		margin-top: 1rem;
+		max-width: 72rem;
 	}
 	.yaml h2 {
 		margin-top: 0.75rem;
 		font: 650 0.9375rem/1.3 var(--font-display);
-	}
-	.yaml summary {
-		cursor: pointer;
-		font-weight: 600;
 	}
 	.yaml pre {
 		overflow-x: auto;

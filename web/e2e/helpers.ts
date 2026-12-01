@@ -71,3 +71,13 @@ export const composer = (page: Page) => page.locator('.composer').getByRole('tex
 
 /** The ticket details panel (status, priority, assignee). Scoping to it avoids matching the new-ticket dialog. */
 export const details = (page: Page) => page.getByRole('complementary', { name: 'Ticket details' });
+
+/** Adds a step from the workflow builder's palette; the step's window opens on it, and is returned. */
+export async function addStep(page: Page, label: string, id: string) {
+	await page.getByRole('toolbar', { name: 'Workflow' }).getByRole('button', { name: 'Add a step' }).click();
+	await page
+		.getByRole('complementary', { name: 'Add a step' })
+		.getByRole('button', { name: new RegExp(`^${label}`) })
+		.click();
+	return page.getByRole('dialog', { name: `Step ${id}` });
+}

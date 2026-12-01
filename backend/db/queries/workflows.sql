@@ -26,9 +26,9 @@ UPDATE workflow_executions SET
 WHERE id = sqlc.arg('id');
 
 -- name: InsertStep :exec
-INSERT INTO workflow_steps (execution_id, seq, step_id, type, outcome, detail, error, duration_ms)
+INSERT INTO workflow_steps (execution_id, seq, step_id, type, outcome, detail, error, duration_ms, vars_in, vars_out)
 VALUES (sqlc.arg('execution_id'), sqlc.arg('seq'), sqlc.arg('step_id'), sqlc.arg('type'), sqlc.arg('outcome'),
-        sqlc.arg('detail'), sqlc.arg('error'), sqlc.arg('duration_ms'));
+        sqlc.arg('detail'), sqlc.arg('error'), sqlc.arg('duration_ms'), sqlc.narg('vars_in'), sqlc.narg('vars_out'));
 
 -- name: ListExecutions :many
 SELECT * FROM workflow_executions
@@ -68,6 +68,7 @@ LEFT JOIN task_types tt ON tt.type = t.type
 WHERE (sqlc.narg('status')::text IS NULL OR e.status = sqlc.narg('status'))
   AND (sqlc.narg('record_id')::uuid IS NULL OR e.record_id = sqlc.narg('record_id'))
   AND (sqlc.narg('workflow')::text IS NULL OR e.workflow = sqlc.narg('workflow'))
+  AND (sqlc.narg('app')::text IS NULL OR e.app = sqlc.narg('app'))
 ORDER BY e.created_at DESC, e.id DESC
 LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset');
 
@@ -184,3 +185,36 @@ UPDATE workflow_executions SET iteration = iteration + 1, iteration_seq = sqlc.a
 -- The last steps of a run, newest first (a run that repeats may have taken many).
 -- name: ListLastSteps :many
 SELECT * FROM workflow_steps WHERE execution_id = $1 ORDER BY seq DESC LIMIT $2;
+
+-- One step of a run, by its place.
+-- name: GetStepAt :one
+SELECT * FROM workflow_steps WHERE execution_id = $1 AND seq = $2;
+
+-- The newest snapshot of a run's variables at or before step seq: where the pass it is in began.
+-- name: GetPassStart :one
+SELECT seq, vars_in FROM workflow_steps
+WHERE execution_id = $1 AND seq <= $2 AND vars_in IS NOT NULL
+ORDER BY seq DESC LIMIT 1;
+
+-- The changes steps made from one place in a run up to (not including) another, in order.
+-- name: ListStepChanges :many
+SELECT seq, vars_out FROM workflow_steps
+WHERE execution_id = sqlc.arg('execution_id') AND seq >= sqlc.arg('from_seq') AND seq < sqlc.arg('to_seq')
+ORDER BY seq;
+
+-- How many passes had begun by step seq (1 for a run that never repeated).
+-- name: CountPassesTo :one
+SELECT count(*) FROM workflow_steps WHERE execution_id = $1 AND seq <= $2 AND vars_in IS NOT NULL;
+
+-- The newest visit with recorded variables to a step of a workflow, among its 50 newest runs.
+-- name: LastStepVisit :one
+SELECT s.* FROM (
+    SELECT id FROM workflow_executions WHERE app = sqlc.arg('app') AND workflow = sqlc.arg('workflow')
+    ORDER BY created_at DESC LIMIT 50
+) e
+CROSS JOIN LATERAL (
+    SELECT * FROM workflow_steps ws
+    WHERE ws.execution_id = e.id AND ws.step_id = sqlc.arg('step_id') AND ws.vars_out IS NOT NULL
+    ORDER BY ws.seq DESC LIMIT 1
+) s
+ORDER BY s.created_at DESC LIMIT 1;

@@ -42,6 +42,9 @@ type workflowDefDTO struct {
 	AppWorkflows []string `json:"app_workflows"`
 	AppSecrets   []string `json:"app_secrets"`
 	AppHosts     []string `json:"app_hosts"`
+	// StartedBy is what in the app starts this workflow: rules and SLAs (workflow.start), other workflows (subflow or
+	// foreach steps) and catalog items. A schedule and a webhook are on the workflow itself.
+	StartedBy []apps.Starter `json:"started_by"`
 	// Edited says it was changed in ServiceLater (the app's studio layer); Shipped that the app itself defines it, so
 	// resetting an edited one goes back to the app's version rather than removing it.
 	Edited   bool       `json:"edited"`
@@ -172,6 +175,7 @@ func (h *handlers) toWorkflowDef(ctx context.Context, c *apps.Compiled, d apps.D
 		}
 	}
 	slices.Sort(out.AppWorkflows)
+	out.StartedBy = apps.StartersOf(c.Definitions, wf.Name)
 	for _, item := range c.Manifest.Config {
 		if item.Type == "secret" {
 			out.AppSecrets = append(out.AppSecrets, item.Key)

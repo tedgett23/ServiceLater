@@ -21,6 +21,7 @@ test('a webhook starts a workflow once its secret is set, and the builder shows 
 	try {
 		installApp(files.dir);
 		await page.goto(`/workflows/${app}/alert`);
+		await page.getByRole('button', { name: 'Settings', exact: true }).click();
 		await page.getByLabel('Also start it when another system calls it').check();
 		await expect(page.getByLabel('The caller proves itself with')).toHaveValue('token');
 		await expect(page.getByLabel('Address to give the other system')).toHaveValue(new RegExp(`${hook}$`));
@@ -36,6 +37,7 @@ test('a webhook starts a workflow once its secret is set, and the builder shows 
 
 		expect((await admin.context.request.put(`/api/v1/connections/${app}/secrets/alert_token`, { data: { value: 't0ken' } })).status()).toBe(204);
 		await page.reload();
+		await page.getByRole('button', { name: 'Settings', exact: true }).click();
 		await expect(page.getByText('Its secret is set.')).toBeVisible();
 
 		expect((await request.post(hook, { data: { title: 'x' }, headers: { Authorization: 'Bearer wrong' } })).status()).toBe(401);
