@@ -182,6 +182,12 @@ func TestAnAgentWorksARecordOverMCP(t *testing.T) {
 	if text, isErr = callTool(t, agent, "update_record", map[string]any{"record": ref, "priority": 1}); isErr || !strings.Contains(text, `"priority":1`) {
 		t.Errorf("updating it: %s", text)
 	}
+	// Listing takes several priorities as text, or one as a number, and the queue's sorts.
+	for _, args := range []map[string]any{{"priority": "1,2", "sort": "priority", "dir": "desc"}, {"priority": 1, "category": "open,waiting"}} {
+		if text, isErr = callTool(t, agent, "list_records", args); isErr || !strings.Contains(text, ref) {
+			t.Errorf("listing with %v: %s", args, text)
+		}
+	}
 	if text, isErr = callTool(t, agent, "move_record", map[string]any{"record": ref, "to": "no-such-status"}); !isErr || !strings.HasPrefix(text, "4") {
 		t.Errorf("a move the lifecycle does not have: %v %s", isErr, text)
 	}

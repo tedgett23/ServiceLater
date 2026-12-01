@@ -28,4 +28,31 @@ Apply the change with `docker compose exec app /servicelater app sync` or restar
 
 Use `servicelater app validate <folder>` to check an app without a database or `servicelater app pack <folder>` to package its shipped layer. To change which apps install on startup, set `SL_BUNDLED_APPS` in the app service's environment to `all`, `none`, or a comma-separated list of app names.
 
+## Add fields from your own app
+
+An app you write (an import or sync app, say) can add fields to a record type another app owns, such as incidents or requests, without a second app or a local override. Put a `fields/<type>.yaml` file in its `default/` directory.
+
+```yaml
+kind: fields
+record_type: incident
+section: ServiceNow          # the heading the fields appear under, after the form's own sections
+fields:
+  servicenow_sync_number:
+    type: text
+    label: ServiceNow number
+    read_only_when: has(record.fields.servicenow_sync_number)
+    visible_when: user.role != 'end_user'
+```
+
+- Every field name starts with the app's name, with dashes as underscores (`servicenow_sync_` for an app named `servicenow-sync`). Field names are at most 40 characters.
+- The fields appear on every record of the type. For requests, that includes every catalog item's form. Add `create: true` to also ask for them when filing.
+- Added fields cannot be required, and the file has no `validate` checks. `visible_when`, `read_only_when`, `default`, choice `options`, `history`, and `mask` work as they do on a form.
+- The app's manifest must hold `records:update:<type>`, for example `records:update:incident`.
+- The install refuses a name that the type's form, another app's added fields, or another app's catalog question already uses.
+- Uninstalling the app hides the fields. Records keep their values, which return if the fields do.
+
+`visible_when` only hides a field in the interface. Anyone who can read the record can still read its value through the API, search, and SQL queries.
+
+The app's rules, workflows, lifecycles, and SLAs can read and set these fields, and the fields of the form the owning app provides, such as incident-management's `category`. `servicelater app validate` cannot check fields of another app's form, so the install checks them against the forms installed and refuses a misspelled field or a mismatched type. After that, an upgrade, a form editor change, or an uninstall that would remove or retype a field your app uses is refused, naming your app.
+
 See the [incident form example](incident-management/README.md#form) for field and layout overrides, and the [app platform design](../docs/apps-platform.md) for rules, workflows, and permissions.

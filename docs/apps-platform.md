@@ -2265,7 +2265,8 @@ Each slice is shippable and leaves the product working.
 | **9. Visual builder** (done, §7.7) | The Svelte Flow builder editing the same workflow definitions, saved in the database-kept studio layer, with live highlighting of where runs are. | Slice 6 |
 
 | **10. App-defined record types** (done, §9.5) | `record_type` definitions: an app's own types with their prefix and numbering, fields in `fields jsonb`, retired (not deleted) on uninstall. | Slices 3 and 4 |
-| **11. App sections** (decided, §9.6, not built) | Each app as its own section in the navigation (accordion), a New button that follows the section, and custom apps' records private to their role holders. How an app picks its icon is still open. | Slice 10 |
+| **11. App sections** (done, §9.6) | Each app as its own section in the navigation (accordion), a New button that follows the section, and custom apps' records private to their role holders. Icons are a curated set chosen by name. | Slice 10 |
+| **12. Fields from other apps** (done, §8.1) | `fields/<type>.yaml`: an app adds fields to a record type another app owns, on every form of the type; apps' definitions use the owner's form fields, checked at install, and form changes that would break them are refused. | Slices 4 and 10 |
 
 Later: script steps (Starlark, Lua or WASM), app-defined tables and migrations, custom UI components, signing and
 a marketplace.

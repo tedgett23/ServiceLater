@@ -24,6 +24,9 @@ To add a field, relabel one, make one required or move it, write `forms/incident
 (`SL_APPS_LOCAL_DIR/incident-management/forms/`). Fields merge by name; `layout.create` and `layout.detail` replace
 the shipped lists, so give them in full.
 
+An app of your own can add fields to incidents instead, in its `fields/incident.yaml`, and its rules can use this
+form's fields: see [Add fields from your own app](../README.md#add-fields-from-your-own-app).
+
 ## SLAs
 
 Two clocks start on every incident (docs/apps-platform.md §6.6). Both count working hours of the `business-hours`
