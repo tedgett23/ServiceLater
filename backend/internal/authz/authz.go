@@ -117,6 +117,60 @@ func RecordCatalog(types []string, labels map[string]string) []Permission {
 	return out
 }
 
+// Data verbs: what data:<verb>:<table> allows on the rows of an app's table (docs/apps-platform.md §8.5).
+const (
+	DataRead  = "read"  // see the table's rows
+	DataWrite = "write" // add, change and delete them
+)
+
+// DataVerbs are the data verbs, in catalog order.
+var DataVerbs = []string{DataRead, DataWrite}
+
+// AllTables in a data permission means every app table.
+const AllTables = "*"
+
+// Data is the permission for a verb on an app table's rows (or AllTables).
+func Data(verb, table string) string { return "data:" + verb + ":" + table }
+
+// ParseData splits a data permission into its verb and table; ok is false for anything else.
+func ParseData(perm string) (verb, table string, ok bool) {
+	rest, found := strings.CutPrefix(perm, "data:")
+	if !found {
+		return "", "", false
+	}
+	verb, table, found = strings.Cut(rest, ":")
+	if !found || !slices.Contains(DataVerbs, verb) || table == "" {
+		return "", "", false
+	}
+	return verb, table, true
+}
+
+// DataCatalog is the data permissions for these tables (as labels by name), every-table ones first.
+func DataCatalog(tables []string, labels map[string]string) []Permission {
+	out := []Permission{{Data(DataRead, AllTables), "See the rows of every app table"},
+		{Data(DataWrite, AllTables), "Add, change and delete the rows of every app table"}}
+	for _, t := range tables {
+		label := labels[t]
+		if label == "" {
+			label = t
+		}
+		out = append(out, Permission{Data(DataRead, t), "See " + label}, Permission{Data(DataWrite, t), "Add, change and delete " + label})
+	}
+	return out
+}
+
+// CanData reports whether the set allows verb on a table's rows, by name or for every table. It mirrors
+// app_can_data in SQL.
+func (s Set) CanData(verb, table string) bool {
+	return s.Has(Data(verb, table)) || s.Has(Data(verb, AllTables))
+}
+
+// CanDataAny reports whether the set allows verb on the rows of at least one table.
+func (s Set) CanDataAny(verb string) bool {
+	prefix := "data:" + verb + ":"
+	return slices.ContainsFunc(s, func(p string) bool { return strings.HasPrefix(p, prefix) })
+}
+
 // Permission is one entry of the catalog.
 type Permission struct {
 	Name        string `json:"name"`
@@ -160,6 +214,9 @@ var Catalog = []Permission{
 // permission (whether its type exists is for the caller, which knows the record types, to check).
 func Known(name string) bool {
 	if _, _, ok := ParseRecord(name); ok {
+		return true
+	}
+	if _, _, ok := ParseData(name); ok {
 		return true
 	}
 	return slices.ContainsFunc(Catalog, func(p Permission) bool { return p.Name == name })

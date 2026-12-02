@@ -589,6 +589,50 @@
         ],
         "type": "object"
       },
+      "ApiTable": {
+        "description": "A table as the pages and pickers use it.",
+        "properties": {
+          "app": {
+            "type": "string"
+          },
+          "can_write": {
+            "description": "Says the reader may add, change and delete rows.",
+            "type": "boolean"
+          },
+          "description": {
+            "type": "string"
+          },
+          "display": {
+            "description": "The field that names a row.",
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/FormField"
+            },
+            "type": "array"
+          },
+          "label": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "plural": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "app",
+          "can_write",
+          "display",
+          "fields",
+          "label",
+          "name",
+          "plural"
+        ],
+        "type": "object"
+      },
       "AppAccess": {
         "description": "Who sees an app's records.",
         "properties": {
@@ -7157,6 +7201,132 @@
               "type": "string"
             },
             "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "Row": {
+        "description": "One row of a table.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "display": {
+            "description": "The row's name: its display field's value.",
+            "type": "string"
+          },
+          "fields": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "table": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "created_at",
+          "display",
+          "fields",
+          "id",
+          "table",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "RowHistory": {
+        "description": "One change to a row.",
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "actor": {
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "field": {
+            "description": "The field that changed (fields.\u003cname\u003e, or display), empty for created and deleted.",
+            "type": "string"
+          },
+          "new": {},
+          "old": {}
+        },
+        "required": [
+          "action",
+          "actor",
+          "at"
+        ],
+        "type": "object"
+      },
+      "RowImport": {
+        "description": "What an import did, or would do.",
+        "properties": {
+          "added": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "applied": {
+            "description": "Says the import was made, not only checked.",
+            "type": "boolean"
+          },
+          "problems": {
+            "description": "The rows that cannot be brought in, by line (the header is line 1).",
+            "items": {
+              "$ref": "#/components/schemas/RowProblem"
+            },
+            "type": "array"
+          },
+          "unchanged": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "updated": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "added",
+          "applied",
+          "problems",
+          "unchanged",
+          "updated"
+        ],
+        "type": "object"
+      },
+      "RowProblem": {
+        "properties": {
+          "line": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "line",
+          "message"
+        ],
+        "type": "object"
+      },
+      "RowRequest": {
+        "description": "A row's fields as sent: on a change, only the fields that change (null or \"\" clears one).",
+        "properties": {
+          "fields": {
+            "additionalProperties": {},
+            "type": "object"
           }
         },
         "type": "object"
@@ -21353,7 +21523,7 @@
         "operationId": "listDefinitions",
         "parameters": [
           {
-            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields or sla.",
+            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields, sla or table.",
             "in": "path",
             "name": "kind",
             "required": true,
@@ -21366,7 +21536,8 @@
                 "relationship",
                 "class",
                 "fields",
-                "sla"
+                "sla",
+                "table"
               ],
               "type": "string"
             }
@@ -21474,7 +21645,7 @@
         "operationId": "convertDefinition",
         "parameters": [
           {
-            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields or sla.",
+            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields, sla or table.",
             "in": "path",
             "name": "kind",
             "required": true,
@@ -21487,7 +21658,8 @@
                 "relationship",
                 "class",
                 "fields",
-                "sla"
+                "sla",
+                "table"
               ],
               "type": "string"
             }
@@ -21613,7 +21785,7 @@
         "operationId": "getDefinition",
         "parameters": [
           {
-            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields or sla.",
+            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields, sla or table.",
             "in": "path",
             "name": "kind",
             "required": true,
@@ -21626,7 +21798,8 @@
                 "relationship",
                 "class",
                 "fields",
-                "sla"
+                "sla",
+                "table"
               ],
               "type": "string"
             }
@@ -21750,7 +21923,7 @@
         "operationId": "putDefinition",
         "parameters": [
           {
-            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields or sla.",
+            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields, sla or table.",
             "in": "path",
             "name": "kind",
             "required": true,
@@ -21763,7 +21936,8 @@
                 "relationship",
                 "class",
                 "fields",
-                "sla"
+                "sla",
+                "table"
               ],
               "type": "string"
             }
@@ -21899,7 +22073,7 @@
         "operationId": "checkDefinition",
         "parameters": [
           {
-            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields or sla.",
+            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields, sla or table.",
             "in": "path",
             "name": "kind",
             "required": true,
@@ -21912,7 +22086,8 @@
                 "relationship",
                 "class",
                 "fields",
-                "sla"
+                "sla",
+                "table"
               ],
               "type": "string"
             }
@@ -22048,7 +22223,7 @@
         "operationId": "resetDefinition",
         "parameters": [
           {
-            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields or sla.",
+            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields, sla or table.",
             "in": "path",
             "name": "kind",
             "required": true,
@@ -22061,7 +22236,8 @@
                 "relationship",
                 "class",
                 "fields",
-                "sla"
+                "sla",
+                "table"
               ],
               "type": "string"
             }
@@ -26782,7 +26958,7 @@
     },
     "/api/v1/permissions": {
       "get": {
-        "description": "Every permission the platform checks, for showing what a role allows: the record permissions (records:\u003cverb\u003e:\u003ctype\u003e, for every type and for each registered one), then the rest.",
+        "description": "Every permission the platform checks, for showing what a role allows: the record permissions (records:\u003cverb\u003e:\u003ctype\u003e, for every type and for each registered one), the data permissions (data:\u003cverb\u003e:\u003ctable\u003e, for every table and each installed one), then the rest.",
         "operationId": "listPermissions",
         "responses": {
           "200": {
@@ -34333,6 +34509,1190 @@
         ]
       }
     },
+    "/api/v1/tables": {
+      "get": {
+        "description": "The apps' tables the reader may read, by label, with their fields.",
+        "operationId": "listTables",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "$ref": "#/components/schemas/ApiTable"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List tables",
+        "tags": [
+          "tables"
+        ]
+      }
+    },
+    "/api/v1/tables/{table}": {
+      "get": {
+        "description": "(data:read:\u003ctable\u003e): one table and its fields.",
+        "operationId": "getTable",
+        "parameters": [
+          {
+            "description": "The table's name (GET /tables lists them).",
+            "in": "path",
+            "name": "table",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiTable"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get table",
+        "tags": [
+          "tables"
+        ]
+      }
+    },
+    "/api/v1/tables/{table}/csv": {
+      "get": {
+        "description": "(data:read:\u003ctable\u003e): the table's rows as CSV (template=true: the header only).",
+        "operationId": "exportRows",
+        "parameters": [
+          {
+            "description": "The table's name (GET /tables lists them).",
+            "in": "path",
+            "name": "table",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "true for an empty file with only the header row.",
+            "in": "query",
+            "name": "template",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Export rows",
+        "tags": [
+          "tables"
+        ]
+      },
+      "post": {
+        "description": "(data:write:\u003ctable\u003e) with a CSV as the body: bring rows in, each matched by its name (the display field, any case) to change, or added. Without apply=true it only says what it would do. A file with problems is refused (422 with every problem) unless skip_errors=true, which brings in the rest. Blank cells leave a field as it is; rows are never deleted.\n\nBody: text/csv",
+        "operationId": "importRows",
+        "parameters": [
+          {
+            "description": "The table's name (GET /tables lists them).",
+            "in": "path",
+            "name": "table",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "true to import; otherwise it is a preview and changes nothing.",
+            "in": "query",
+            "name": "apply",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "true to import the rows that are fine and report the rest; otherwise any problem refuses the whole file.",
+            "in": "query",
+            "name": "skip_errors",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "text/csv": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RowImport"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RowImport"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Import rows",
+        "tags": [
+          "tables"
+        ]
+      }
+    },
+    "/api/v1/tables/{table}/rows": {
+      "get": {
+        "description": "(data:read:\u003ctable\u003e): a table's rows by name, those whose name contains q when given, with how many there are.",
+        "operationId": "listRows",
+        "parameters": [
+          {
+            "description": "The table's name (GET /tables lists them).",
+            "in": "path",
+            "name": "table",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many to return (default 50, at most 200).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "How many to skip, for the next page.",
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Text to look for: in titles and names, or as the search says.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "has_more": {
+                      "type": "boolean"
+                    },
+                    "items": {
+                      "items": {
+                        "$ref": "#/components/schemas/Row"
+                      },
+                      "type": "array"
+                    },
+                    "total": {
+                      "format": "int64",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "has_more",
+                    "items",
+                    "total"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List rows",
+        "tags": [
+          "tables"
+        ]
+      },
+      "post": {
+        "description": "(data:write:\u003ctable\u003e) with {\"fields\"}: add a row. 201 with it; 409 when the name is taken.",
+        "operationId": "createRow",
+        "parameters": [
+          {
+            "description": "The table's name (GET /tables lists them).",
+            "in": "path",
+            "name": "table",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RowRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Row"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Create row",
+        "tags": [
+          "tables"
+        ]
+      }
+    },
+    "/api/v1/tables/{table}/rows/{id}": {
+      "delete": {
+        "description": "(data:write:\u003ctable\u003e): delete a row. Its history stays.",
+        "operationId": "deleteRow",
+        "parameters": [
+          {
+            "description": "The table's name (GET /tables lists them).",
+            "in": "path",
+            "name": "table",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The row's id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Delete row",
+        "tags": [
+          "tables"
+        ]
+      },
+      "get": {
+        "description": "(data:read:\u003ctable\u003e): one row.",
+        "operationId": "getRow",
+        "parameters": [
+          {
+            "description": "The table's name (GET /tables lists them).",
+            "in": "path",
+            "name": "table",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The row's id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Row"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get row",
+        "tags": [
+          "tables"
+        ]
+      },
+      "patch": {
+        "description": "(data:write:\u003ctable\u003e) with {\"fields\"}: change the fields sent (null clears one).",
+        "operationId": "updateRow",
+        "parameters": [
+          {
+            "description": "The table's name (GET /tables lists them).",
+            "in": "path",
+            "name": "table",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The row's id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RowRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Row"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Update row",
+        "tags": [
+          "tables"
+        ]
+      }
+    },
+    "/api/v1/tables/{table}/rows/{id}/history": {
+      "get": {
+        "description": "(data:read:\u003ctable\u003e): what changed on a row, oldest first.",
+        "operationId": "rowHistory",
+        "parameters": [
+          {
+            "description": "The table's name (GET /tables lists them).",
+            "in": "path",
+            "name": "table",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The row's id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "$ref": "#/components/schemas/RowHistory"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Row history",
+        "tags": [
+          "tables"
+        ]
+      }
+    },
     "/api/v1/tickets": {
       "get": {
         "description": "Type is one record type, or several separated by commas (an app section's). assignee and requester accept a user id or \"me\"; assignee also accepts \"none\". assignment_group accepts a group id, \"mine\" (any group the caller is in) or \"none\". open=true hides resolved and closed; category keeps the state categories listed (open, waiting, done, closed, separated by commas). priority is 1 to 4, or several separated by commas. breached=true keeps tickets with a breached SLA. created_after/created_before and updated_after/ updated_before are RFC 3339 times (after is inclusive, before is not). fields.\u003cname\u003e=\u003cvalue\u003e keeps records whose extra field has that value: true and false match a yes/no field, anything else matches text or a choice exactly (fields.known_error=true lists known errors). sort is created (the default), updated, number, priority, status, title, requester, assignee, group, type, due (breached first, then the soonest SLA due time) or fields.\u003cname\u003e; dir is asc or desc, by default newest, highest number and most urgent first, and A to Z for text. Ties are newest first.",
@@ -41540,6 +42900,9 @@
     },
     {
       "name": "sso-providers"
+    },
+    {
+      "name": "tables"
     },
     {
       "name": "tickets"

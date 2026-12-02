@@ -1,0 +1,43 @@
+-- Rows of apps' tables (00027_app_tables), as the reader may see them (data:read:<table>, by row-level security).
+
+-- name: ListRows :many
+-- A table's rows by name, optionally those whose name contains q (any case).
+SELECT * FROM app_rows
+WHERE table_name = sqlc.arg('table_name')
+  AND (sqlc.narg('q')::text IS NULL OR display ILIKE '%' || sqlc.narg('q') || '%' ESCAPE '\')
+ORDER BY lower(display), id
+LIMIT sqlc.arg('lim') OFFSET sqlc.arg('off');
+
+-- name: CountRows :one
+SELECT count(*) FROM app_rows
+WHERE table_name = sqlc.arg('table_name')
+  AND (sqlc.narg('q')::text IS NULL OR display ILIKE '%' || sqlc.narg('q') || '%' ESCAPE '\');
+
+-- name: GetRow :one
+SELECT * FROM app_rows WHERE table_name = sqlc.arg('table_name') AND id = sqlc.arg('id');
+
+-- name: GetRowByDisplay :one
+-- A row by its name, any case: what an import matches on and find_row() looks up.
+SELECT * FROM app_rows WHERE table_name = sqlc.arg('table_name') AND lower(display) = lower(sqlc.arg('display'));
+
+-- name: ListRowsByIDs :many
+SELECT * FROM app_rows WHERE id = ANY(sqlc.arg('ids')::uuid[]);
+
+-- name: CreateRow :one
+INSERT INTO app_rows (table_name, display, fields, created_by)
+VALUES (sqlc.arg('table_name'), sqlc.arg('display'), sqlc.arg('fields'), app_current_user_id())
+RETURNING *;
+
+-- name: UpdateRow :one
+UPDATE app_rows SET display = sqlc.arg('display'), fields = sqlc.arg('fields')
+WHERE table_name = sqlc.arg('table_name') AND id = sqlc.arg('id')
+RETURNING *;
+
+-- name: DeleteRow :execrows
+DELETE FROM app_rows WHERE table_name = sqlc.arg('table_name') AND id = sqlc.arg('id');
+
+-- name: ListRowHistory :many
+SELECT h.id, h.at, h.recorded_at, h.action, h.field, h.old, h.new, coalesce(u.name, '')::text AS actor_name
+FROM record_history h LEFT JOIN users u ON u.id = h.actor_id
+WHERE h.subject = 'row' AND h.subject_id = sqlc.arg('id')
+ORDER BY h.at, h.id;

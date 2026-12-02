@@ -25,5 +25,6 @@ export const appKinds: AppKind[] = [
 	{ kind: 'role', label: 'Roles', href: (_, n) => `/admin/roles/${e(n)}`, add: () => `/admin/roles/new` },
 	{ kind: 'catalog_item', label: 'Catalog items', href: (_, n) => `/admin/catalog/${e(n)}`, add: () => `/admin/catalog/new` },
 	{ kind: 'class', label: 'CMDB classes', href: (a, n) => `/admin/classes/${e(a)}/${e(n)}`, add: (a) => `/admin/classes?app=${e(a)}` },
+	{ kind: 'table', label: 'Tables', href: (a, n) => `/admin/tables/${e(a)}/${e(n)}`, add: (a) => `/admin/tables?app=${e(a)}` },
 	{ kind: 'relationship', label: 'Relationship types', href: (a, n) => `/admin/relationships/${e(a)}/${e(n)}`, add: (a) => `/admin/relationships?app=${e(a)}` }
 ];

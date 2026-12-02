@@ -600,6 +600,26 @@ var mcpTools = []mcpTool{
 		Description: "Undo the edits made here to a definition: back to its app's version, or removed if it was made here.",
 		Args:        map[string]any{"kind": definitionKindArg, "app": str(appArg), "name": str(definitionNameArg)}, Required: []string{"kind", "app", "name"}},
 
+	// ---- Apps' tables (reference data such as companies) ----
+	{Name: "list_tables", Title: "Tables", ReadOnly: true, Method: http.MethodGet, Path: "/tables",
+		Description: "Apps' tables the caller may read (reference data such as companies), with their fields and the field that names each row."},
+	{Name: "list_rows", Title: "A table's rows", ReadOnly: true, Method: http.MethodGet, Path: "/tables/{table}/rows", Query: []string{"q", "limit", "offset"},
+		Description: "A table's rows by name, those whose name contains q when given (needs data:read:<table>).",
+		Args:        map[string]any{"table": str("The table's name (list_tables)."), "q": str("Text the name contains."), "limit": integer("At most this many (1-100)."), "offset": integer("Skip this many.")},
+		Required:    []string{"table"}},
+	{Name: "get_row", Title: "A row", ReadOnly: true, Method: http.MethodGet, Path: "/tables/{table}/rows/{id}",
+		Description: "One row of a table, with its fields.",
+		Args:        map[string]any{"table": str("The table's name."), "id": str("The row's id.")}, Required: []string{"table", "id"}},
+	{Name: "create_row", Title: "Add a row", Method: http.MethodPost, Path: "/tables/{table}/rows",
+		Description: "Add a row to a table (needs data:write:<table>): its fields by name, the naming field required and unique.",
+		Args:        map[string]any{"table": str("The table's name."), "fields": object("Field values by field name (list_tables).")}, Required: []string{"table", "fields"}},
+	{Name: "update_row", Title: "Change a row", Method: http.MethodPatch, Path: "/tables/{table}/rows/{id}",
+		Description: "Change the fields given (null clears one).",
+		Args:        map[string]any{"table": str("The table's name."), "id": str("The row's id."), "fields": object("Field values to change.")}, Required: []string{"table", "id", "fields"}},
+	{Name: "delete_row", Title: "Delete a row", Destructive: true, Method: http.MethodDelete, Path: "/tables/{table}/rows/{id}",
+		Description: "Delete a row of a table. Its history stays.",
+		Args:        map[string]any{"table": str("The table's name."), "id": str("The row's id.")}, Required: []string{"table", "id"}},
+
 	// ---- Apps made here ----
 	{Name: "list_apps", Title: "Installed apps", ReadOnly: true, Any: []string{authz.AppsManage}, Method: http.MethodGet, Path: "/apps",
 		Description: "The installed apps: versions, permissions, dependencies, and whether they come with ServiceLater."},

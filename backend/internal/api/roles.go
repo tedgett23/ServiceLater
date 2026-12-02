@@ -71,7 +71,8 @@ func nullID(id uuid.NullUUID) *uuid.UUID {
 }
 
 // GET /permissions: every permission the platform checks, for showing what a role allows: the record permissions
-// (records:<verb>:<type>, for every type and for each registered one), then the rest.
+// (records:<verb>:<type>, for every type and for each registered one), the data permissions (data:<verb>:<table>, for
+// every table and each installed one), then the rest.
 func (h *handlers) listPermissions(w http.ResponseWriter, r *http.Request) {
 	var items []authz.Permission
 	if !h.tx(w, r, func(q *dbgen.Queries, _ auth.Principal) error {
@@ -80,7 +81,13 @@ func (h *handlers) listPermissions(w http.ResponseWriter, r *http.Request) {
 		for i, t := range rows {
 			types[i], labels[t.Type] = t.Type, strings.ToLower(t.Label)
 		}
-		items = append(authz.RecordCatalog(types, labels), authz.Catalog...)
+		var tables []string
+		tableLabels := map[string]string{}
+		for _, t := range h.apps.Tables() {
+			tables = append(tables, t.Name)
+			tableLabels[t.Name] = strings.ToLower(t.Plural)
+		}
+		items = append(append(authz.RecordCatalog(types, labels), authz.DataCatalog(tables, tableLabels)...), authz.Catalog...)
 		return err
 	}) {
 		return

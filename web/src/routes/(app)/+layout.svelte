@@ -23,7 +23,7 @@
 	import Icon, { type IconName } from '$lib/components/Icon.svelte';
 	import GlobalSearch from '$lib/components/GlobalSearch.svelte';
 	import NewTicket from '$lib/components/NewTicket.svelte';
-	import { can, canAdmin, canRecord, canRecordAny, P } from '$lib/types';
+	import { can, canAdmin, canReadData, canRecord, canRecordAny, P } from '$lib/types';
 
 	let { children } = $props();
 	let bell = $state<HTMLDetailsElement>();
@@ -35,6 +35,7 @@
 		[
 			{ href: '/reports/slas', label: 'Reports', icon: 'reports', show: can(session.user, P.reportsRead) },
 			{ href: '/queries', label: 'Queries', icon: 'queries', show: can(session.user, P.queryRun) },
+			{ href: '/data', label: 'Data', icon: 'data', show: canReadData(session.user) },
 			{ href: '/workflows', label: 'Workflows', icon: 'workflows', show: can(session.user, P.workflowsReadAll) || can(session.user, P.workflowsEdit) },
 			{ href: '/rules', label: 'Rules', icon: 'rules', show: can(session.user, P.workflowsReadAll) || can(session.user, P.rulesEdit) },
 			{ href: '/runs', label: 'Runs', icon: 'runs', show: can(session.user, P.workflowsReadAll) },

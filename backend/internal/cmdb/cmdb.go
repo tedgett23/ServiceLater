@@ -7,7 +7,6 @@ package cmdb
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -29,41 +28,7 @@ const (
 // filled. A null or empty value clears a field. Stored values the class no longer allows are left alone unless
 // changed, as a form does with a record's. The message says what is wrong, naming fields by their labels.
 func ApplyFields(c *apps.Class, stored, changes map[string]any) (map[string]any, string) {
-	out := make(map[string]any, len(stored)+len(changes))
-	for k, v := range stored {
-		out[k] = v
-	}
-	names := make([]string, 0, len(changes))
-	for k := range changes {
-		names = append(names, k)
-	}
-	slices.Sort(names)
-	for _, name := range names {
-		v := changes[name]
-		fd, ok := c.Field(name)
-		if !ok {
-			return nil, fmt.Sprintf("%s items have no field %q", c.Label, name)
-		}
-		if v == nil || v == "" {
-			delete(out, name)
-			continue
-		}
-		norm, msg := fd.Check(v)
-		if msg != "" {
-			return nil, fmt.Sprintf("%s %s", fd.Label, msg)
-		}
-		out[name] = norm
-	}
-	var missing []string
-	for _, fd := range c.All {
-		if v, ok := out[fd.Name]; fd.Required && (!ok || v == "") {
-			missing = append(missing, fd.Label)
-		}
-	}
-	if len(missing) > 0 {
-		return nil, strings.Join(missing, ", ") + map[bool]string{true: " is required", false: " are required"}[len(missing) == 1]
-	}
-	return out, ""
+	return apps.ApplyFieldValues(c.Label+" items", c.All, stored, changes)
 }
 
 // Affected is an item trouble reaches: how many relationships away it is and the item it is reached through.

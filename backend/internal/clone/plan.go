@@ -111,6 +111,7 @@ var policies = map[string]policy{
 	"app_files":           {where: all},
 	"app_overrides":       {where: all, cols: cols("updated_by", clearUser("updated_by"))},
 	"app_record_access":   {where: all, cols: cols("updated_by", clearUser("updated_by"))},
+	"app_rows":            {where: all, cols: cols("created_by", clearUser("created_by"))},
 	"history_exclusions":  {where: all},
 	"task_types":          {where: all},
 	"roles":               {where: all},

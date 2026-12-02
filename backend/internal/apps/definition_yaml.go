@@ -176,7 +176,7 @@ func marshalDoc(m *yaml.Node) ([]byte, error) {
 
 // EditableKinds are the definition kinds DefinitionYAML writes and DecodeDefinition reads, which the definition
 // editor edits.
-var EditableKinds = []string{"lifecycle", "role", "notification", "record_type", "relationship", "class", "fields", "sla"}
+var EditableKinds = []string{"lifecycle", "role", "notification", "record_type", "relationship", "class", "fields", "sla", "table"}
 
 // Value is the definition's own struct, the shape the editor's form edits (nil for a kind not editable).
 func (d *Definition) Value() any {
@@ -197,6 +197,8 @@ func (d *Definition) Value() any {
 		return d.FieldSet
 	case "sla":
 		return d.SLA
+	case "table":
+		return d.Table
 	}
 	return nil
 }
@@ -220,6 +222,8 @@ func DefinitionYAML(d *Definition) ([]byte, error) {
 		return FieldSetYAML(d.FieldSet)
 	case "sla":
 		return SLAYAML(d.SLA)
+	case "table":
+		return TableYAML(d.Table)
 	}
 	return nil, fmt.Errorf("%s definitions are not edited this way", d.Kind)
 }
@@ -262,6 +266,10 @@ func DecodeDefinition(kind, name string, raw []byte) (*Definition, error) {
 		d.SLA = &SLA{}
 		err = json.Unmarshal(raw, d.SLA)
 		d.SLA.Name = name
+	case "table":
+		d.Table = &Table{}
+		err = json.Unmarshal(raw, d.Table)
+		d.Table.Name = name
 	default:
 		return nil, fmt.Errorf("%s definitions are not edited this way", kind)
 	}

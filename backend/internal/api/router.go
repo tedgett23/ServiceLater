@@ -301,6 +301,19 @@ func NewRouter(d Deps) http.Handler {
 			})
 			// The definition editor: any kind in defKinds, read and changed with that kind's permissions (checked in the
 			// handlers, since they differ by kind).
+			// Apps' tables and their rows (docs/apps-platform.md §8.5): data:read:<table> and data:write:<table>.
+			r.Route("/tables", func(r chi.Router) {
+				r.Get("/", h.listTables)
+				r.Get("/{table}", h.getTable)
+				r.Get("/{table}/rows", h.listRows)
+				r.Post("/{table}/rows", h.createRow)
+				r.Get("/{table}/rows/{id}", h.getRow)
+				r.Patch("/{table}/rows/{id}", h.updateRow)
+				r.Delete("/{table}/rows/{id}", h.deleteRow)
+				r.Get("/{table}/rows/{id}/history", h.rowHistory)
+				r.Get("/{table}/csv", h.exportRows)
+				r.Post("/{table}/csv", h.importRows)
+			})
 			r.Route("/definitions/{kind}", func(r chi.Router) {
 				r.Get("/", h.listDefinitions)
 				r.Post("/convert", h.convertDefinition)

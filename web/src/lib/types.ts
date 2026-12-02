@@ -366,6 +366,9 @@ export const canRecord = (u: User | null | undefined, verb: Verb, type: string) 
 export const canRecordAny = (u: User | null | undefined, verb: Verb) =>
 	!!u?.permissions?.some((p) => p.startsWith(`records:${verb}:`));
 
+/** Whether someone may read the rows of at least one app table (data:read:<table>, docs §8.5). */
+export const canReadData = (u: User | null | undefined) => !!u?.permissions?.some((p) => p.startsWith('data:read:'));
+
 /** A record type in use (an installed app defines its lifecycle), and whether the person may file one. */
 export interface RecordType {
 	type: string;

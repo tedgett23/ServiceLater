@@ -77,6 +77,8 @@ type Definition struct {
 	Class *Class
 	// Relationship is a way configuration items relate (relationships/).
 	Relationship *Relationship
+	// Table is reference data the app adds (tables/).
+	Table *Table
 	// CatalogItem is something people may request (catalog/).
 	CatalogItem *CatalogItem
 	// RecordType is a kind of record the app adds (types/).
@@ -116,6 +118,7 @@ var definitionDirs = map[string]struct{ kind, unsupported string }{
 	"forms":         {kind: "form"},
 	"fields":        {kind: "fields"},
 	"classes":       {kind: "class"},
+	"tables":        {kind: "table"},
 	"relationships": {kind: "relationship"},
 	"catalog":       {kind: "catalog_item"},
 	"knowledge":     {unsupported: "knowledge articles are not supported yet"},
@@ -579,6 +582,14 @@ func compileDefinition(kind, file string, data []byte, forms formSet, scripts ma
 		body, _ := json.Marshal(c)
 		sum := sha256.Sum256(body)
 		return &Definition{Kind: kind, Name: c.Name, File: file, Body: body, Checksum: hex.EncodeToString(sum[:]), Class: c}
+	case "table":
+		t := parseTable(file, data, p)
+		if t == nil {
+			return nil
+		}
+		body, _ := json.Marshal(t)
+		sum := sha256.Sum256(body)
+		return &Definition{Kind: kind, Name: t.Name, File: file, Body: body, Checksum: hex.EncodeToString(sum[:]), Table: t}
 	case "relationship":
 		r := parseRelationship(file, data, p)
 		if r == nil {

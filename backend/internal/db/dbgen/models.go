@@ -91,6 +91,16 @@ type AppRecordAccess struct {
 	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
 }
 
+type AppRow struct {
+	ID        uuid.UUID          `json:"id"`
+	TableName string             `json:"table_name"`
+	Display   string             `json:"display"`
+	Fields    []byte             `json:"fields"`
+	CreatedBy uuid.NullUUID      `json:"created_by"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
 type Attachment struct {
 	ID          uuid.UUID          `json:"id"`
 	TaskID      uuid.UUID          `json:"task_id"`

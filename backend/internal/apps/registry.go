@@ -28,6 +28,7 @@ type snapshot struct {
 	merged     map[string]*Form          // the forms records are checked against: forms (or built-in) + fieldSets
 	itemForms  map[string]*Form          // catalog items' forms with the request fieldSets laid over, by item
 	classes    map[string]*Class         // CMDB classes by name
+	tables     map[string]*Table         // apps' tables by name
 	relations  map[string]*Relationship  // CMDB relationship types by name
 	items      map[string]*CatalogItem   // catalog items by name
 	types      map[string]*RecordType    // record types apps define, by name
@@ -40,7 +41,7 @@ func emptySnapshot() *snapshot {
 	return &snapshot{lifecycles: map[string]*Lifecycle{}, rules: map[string][]*Rule{}, workflows: map[string]*Workflow{},
 		templates: map[string]*Notification{}, slas: map[string][]*SLA{}, forms: map[string]*Form{},
 		fieldSets: map[string][]*FieldSet{}, merged: map[string]*Form{}, itemForms: map[string]*Form{},
-		classes: map[string]*Class{}, relations: map[string]*Relationship{}, items: map[string]*CatalogItem{},
+		classes: map[string]*Class{}, tables: map[string]*Table{}, relations: map[string]*Relationship{}, items: map[string]*CatalogItem{},
 		types: map[string]*RecordType{}, retired: map[string]bool{}, config: map[string]map[string]any{}}
 }
 
@@ -207,6 +208,16 @@ func (r *Registry) Load(ctx context.Context) error {
 				}
 				c.App, c.Version = d.AppName, versions[d.AppName]
 				next.classes[c.Name] = &c
+				continue
+			}
+			if d.Kind == "table" {
+				var t Table
+				if err := json.Unmarshal(d.Body, &t); err != nil {
+					slog.Error("skipping unreadable table", "app", d.AppName, "table", d.Name, "err", err)
+					continue
+				}
+				t.App, t.Version = d.AppName, versions[d.AppName]
+				next.tables[t.Name] = &t
 				continue
 			}
 			if d.Kind == "catalog_item" {
@@ -382,6 +393,19 @@ func builtinForm(recordType string) *Form {
 
 // Class finds a CMDB class by name; it is nil when no installed app defines it.
 func (r *Registry) Class(name string) *Class { return r.snap.Load().classes[name] }
+
+// Table is an installed table by name, or nil.
+func (r *Registry) Table(name string) *Table { return r.snap.Load().tables[name] }
+
+// Tables are the installed tables, by label.
+func (r *Registry) Tables() []*Table {
+	out := make([]*Table, 0, len(r.snap.Load().tables))
+	for _, t := range r.snap.Load().tables {
+		out = append(out, t)
+	}
+	slices.SortFunc(out, func(a, b *Table) int { return strings.Compare(a.Label, b.Label) })
+	return out
+}
 
 // Classes lists the installed CMDB classes by label.
 func (r *Registry) Classes() []*Class {

@@ -1844,6 +1844,36 @@ checks and the workflow, with the order form previewed beside it. API: `GET /cat
 Not built yet: a cart and quantities, prices and costs as anything more than a question, item visibility by department or location (people
 have neither yet), variables shared between items, and tasks under changes and incidents.
 
+### 8.5 Tables: apps' reference data (built 2026-12-02)
+
+The user's call (2026-12-02, for the customers app's companies): apps may add **tables**, reference data with fields
+and no lifecycle, numbering or SLAs (what separates them from record types, §9.5) and not configuration items (§8.2).
+
+- **Definition** `tables/<name>.yaml` (`internal/apps/table.go`): `name` (2-40, lowercase, digits, underscores), `label`,
+  `plural`, `description`, `display` (the text field that names each row: required, unique in the table case aside,
+  what pickers show and imports match on) and `fields` in the form field syntax with no conditions (a row is not a
+  record). One app per table name. Editable in Admin → Tables (the definition editor, kind `table`, apps:manage).
+- **Rows** are core data in one table, `app_rows` (`00027_app_tables`: `table_name`, `display`, `fields` jsonb ≤ 64 KB),
+  so an app never changes the schema; no foreign key to the definition, so rows outlive an uninstall like a retired
+  type's records. Fields are checked in Go against the table (`apps.ApplyFieldValues`, shared with CMDB items).
+  History as for CMDB items (record_history subject `row`: created and deleted with the name, each field as it
+  changes). Clones copy them; snapshots keep them.
+- **Permissions** per table, like record types': `data:read:<table>` and `data:write:<table>`, `*` for every table
+  (`authz.Data`, `Set.CanData`; SQL `app_can_data`, the RLS of `app_rows`). Built-in admins hold `data:read:*` and
+  `data:write:*`, agents `data:read:*`; `GET /permissions` lists every installed table's. A table the reader may not
+  read is as missing as one that does not exist.
+- **API** `/api/v1/tables` (`internal/api/tables.go`): `GET /tables`, `GET /tables/{table}`, rows `GET|POST
+  /tables/{table}/rows` (`q` searches names), `GET|PATCH|DELETE /tables/{table}/rows/{id}` (PATCH changes the fields
+  sent, null clears), `GET .../history`, CSV `GET /tables/{table}/csv` (`template=true`) and `POST` (preview unless
+  `apply=true`; refused with every problem unless `skip_errors=true`; matched by name, blank cells leave a field, never
+  deletes). MCP: `list_tables`, `list_rows`, `get_row`, `create_row`, `update_row`, `delete_row`.
+- **Web**: Data in the navigation's Platform section (`/data`, for anyone reading a table), `/data/<table>` (rows as a
+  table, search, export, import), `/data/<table>/new` and `/data/<table>/<id>` (the fields, history, delete),
+  `/data/<table>/import`. An app's section may link its tables (`section.links`).
+- Not yet: realtime updates of rows, rows in global search and the query views, fields that point at rows (next:
+  reference fields).
+- Tests: `internal/apps/table_test.go`, `internal/api/tables_test.go`, e2e `tables.spec.ts`.
+
 ## 9. Data model and ownership
 
 Definitions are config, not user data. They live in Postgres so they can change without a restart (§5.5 of the
