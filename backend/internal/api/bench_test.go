@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The save-path benchmark from docs/apps-platform.md: what a lifecycle guard adds to a real transition request,
@@ -79,5 +80,57 @@ transitions:
 	t.Logf("guard overhead on a transition: about %.0f µs per request", overhead)
 	if overhead > 1000 {
 		t.Errorf("a guard adds %.0f µs to a transition; the budget is 1000 µs", overhead)
+	}
+}
+
+// The queue at scale: 500,000 incidents, then pages of the list as an admin, an agent and an end user, by each common
+// sort. Each page must come back in well under a second (one query sorting every record took over 30 s).
+//
+//	SL_BENCH=1 SL_TEST_DATABASE_URL=... go test -run TheQueueAtScale -v ./internal/api
+func TestTheQueueAtScale(t *testing.T) {
+	if os.Getenv("SL_BENCH") == "" {
+		t.Skip("set SL_BENCH=1 to run the benchmark")
+	}
+	h, pool, _ := setupApps(t)
+	admin := newActor(t, h, pool, "admin@x.test", "admin")
+	agent := newActor(t, h, pool, "agent@x.test", "agent")
+	lena := newActor(t, h, pool, "lena@x.test", "end_user")
+	ctx := t.Context()
+	start := time.Now()
+	// Loaded with this connection's triggers off (numbering, history, notifications): the benchmark is the reading.
+	conn, err := pool.Acquire(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(ctx, "SET session_replication_role = replica"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(ctx, `INSERT INTO tasks (type, number, title, priority, requester_id, status, state_category, created_at, updated_at)
+		SELECT 'incident', 100000 + i, 'Bench ' || i, 1 + i % 4, $1::uuid, CASE WHEN i % 10 = 0 THEN 'new' ELSE 'closed' END,
+		       CASE WHEN i % 10 = 0 THEN 'open' ELSE 'closed' END, now() - i * interval '1 minute', now() - i * interval '30 seconds'
+		FROM generate_series(1, 500000) i`, agent.id); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = conn.Exec(ctx, "SET session_replication_role = origin")
+	conn.Release()
+	if _, err := pool.Exec(ctx, "ANALYZE tasks"); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("500,000 incidents in %s", time.Since(start).Round(time.Second))
+	for _, who := range []struct {
+		name string
+		a    actor
+	}{{"admin", admin}, {"agent", agent}, {"end user", lena}} {
+		for _, q := range []string{"type=incident", "type=incident&sort=updated", "type=incident&sort=number", "type=incident&sort=created&dir=asc",
+			"type=incident&open=true", "type=incident&offset=1000", "", "type=incident&q=Bench%2012345"} {
+			began := time.Now()
+			w := who.a.do(h, "GET", "/api/v1/tickets?"+q, "")
+			took := time.Since(began)
+			expect(t, w, 200, q)
+			t.Logf("%-8s %-40s %s", who.name, q, took.Round(time.Millisecond))
+			if took > time.Second && !strings.Contains(q, "q=") {
+				t.Errorf("%s %s took %s", who.name, q, took)
+			}
+		}
 	}
 }

@@ -157,7 +157,7 @@ func (h *handlers) queryTickets(w http.ResponseWriter, r *http.Request) {
 		writeDBError(w, err)
 		return
 	}
-	args := dbgen.ListTicketsParams{Limit: int32(req.Limit + 1), Offset: int32(req.Offset)} //nolint:gosec // bounded above
+	args := ticketFilter{Limit: int32(req.Limit + 1), Offset: int32(req.Offset)} //nolint:gosec // bounded above
 	if req.Types != nil {
 		args.Types = req.Types
 	}
@@ -172,7 +172,7 @@ func (h *handlers) queryTickets(w http.ResponseWriter, r *http.Request) {
 	}
 	sql += " LIMIT " + strconv.Itoa(maxQueryMatches+1)
 	p, _ := auth.PrincipalFrom(r.Context())
-	var rows []dbgen.ListTicketsRow
+	var rows []dbgen.ListTicketsByIDsRow
 	tooMany := false
 	err = db.WithUser(r.Context(), h.pool, p.UserID, func(tx pgx.Tx) error {
 		ids, err := matchingIDs(r.Context(), tx, sql, params)
@@ -184,7 +184,7 @@ func (h *handlers) queryTickets(w http.ResponseWriter, r *http.Request) {
 			return nil
 		}
 		args.Ids = ids
-		rows, err = dbgen.New(tx).ListTickets(r.Context(), args)
+		rows, err = listTicketRows(r.Context(), tx, args)
 		return err
 	})
 	var pgErr interface{ SQLState() string }

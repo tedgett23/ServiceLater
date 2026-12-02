@@ -37,6 +37,7 @@ func TestTicketRLS(t *testing.T) {
 	bob := mkUser(t, pool, "bob@x", "end_user")
 	agent := mkUser(t, pool, "agent@x", "agent")
 
+	var made []uuid.UUID // every ticket made, so list can ask for all of them and RLS decides which come back
 	create := func(who uuid.UUID, title string) (dbgen.Task, error) {
 		var tk dbgen.Task
 		err := db.WithUser(ctx, pool, who, func(tx pgx.Tx) error {
@@ -47,13 +48,16 @@ func TestTicketRLS(t *testing.T) {
 			}
 			return q.CreateIncident(ctx, tk.ID)
 		})
+		if err == nil {
+			made = append(made, tk.ID)
+		}
 		return tk, err
 	}
-	list := func(who uuid.UUID) []dbgen.ListTicketsRow {
-		var out []dbgen.ListTicketsRow
+	list := func(who uuid.UUID) []dbgen.ListTicketsByIDsRow {
+		var out []dbgen.ListTicketsByIDsRow
 		err := db.WithUser(ctx, pool, who, func(tx pgx.Tx) error {
 			var err error
-			out, err = dbgen.New(tx).ListTickets(ctx, dbgen.ListTicketsParams{Limit: 100})
+			out, err = dbgen.New(tx).ListTicketsByIDs(ctx, made)
 			return err
 		})
 		if err != nil {

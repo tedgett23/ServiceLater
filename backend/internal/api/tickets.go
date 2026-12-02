@@ -14,11 +14,13 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/servicelater/servicelater/backend/internal/apps"
 	"github.com/servicelater/servicelater/backend/internal/auth"
 	"github.com/servicelater/servicelater/backend/internal/authz"
+	"github.com/servicelater/servicelater/backend/internal/db"
 	"github.com/servicelater/servicelater/backend/internal/db/dbgen"
 	"github.com/servicelater/servicelater/backend/internal/records"
 	"github.com/servicelater/servicelater/backend/internal/ruleruns"
@@ -312,7 +314,7 @@ func (h *handlers) countTickets(w http.ResponseWriter, r *http.Request) {
 // number and most urgent first, and A to Z for text. Ties are newest first.
 func (h *handlers) listTickets(w http.ResponseWriter, r *http.Request) {
 	qs := r.URL.Query()
-	var args dbgen.ListTicketsParams
+	var args ticketFilter
 	args.Limit, args.Offset = defaultLimit, 0
 	if match, msg := fieldFilter(qs); msg != "" {
 		writeError(w, http.StatusBadRequest, msg)
@@ -425,12 +427,13 @@ func (h *handlers) listTickets(w http.ResponseWriter, r *http.Request) {
 
 	limit := args.Limit
 	args.Limit++ // fetch one extra row to learn whether there is another page
-	var rows []dbgen.ListTicketsRow
-	if !h.tx(w, r, func(q *dbgen.Queries, _ auth.Principal) error {
+	var rows []dbgen.ListTicketsByIDsRow
+	if err := db.WithUser(r.Context(), h.pool, p.UserID, func(tx pgx.Tx) error {
 		var err error
-		rows, err = q.ListTickets(r.Context(), args)
+		rows, err = listTicketRows(r.Context(), tx, args)
 		return err
-	}) {
+	}); err != nil {
+		writeDBError(w, err)
 		return
 	}
 	more := len(rows) > int(limit)
@@ -453,7 +456,7 @@ func (h *handlers) listTickets(w http.ResponseWriter, r *http.Request) {
 var stateCategories = []string{"open", "waiting", "done", "closed"}
 
 // listSort reads sort and dir into the list query's arguments, or reports that they name nothing it knows.
-func listSort(qs url.Values, args *dbgen.ListTicketsParams) bool {
+func listSort(qs url.Values, args *ticketFilter) bool {
 	sort := qs.Get("sort")
 	switch {
 	case sort == "":

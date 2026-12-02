@@ -116,10 +116,12 @@ LEFT JOIN tasks prc ON prc.id = c.problem_id
 LEFT JOIN task_types prt ON prt.type = COALESCE(pri.type, prc.type)
 WHERE t.id = $1;
 
--- The queue works on tasks alone, whatever their type, so it never needs the extension tables.
+-- A page of the queue, as the list shows each row: the records with these ids, in this order (the page was found and
+-- sorted by listTicketIDs in internal/api/ticket_list.go, which can use an index for each sort; this query works out
+-- the rest only for the page). It works on tasks alone, whatever their type, so it never needs the extension tables.
 -- Each row carries its SLA summary: the soonest due time of its running clocks, and whether any clock in force has
--- breached.
--- name: ListTickets :many
+-- breached. Rows the reader may not see are left out by row-level security.
+-- name: ListTicketsByIDs :many
 SELECT sqlc.embed(t), tt.prefix AS type_prefix, (tt.prefix || t.number::text)::text AS reference, r.name AS requester_name, a.name AS assignee_name,
        g.name AS assignment_group_name, sla.due_at::timestamptz AS sla_due_at, COALESCE(sla.breached, false)::bool AS sla_breached,
        -- A problem's open incidents and the changes made to fix it (the CASE keeps other rows from counting).
@@ -137,52 +139,8 @@ LEFT JOIN LATERAL (
            bool_or(s.breached_at IS NOT NULL) AS breached
     FROM task_slas s WHERE s.task_id = t.id AND s.stage <> 'cancelled'
 ) sla ON true
--- A retired type's records (its app was removed) are left out of every list; they open only by reference.
-WHERE tt.retired_at IS NULL
-  AND (sqlc.narg('types')::text[] IS NULL OR t.type = ANY(sqlc.narg('types')::text[]))
-  AND (sqlc.narg('status')::text IS NULL OR t.status = sqlc.narg('status'))
-  AND (sqlc.narg('priorities')::smallint[] IS NULL OR t.priority = ANY(sqlc.narg('priorities')::smallint[]))
-  AND (sqlc.narg('categories')::text[] IS NULL OR t.state_category = ANY(sqlc.narg('categories')::text[]))
-  AND (sqlc.narg('created_after')::timestamptz IS NULL OR t.created_at >= sqlc.narg('created_after'))
-  AND (sqlc.narg('created_before')::timestamptz IS NULL OR t.created_at < sqlc.narg('created_before'))
-  AND (sqlc.narg('updated_after')::timestamptz IS NULL OR t.updated_at >= sqlc.narg('updated_after'))
-  AND (sqlc.narg('updated_before')::timestamptz IS NULL OR t.updated_at < sqlc.narg('updated_before'))
-  AND (sqlc.narg('assignee_id')::uuid IS NULL OR t.assignee_id = sqlc.narg('assignee_id'))
-  AND (sqlc.narg('requester_id')::uuid IS NULL OR t.requester_id = sqlc.narg('requester_id'))
-  AND (NOT sqlc.arg('open_only')::bool OR t.state_category IN ('open', 'waiting'))
-  AND (NOT sqlc.arg('unassigned')::bool OR t.assignee_id IS NULL)
-  AND (sqlc.narg('assignment_group_id')::uuid IS NULL OR t.assignment_group_id = sqlc.narg('assignment_group_id'))
-  AND (NOT sqlc.arg('no_group')::bool OR t.assignment_group_id IS NULL)
-  AND (NOT sqlc.arg('my_groups')::bool OR t.assignment_group_id IN
-       (SELECT m.group_id FROM group_members m WHERE m.user_id = app_current_user_id()))
-  AND (sqlc.narg('search')::text IS NULL OR t.title ILIKE '%' || sqlc.narg('search') || '%' ESCAPE '\')
-  AND (NOT sqlc.arg('breached')::bool OR sla.breached)
-  AND (sqlc.narg('fields')::jsonb IS NULL OR t.fields @> sqlc.narg('fields')::jsonb)
-  AND (sqlc.narg('ids')::uuid[] IS NULL OR t.id = ANY(sqlc.narg('ids')::uuid[]))
--- sort names one key (the handler checks it), descending when sort_desc; ties fall back to newest first.
--- due: breached first, then the soonest due. field: an extra field's value (jsonb orders numbers as numbers).
--- Text sorts by the database's collation, so tests must not compare it with Go's order.
-ORDER BY CASE WHEN sqlc.arg('sort')::text = 'due' THEN NOT COALESCE(sla.breached, false) END,
-         CASE WHEN sqlc.arg('sort') = 'due' THEN sla.due_at END ASC NULLS LAST,
-         CASE WHEN sqlc.arg('sort') = 'created' AND NOT sqlc.arg('sort_desc')::bool THEN t.created_at END ASC,
-         CASE WHEN sqlc.arg('sort') = 'updated' AND sqlc.arg('sort_desc') THEN t.updated_at END DESC,
-         CASE WHEN sqlc.arg('sort') = 'updated' AND NOT sqlc.arg('sort_desc') THEN t.updated_at END ASC,
-         CASE WHEN sqlc.arg('sort') = 'number' AND sqlc.arg('sort_desc') THEN t.number END DESC,
-         CASE WHEN sqlc.arg('sort') = 'number' AND NOT sqlc.arg('sort_desc') THEN t.number END ASC,
-         CASE WHEN sqlc.arg('sort') = 'priority' AND sqlc.arg('sort_desc') THEN t.priority END DESC,
-         CASE WHEN sqlc.arg('sort') = 'priority' AND NOT sqlc.arg('sort_desc') THEN t.priority END ASC,
-         CASE WHEN sqlc.arg('sort') IN ('status', 'title', 'requester', 'assignee', 'group', 'type') AND sqlc.arg('sort_desc') THEN
-              CASE sqlc.arg('sort') WHEN 'status' THEN (CASE t.state_category WHEN 'open' THEN '1' WHEN 'waiting' THEN '2' WHEN 'done' THEN '3' ELSE '4' END) || t.status
-                   WHEN 'title' THEN lower(t.title) WHEN 'requester' THEN lower(r.name) WHEN 'assignee' THEN lower(a.name)
-                   WHEN 'group' THEN lower(g.name) ELSE t.type END END DESC NULLS LAST,
-         CASE WHEN sqlc.arg('sort') IN ('status', 'title', 'requester', 'assignee', 'group', 'type') AND NOT sqlc.arg('sort_desc') THEN
-              CASE sqlc.arg('sort') WHEN 'status' THEN (CASE t.state_category WHEN 'open' THEN '1' WHEN 'waiting' THEN '2' WHEN 'done' THEN '3' ELSE '4' END) || t.status
-                   WHEN 'title' THEN lower(t.title) WHEN 'requester' THEN lower(r.name) WHEN 'assignee' THEN lower(a.name)
-                   WHEN 'group' THEN lower(g.name) ELSE t.type END END ASC NULLS LAST,
-         CASE WHEN sqlc.arg('sort') = 'field' AND sqlc.arg('sort_desc') THEN t.fields -> sqlc.arg('sort_field')::text END DESC NULLS LAST,
-         CASE WHEN sqlc.arg('sort') = 'field' AND NOT sqlc.arg('sort_desc') THEN t.fields -> sqlc.arg('sort_field') END ASC NULLS LAST,
-         t.created_at DESC, t.id DESC
-LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset');
+WHERE t.id = ANY(sqlc.arg('ids')::uuid[])
+ORDER BY array_position(sqlc.arg('ids')::uuid[], t.id);
 
 -- name: UpdateTask :one
 UPDATE tasks SET

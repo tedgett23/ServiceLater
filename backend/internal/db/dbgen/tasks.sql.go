@@ -992,7 +992,7 @@ func (q *Queries) ListTaskTypes(ctx context.Context) ([]TaskType, error) {
 	return items, nil
 }
 
-const listTickets = `-- name: ListTickets :many
+const listTicketsByIDs = `-- name: ListTicketsByIDs :many
 SELECT t.id, t.type, t.number, t.title, t.description, t.status, t.state_category, t.priority, t.requester_id, t.assignee_id, t.assignment_group_id, t.parent_id, t.fields, t.created_at, t.updated_at, tt.prefix AS type_prefix, (tt.prefix || t.number::text)::text AS reference, r.name AS requester_name, a.name AS assignee_name,
        g.name AS assignment_group_name, sla.due_at::timestamptz AS sla_due_at, COALESCE(sla.breached, false)::bool AS sla_breached,
        -- A problem's open incidents and the changes made to fix it (the CASE keeps other rows from counting).
@@ -1010,78 +1010,11 @@ LEFT JOIN LATERAL (
            bool_or(s.breached_at IS NOT NULL) AS breached
     FROM task_slas s WHERE s.task_id = t.id AND s.stage <> 'cancelled'
 ) sla ON true
-WHERE tt.retired_at IS NULL
-  AND ($1::text[] IS NULL OR t.type = ANY($1::text[]))
-  AND ($2::text IS NULL OR t.status = $2)
-  AND ($3::smallint[] IS NULL OR t.priority = ANY($3::smallint[]))
-  AND ($4::text[] IS NULL OR t.state_category = ANY($4::text[]))
-  AND ($5::timestamptz IS NULL OR t.created_at >= $5)
-  AND ($6::timestamptz IS NULL OR t.created_at < $6)
-  AND ($7::timestamptz IS NULL OR t.updated_at >= $7)
-  AND ($8::timestamptz IS NULL OR t.updated_at < $8)
-  AND ($9::uuid IS NULL OR t.assignee_id = $9)
-  AND ($10::uuid IS NULL OR t.requester_id = $10)
-  AND (NOT $11::bool OR t.state_category IN ('open', 'waiting'))
-  AND (NOT $12::bool OR t.assignee_id IS NULL)
-  AND ($13::uuid IS NULL OR t.assignment_group_id = $13)
-  AND (NOT $14::bool OR t.assignment_group_id IS NULL)
-  AND (NOT $15::bool OR t.assignment_group_id IN
-       (SELECT m.group_id FROM group_members m WHERE m.user_id = app_current_user_id()))
-  AND ($16::text IS NULL OR t.title ILIKE '%' || $16 || '%' ESCAPE '\')
-  AND (NOT $17::bool OR sla.breached)
-  AND ($18::jsonb IS NULL OR t.fields @> $18::jsonb)
-  AND ($19::uuid[] IS NULL OR t.id = ANY($19::uuid[]))
-ORDER BY CASE WHEN $20::text = 'due' THEN NOT COALESCE(sla.breached, false) END,
-         CASE WHEN $20 = 'due' THEN sla.due_at END ASC NULLS LAST,
-         CASE WHEN $20 = 'created' AND NOT $21::bool THEN t.created_at END ASC,
-         CASE WHEN $20 = 'updated' AND $21 THEN t.updated_at END DESC,
-         CASE WHEN $20 = 'updated' AND NOT $21 THEN t.updated_at END ASC,
-         CASE WHEN $20 = 'number' AND $21 THEN t.number END DESC,
-         CASE WHEN $20 = 'number' AND NOT $21 THEN t.number END ASC,
-         CASE WHEN $20 = 'priority' AND $21 THEN t.priority END DESC,
-         CASE WHEN $20 = 'priority' AND NOT $21 THEN t.priority END ASC,
-         CASE WHEN $20 IN ('status', 'title', 'requester', 'assignee', 'group', 'type') AND $21 THEN
-              CASE $20 WHEN 'status' THEN (CASE t.state_category WHEN 'open' THEN '1' WHEN 'waiting' THEN '2' WHEN 'done' THEN '3' ELSE '4' END) || t.status
-                   WHEN 'title' THEN lower(t.title) WHEN 'requester' THEN lower(r.name) WHEN 'assignee' THEN lower(a.name)
-                   WHEN 'group' THEN lower(g.name) ELSE t.type END END DESC NULLS LAST,
-         CASE WHEN $20 IN ('status', 'title', 'requester', 'assignee', 'group', 'type') AND NOT $21 THEN
-              CASE $20 WHEN 'status' THEN (CASE t.state_category WHEN 'open' THEN '1' WHEN 'waiting' THEN '2' WHEN 'done' THEN '3' ELSE '4' END) || t.status
-                   WHEN 'title' THEN lower(t.title) WHEN 'requester' THEN lower(r.name) WHEN 'assignee' THEN lower(a.name)
-                   WHEN 'group' THEN lower(g.name) ELSE t.type END END ASC NULLS LAST,
-         CASE WHEN $20 = 'field' AND $21 THEN t.fields -> $22::text END DESC NULLS LAST,
-         CASE WHEN $20 = 'field' AND NOT $21 THEN t.fields -> $22 END ASC NULLS LAST,
-         t.created_at DESC, t.id DESC
-LIMIT $24 OFFSET $23
+WHERE t.id = ANY($1::uuid[])
+ORDER BY array_position($1::uuid[], t.id)
 `
 
-type ListTicketsParams struct {
-	Types             []string           `json:"types"`
-	Status            pgtype.Text        `json:"status"`
-	Priorities        []int16            `json:"priorities"`
-	Categories        []string           `json:"categories"`
-	CreatedAfter      pgtype.Timestamptz `json:"created_after"`
-	CreatedBefore     pgtype.Timestamptz `json:"created_before"`
-	UpdatedAfter      pgtype.Timestamptz `json:"updated_after"`
-	UpdatedBefore     pgtype.Timestamptz `json:"updated_before"`
-	AssigneeID        uuid.NullUUID      `json:"assignee_id"`
-	RequesterID       uuid.NullUUID      `json:"requester_id"`
-	OpenOnly          bool               `json:"open_only"`
-	Unassigned        bool               `json:"unassigned"`
-	AssignmentGroupID uuid.NullUUID      `json:"assignment_group_id"`
-	NoGroup           bool               `json:"no_group"`
-	MyGroups          bool               `json:"my_groups"`
-	Search            pgtype.Text        `json:"search"`
-	Breached          bool               `json:"breached"`
-	Fields            []byte             `json:"fields"`
-	Ids               []uuid.UUID        `json:"ids"`
-	Sort              string             `json:"sort"`
-	SortDesc          bool               `json:"sort_desc"`
-	SortField         string             `json:"sort_field"`
-	Offset            int32              `json:"offset"`
-	Limit             int32              `json:"limit"`
-}
-
-type ListTicketsRow struct {
+type ListTicketsByIDsRow struct {
 	Task                Task               `json:"task"`
 	TypePrefix          string             `json:"type_prefix"`
 	Reference           string             `json:"reference"`
@@ -1094,47 +1027,20 @@ type ListTicketsRow struct {
 	LinkedChanges       int64              `json:"linked_changes"`
 }
 
-// The queue works on tasks alone, whatever their type, so it never needs the extension tables.
+// A page of the queue, as the list shows each row: the records with these ids, in this order (the page was found and
+// sorted by listTicketIDs in internal/api/ticket_list.go, which can use an index for each sort; this query works out
+// the rest only for the page). It works on tasks alone, whatever their type, so it never needs the extension tables.
 // Each row carries its SLA summary: the soonest due time of its running clocks, and whether any clock in force has
-// breached.
-// A retired type's records (its app was removed) are left out of every list; they open only by reference.
-// sort names one key (the handler checks it), descending when sort_desc; ties fall back to newest first.
-// due: breached first, then the soonest due. field: an extra field's value (jsonb orders numbers as numbers).
-// Text sorts by the database's collation, so tests must not compare it with Go's order.
-func (q *Queries) ListTickets(ctx context.Context, arg ListTicketsParams) ([]ListTicketsRow, error) {
-	rows, err := q.db.Query(ctx, listTickets,
-		arg.Types,
-		arg.Status,
-		arg.Priorities,
-		arg.Categories,
-		arg.CreatedAfter,
-		arg.CreatedBefore,
-		arg.UpdatedAfter,
-		arg.UpdatedBefore,
-		arg.AssigneeID,
-		arg.RequesterID,
-		arg.OpenOnly,
-		arg.Unassigned,
-		arg.AssignmentGroupID,
-		arg.NoGroup,
-		arg.MyGroups,
-		arg.Search,
-		arg.Breached,
-		arg.Fields,
-		arg.Ids,
-		arg.Sort,
-		arg.SortDesc,
-		arg.SortField,
-		arg.Offset,
-		arg.Limit,
-	)
+// breached. Rows the reader may not see are left out by row-level security.
+func (q *Queries) ListTicketsByIDs(ctx context.Context, ids []uuid.UUID) ([]ListTicketsByIDsRow, error) {
+	rows, err := q.db.Query(ctx, listTicketsByIDs, ids)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListTicketsRow
+	var items []ListTicketsByIDsRow
 	for rows.Next() {
-		var i ListTicketsRow
+		var i ListTicketsByIDsRow
 		if err := rows.Scan(
 			&i.Task.ID,
 			&i.Task.Type,
