@@ -128,7 +128,7 @@ var definitionDirs = map[string]struct{ kind, unsupported string }{
 	"ui":            {unsupported: "declarative views are not supported yet"},
 }
 
-// Load reads a bundle from a folder or a .swapp file.
+// Load reads a bundle from a folder or an app archive (a .zip of the folder; older .swapp files are the same zip).
 func Load(p string) (*Bundle, error) {
 	st, err := os.Stat(p)
 	if err != nil {
@@ -189,23 +189,23 @@ func add(files map[string][]byte, name string, data []byte, total *int64) error 
 	return nil
 }
 
-// MaxArchiveBytes is the largest .swapp an upload may be (compressed, so never more than the app it holds).
+// MaxArchiveBytes is the largest app archive an upload may be (compressed, so never more than the app it holds).
 const MaxArchiveBytes = maxBytes
 
 func loadArchive(file string) (*Bundle, error) {
 	zr, err := zip.OpenReader(file)
 	if err != nil {
-		return nil, fmt.Errorf("%s is not a folder or a valid .swapp archive: %w", file, err)
+		return nil, fmt.Errorf("%s is not a folder or a valid app archive (a .zip of the app's files): %w", file, err)
 	}
 	defer func() { _ = zr.Close() }()
 	return readArchive(&zr.Reader)
 }
 
-// LoadArchive reads a bundle from the bytes of a .swapp archive, such as an upload.
+// LoadArchive reads a bundle from the bytes of an app archive (a .zip), such as an upload.
 func LoadArchive(data []byte) (*Bundle, error) {
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
-		return nil, fmt.Errorf("this is not a .swapp archive (a zip of the app's files): %w", err)
+		return nil, fmt.Errorf("this is not an app archive (a .zip of the app's files): %w", err)
 	}
 	return readArchive(zr)
 }
@@ -645,7 +645,8 @@ func (b *Bundle) validate() (*Compiled, error) {
 	return full, nil
 }
 
-// Pack writes the shipped part of an app as a .swapp archive; a local/ folder is never included. Output is
+// Pack writes the shipped part of an app as a .zip archive, plain so anyone can open and read it; a local/ folder is
+// never included. Output is
 // deterministic: sorted entries and fixed timestamps, so packing the same app twice gives identical bytes.
 func Pack(p string) (name string, archive []byte, err error) {
 	b, err := Load(p)
@@ -677,7 +678,7 @@ func Pack(p string) (name string, archive []byte, err error) {
 	if err := zw.Close(); err != nil {
 		return "", nil, err
 	}
-	return fmt.Sprintf("%s-%s.swapp", c.Manifest.Name, c.Manifest.Version), buf.Bytes(), nil
+	return fmt.Sprintf("%s-%s.zip", c.Manifest.Name, c.Manifest.Version), buf.Bytes(), nil
 }
 
 // ScriptFile is an app's Starlark file (scripts/<name>.star): functions its script steps and actions load

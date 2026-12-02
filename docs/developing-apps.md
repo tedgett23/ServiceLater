@@ -13,8 +13,8 @@ container, for example `docker compose exec app /servicelater app list`. In a de
 
 | Command | What it does | Needs |
 | --- | --- | --- |
-| `app validate <path>...` | Checks apps (folders or `.swapp` files) without installing them | Nothing |
-| `app pack [-o dir] <folder>` | Writes `<name>-<version>.swapp` from the shipped layer | Nothing |
+| `app validate <path>...` | Checks apps (folders or `.zip` files) without installing them | Nothing |
+| `app pack [-o dir] <folder>` | Writes `<name>-<version>.zip` from the shipped layer | Nothing |
 | `app dev -url <instance> <folder>` | Installs the folder, then again on every save | A development instance and an API key |
 | `app install [-dry-run] [-approve-permissions] [-url instance] <path>...` | Installs or updates apps | The database, or `-url` and an API key |
 | `app uninstall <name>...` | Removes apps and their definitions; records are kept | The database |
@@ -142,10 +142,10 @@ sign in as `admin@localhost`, mark the instance as development, create the servi
 
 ```sh
 servicelater app pack -o dist ./my-app
-# wrote dist/my-app-0.2.0.swapp
+# wrote dist/my-app-0.2.0.zip
 ```
 
-A `.swapp` is a zip of `app.yaml` and `default/`. It never includes `local/`, so your own overrides stay with you.
+A `.zip` is a zip of `app.yaml` and `default/`. It never includes `local/`, so your own overrides stay with you.
 Packing validates the shipped layer on its own first and fails if it is invalid. The same files always produce the
 same archive.
 
@@ -160,7 +160,7 @@ Before packing a release:
 
 There are three ways, all doing the same thing: show the plan, then install in one transaction or not at all.
 
-**Admin → Apps** (permission `apps:manage`). Upload the `.swapp` to see what installing would do: definitions
+**Admin → Apps** (permission `apps:manage`). Upload the `.zip` to see what installing would do: definitions
 added, changed and removed, status renames, the permissions the app asks for, and any problem. Then install it.
 Approving new permissions needs `roles:manage` too. The same page removes an app after you type its name.
 
@@ -168,18 +168,18 @@ Approving new permissions needs `roles:manage` too. The same page removes an app
 
 ```sh
 export SL_API_KEY=slk_...   # a service account with apps:manage (and roles:manage to approve permissions)
-servicelater app install -url https://servicelater.example.com -dry-run dist/my-app-0.2.0.swapp
-servicelater app install -url https://servicelater.example.com -approve-permissions dist/my-app-0.2.0.swapp
+servicelater app install -url https://servicelater.example.com -dry-run dist/my-app-0.2.0.zip
+servicelater app install -url https://servicelater.example.com -approve-permissions dist/my-app-0.2.0.zip
 ```
 
-`-dry-run` prints the plan and changes nothing. A folder given instead of a `.swapp` is packed first. Apps are sent
+`-dry-run` prints the plan and changes nothing. A folder given instead of an app `.zip` is packed first. Apps are sent
 in the order given.
 
 **Straight into the database**, from a machine that can reach it:
 
 ```sh
-servicelater app install -dry-run ./dist/my-app-0.2.0.swapp other-app/
-servicelater app install ./dist/my-app-0.2.0.swapp other-app/
+servicelater app install -dry-run ./dist/my-app-0.2.0.zip other-app/
+servicelater app install ./dist/my-app-0.2.0.zip other-app/
 ```
 
 Several apps install as one batch, dependencies first: all of them or none.

@@ -321,7 +321,7 @@ func TestPackRoundTripIsDeterministic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if name != "demo-app-1.0.0.swapp" {
+	if name != "demo-app-1.0.0.zip" {
 		t.Errorf("name %q", name)
 	}
 	_, second, _ := Pack(dir)
@@ -361,15 +361,15 @@ func TestArchiveCannotEscapeItsFolder(t *testing.T) {
 		_, _ = w.Write([]byte("x"))
 	}
 	_ = zw.Close()
-	f := filepath.Join(t.TempDir(), "evil.swapp")
+	f := filepath.Join(t.TempDir(), "evil.zip")
 	_ = os.WriteFile(f, buf.Bytes(), 0o600)
 	if _, err := Load(f); err == nil || !strings.Contains(err.Error(), "escapes") {
 		t.Errorf("zip-slip accepted: %v", err)
 	}
-	if _, err := Load(filepath.Join(t.TempDir(), "missing.swapp")); err == nil {
+	if _, err := Load(filepath.Join(t.TempDir(), "missing.zip")); err == nil {
 		t.Error("missing file accepted")
 	}
-	junk := filepath.Join(t.TempDir(), "junk.swapp")
+	junk := filepath.Join(t.TempDir(), "junk.zip")
 	_ = os.WriteFile(junk, []byte("not a zip"), 0o600)
 	if _, err := Load(junk); err == nil {
 		t.Error("junk accepted")

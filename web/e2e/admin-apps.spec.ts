@@ -5,14 +5,14 @@ import { as, expect, test, uid } from './helpers';
 // Admin → Apps: an admin uploads a packed app, reads what installing it does (what it adds, and the permissions it
 // asks for, which must be approved), installs it, then removes it after typing its name. First-party apps cannot be
 // removed here. In finally the app is removed from the command line if the test stopped half way.
-test('an admin installs an app from its .swapp file and removes it again', async ({ browser }) => {
+test('an admin installs an app from its .zip file and removes it again', async ({ browser }) => {
 	const name = `e2e-tools-${uid()}`;
 	const app = tempApp(name, {
 		'default/roles/helper.yaml': 'kind: role\nname: ' + name + '-helper\nlabel: Helper\ndescription: "Helps."\npermissions: [users:read]\n'
 	});
 	try {
 		servicelater('pack', '-o', app.dir, app.dir);
-		const archive = path.join(app.dir, `${name}-1.0.0.swapp`);
+		const archive = path.join(app.dir, `${name}-1.0.0.zip`);
 		const { page } = await as(browser, 'admin');
 		await page.goto('/admin');
 		await page.getByRole('navigation', { name: 'Admin' }).getByRole('link', { name: 'Apps' }).click();

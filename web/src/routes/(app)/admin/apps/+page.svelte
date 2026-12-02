@@ -138,7 +138,7 @@
 	<h1>Apps</h1>
 	<p class="lede">
 		Apps add record types, lifecycles, forms, rules, workflows, catalog items and roles. Install or update one from its
-		<code>.swapp</code> file (<code>servicelater app pack</code> makes one): you see what it changes before anything does. Changes made here in
+		<code>.zip</code> file (<code>servicelater app pack</code> makes one): you see what it changes before anything does. Changes made here in
 		the builders, and local files, stay with this instance when an app is updated.
 	</p>
 
@@ -152,7 +152,7 @@
 	<div class="actions">
 		<label class="btn primary upload" class:disabled={busy}>
 			Upload an app
-			<input type="file" accept=".swapp,application/zip" disabled={busy} onchange={choose} />
+			<input type="file" accept=".zip,.swapp,application/zip" disabled={busy} onchange={choose} />
 		</label>
 	</div>
 

@@ -115,7 +115,7 @@ func (h *handlers) listInstalledApps(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"items": out})
 }
 
-// uploadedApp reads a .swapp from the request body and compiles it with this instance's layers (local files and the
+// uploadedApp reads an app archive (.zip) from the request body and compiles it with this instance's layers (local files and the
 // builders' edits), as the command line does. First-party apps are refused: they come with ServiceLater.
 func (h *handlers) uploadedApp(r *http.Request, w http.ResponseWriter) (*apps.Compiled, error) {
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, apps.MaxArchiveBytes+1))
@@ -123,7 +123,7 @@ func (h *handlers) uploadedApp(r *http.Request, w http.ResponseWriter) (*apps.Co
 		return nil, invalid("the app is larger than 16 MB")
 	}
 	if len(data) == 0 {
-		return nil, invalid("send the .swapp file as the request body (servicelater app pack makes one)")
+		return nil, invalid("send the app's .zip file as the request body (servicelater app pack makes one)")
 	}
 	b, err := apps.LoadArchive(data)
 	if err != nil {
@@ -161,7 +161,7 @@ func writeAppError(w http.ResponseWriter, err error) {
 	}
 }
 
-// POST /apps/plan (apps:manage) with a .swapp as the body: what installing it would do (new, an update, or no
+// POST /apps/plan (apps:manage) with an app .zip as the body: what installing it would do (new, an update, or no
 // change), checked against this instance as an install checks it, writing nothing. 422 lists every problem.
 //
 // Body: application/zip
@@ -179,7 +179,7 @@ func (h *handlers) planApp(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, toAppPlan(plan))
 }
 
-// POST /apps/install?approve_permissions=&dev= (apps:manage) with a .swapp as the body: install or update it, in one
+// POST /apps/install?approve_permissions=&dev= (apps:manage) with an app .zip as the body: install or update it, in one
 // transaction, and answer with what was done. New permissions the app asks for are refused unless
 // approve_permissions=true, which also needs roles:manage (an app can be given anything). dev=true is a
 // development reload (servicelater app dev): refused unless this instance is marked development. An app older than

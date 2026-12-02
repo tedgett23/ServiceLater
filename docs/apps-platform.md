@@ -3,7 +3,7 @@
 Status: draft for review. Supersedes the scripting and UI wording in §11.1 of `ServiceLater-MVP.md`.
 
 An app is a folder of human-readable files that customises ServiceLater: lifecycles, rules, workflows, forms,
-catalog items, notification templates and roles. It can be zipped into a `.swapp`, diffed in a pull request, and
+catalog items, notification templates and roles. It can be zipped into an app `.zip`, diffed in a pull request, and
 installed on any instance. The first-party modules (incident, change, CMDB, knowledge, catalog) ship as apps
 using exactly the same mechanism, so nothing in the platform is special-cased for them.
 
@@ -280,7 +280,7 @@ brings that the operator did not touch flows through.
 
 1. `default/`: the shipped layer. Always present.
 2. `local/` inside the app folder: for an app installed from a folder, so a developer or third party can keep their
-   changes beside it. It is never packed into a `.swapp`.
+   changes beside it. It is never packed into an app `.zip`.
 3. The **instance local directory**, `SL_APPS_LOCAL_DIR/<app-name>/`, laid out like an app's `local/` folder. This
    is where changes to the embedded first-party apps go, because the binary cannot hold them. It belongs on a
    volume, so replacing the image or the binary leaves it alone.
@@ -344,7 +344,8 @@ local files and studio edits layered on top, as `servicelater app install` does:
 
 - **Admin → Apps** (`/admin/apps`, permission `apps:manage`, admins; `internal/api/apps_admin.go`). Lists installed
   apps (version, author, definitions and how many carry this instance's changes, permissions, dependencies, who
-  installed it). Uploading a `.swapp` (`POST /apps/plan`, the raw archive as the body, at most 16 MB) shows what
+  installed it). Uploading an app `.zip` (a plain zip of the app folder, so anyone can open and read it; `.swapp` files from before
+  2026-12-02 are the same zip and still install) (`POST /apps/plan`, the raw archive as the body, at most 16 MB) shows what
   installing does without writing anything: definitions added, changed and removed, status renames, the app's
   permissions with the new ones marked, rules that act as the app, and notes. Every problem (it does not compile, a
   missing dependency, records a removed status would strand) is listed. Installing (`POST /apps/install`) refuses
@@ -353,7 +354,7 @@ local files and studio edits layered on top, as `servicelater app install` does:
   (`DELETE /apps/{name}?confirm=<name>`) needs the name typed; records are kept, as with `app uninstall`.
   **First-party apps** (embedded in the binary) are neither uploaded nor removed here: they are synced at every
   start, so they change by upgrading ServiceLater, or with local files and the builders.
-- **Pipelines**: `servicelater app install -url https://instance [-dry-run] [-approve-permissions] <folder|.swapp>...`
+- **Pipelines**: `servicelater app install -url https://instance [-dry-run] [-approve-permissions] <folder|.zip>...`
   sends each app (a folder is packed first) to that API with the key in `SL_API_KEY` (a service account's key
   holding `apps:manage`, and `roles:manage` to approve permissions), in the order given. Without `-url` it still
   installs straight into `SL_DATABASE_URL`.
@@ -364,10 +365,42 @@ local files and studio edits layered on top, as `servicelater app install` does:
   production; it needs no version bump and may go back a version. Installed by is recorded as `<email> (dev)`.
 
 Promoting an app: build it with `app dev` on a development instance, bump `version`, `servicelater app pack`, then
-install the `.swapp` on UAT and production from the Apps page or a pipeline. Installs and removals clear the
+install the `.zip` on UAT and production from the Apps page or a pipeline. Installs and removals clear the
 permission cache, so roles an app adds or removes apply at once on that server (within 5 s elsewhere).
 
 Not built: app migrations and UI extensions (apps never run DDL, D17), installing from a URL, a marketplace.
+
+### 4.7 Editing definitions in the UI (built 2026-12-01)
+
+Anything an app can define can be changed in the UI, as a Splunk app can be changed in Splunk's. Every editor saves into
+the app's studio layer (`app_overrides`) through `apps.UpdateStudio`, keeping only what differs from the app's own files
+(`apps.OverrideFor`; nothing when the definition compiles the same, `apps.SameDefinition`), installs at once, refuses
+with every problem, and can undo its edits (a definition made here is removed). `servicelater app export-local` writes
+the studio layer as `local/` files for moving changes between instances.
+
+Editors with their own pages and APIs: workflows (the builder, §7.7), rules (§6.8), forms (§8.1), catalog items (§8.4),
+script files (§6.7). Every other kind goes through **one generic editor**:
+
+- API `/api/v1/definitions/{kind}` (`internal/api/definition_editor.go`): `GET` lists them per app (with `edited`,
+  `shipped`, the installed `apps`, and the kind's `options`); `GET|PUT /{app}/{name}` reads and saves one as structured
+  JSON (`definition`) or as its file (`yaml`); `POST /{app}/{name}/check` compiles it and changes nothing;
+  `POST /convert` writes the form's JSON as YAML; `DELETE /{app}/{name}/edits` undoes. MCP tools `list_definitions`,
+  `get_definition`, `check_definition`, `save_definition`, `reset_definition`.
+- Kinds (`apps.EditableKinds`, each with a writer in `apps.DefinitionYAML`, read back by `apps.DecodeDefinition`;
+  `TestDefinitionYAMLRoundTrips` checks every shipped one): `lifecycle` (workflows:edit; read with workflows:read_all),
+  `role` (roles:manage; its own page `/admin/roles` uses the same save path), `notification` (rules:edit),
+  `record_type` (apps:manage), `relationship` and `class` (cmdb:manage; read with cmdb:read), `fields` (forms:manage),
+  `sla` (slas:manage). A lifecycle and a set of added fields are named by their record type.
+- Web: one shell, `DefinitionEditor.svelte` (Form | YAML, a check as you type, Save, undo, breadcrumb) and one list,
+  `DefinitionList.svelte` (per app, "Edited here"/"Added here", New in an app); each kind gives only its form
+  (`LifecycleForm`, `NotificationForm`, `RecordTypeForm`, `RelationshipForm`, `ClassForm`, `FieldSetForm`, `SlaForm`),
+  built from shared pieces: `FormSection`, `FieldList` + `FieldSettings` (the form editor's field settings),
+  `ConditionInput`, `ValueInput`, `ActionList` (a rule's action cards, also an SLA's warnings and breach) and
+  `CalendarRulesInput` (an SLA's hours). Pages under Admin: Lifecycles, Notifications, Added fields, SLAs (Work);
+  Record types, CMDB classes, Relationship types (Platform). Svelte Flow stays in the workflow builder only.
+- Adding a kind: a writer in `definition_yaml.go` (and the cases in `Value`/`DefinitionYAML`/`DecodeDefinition`), a
+  `defKinds` entry (folder, permissions, label, options), the `definitions/kind` enum in `params_doc.go`
+  (`TestTheDefinitionEditorCoversEveryEditableKind`), a form and two pages.
 
 ## 5. Expressions (CEL)
 
@@ -2188,7 +2221,7 @@ records. Mockups: the accordion variant shown to the user on 2026-11-17.
 
 ## 10. Install, update, uninstall
 
-**Install** (`servicelater app install ./my-app` or `my-app.swapp`):
+**Install** (`servicelater app install ./my-app` or `my-app.zip`):
 
 1. **Validate** everything before writing: manifest schema, dependency resolution, YAML schemas, every
    expression type-checked, every workflow graph checked (reachable steps, no dangling `next`, acyclic, step

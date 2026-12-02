@@ -18,6 +18,10 @@
 		others = [],
 		fields,
 		history = false,
+		conditions = true,
+		required = true,
+		mask = true,
+		prefix = '',
 		problems = [],
 		onrename
 	}: {
@@ -38,6 +42,14 @@
 		fields: SimpleField[];
 		/** Offer the "record changes in the history" switch. */
 		history?: boolean;
+		/** Offer conditions (shown, required and read-only when, choices offered when): a CMDB class's fields have none. */
+		conditions?: boolean;
+		/** Offer making it required: fields added to another app's type may not be. */
+		required?: boolean;
+		/** Offer marking it personal data for clones. */
+		mask?: boolean;
+		/** What every name must start with (fields added to another app's type start with the app's name). */
+		prefix?: string;
 		/** What the server says is wrong with it. */
 		problems?: string[];
 		/** Told when the field's name changes, so whatever places it by name can follow. */
@@ -56,10 +68,10 @@
 	);
 
 	function setLabel(v: string) {
-		const auto = !field.label || field.name === nameFrom(field.label, others);
+		const auto = !field.label || field.name === prefix + nameFrom(field.label, others);
 		field.label = v;
 		// A new field's name follows its label until it is saved (values are kept by name).
-		if (auto && !saved && !core && !plain && v.trim()) rename(nameFrom(v, others));
+		if (auto && !saved && !core && !plain && v.trim()) rename(prefix + nameFrom(v, others));
 	}
 
 	function setType(t: DefField['type']) {
@@ -131,7 +143,7 @@
 						}}
 					/>
 					<input class="select" aria-label="Choice {j + 1} value" bind:value={o.value} placeholder="Value kept" />
-					<input class="select mono" aria-label="Choice {j + 1} offered when" bind:value={o.when} placeholder="Offered when (optional)" />
+					{#if conditions}<input class="select mono" aria-label="Choice {j + 1} offered when" bind:value={o.when} placeholder="Offered when (optional)" />{/if}
 					<button type="button" class="btn quiet" onclick={() => field.options!.splice(j, 1)} aria-label="Remove choice {j + 1}">×</button>
 				</div>
 			{/each}
@@ -139,17 +151,25 @@
 		</fieldset>
 	{/if}
 
-	<ConditionInput legend="Shown" bind:expression={() => field.visible_when ?? '', (v) => (field.visible_when = v || undefined)} empty="always" {fields} placeholder={'record.fields.category == "hardware"'} />
-	<ConditionInput
-		legend="Required"
-		bind:expression={() => field.required_when ?? '', (v) => (field.required_when = v || undefined)}
-		bind:always={() => !!field.required, (v) => (field.required = v || undefined)}
-		empty="never"
-		offersAlways
-		{fields}
-		placeholder={'record.status == "resolved"'}
-	/>
-	<ConditionInput legend="Read-only" bind:expression={() => field.read_only_when ?? '', (v) => (field.read_only_when = v || undefined)} empty="never" {fields} placeholder={'record.status == "closed"'} />
+	{#if conditions}
+		<ConditionInput legend="Shown" bind:expression={() => field.visible_when ?? '', (v) => (field.visible_when = v || undefined)} empty="always" {fields} placeholder={'record.fields.category == "hardware"'} />
+	{/if}
+	{#if required && conditions}
+		<ConditionInput
+			legend="Required"
+			bind:expression={() => field.required_when ?? '', (v) => (field.required_when = v || undefined)}
+			bind:always={() => !!field.required, (v) => (field.required = v || undefined)}
+			empty="never"
+			offersAlways
+			{fields}
+			placeholder={'record.status == "resolved"'}
+		/>
+	{:else if required}
+		<label class="check"><input type="checkbox" checked={!!field.required} onchange={(e) => (field.required = e.currentTarget.checked || undefined)} /> Required</label>
+	{/if}
+	{#if conditions}
+		<ConditionInput legend="Read-only" bind:expression={() => field.read_only_when ?? '', (v) => (field.read_only_when = v || undefined)} empty="never" {fields} placeholder={'record.status == "closed"'} />
+	{/if}
 
 	{#if !core && !plain}
 		<div class="two">
@@ -177,7 +197,7 @@
 		{#if history}
 			<label class="check"><input type="checkbox" checked={field.history !== false} onchange={(e) => (field.history = e.currentTarget.checked ? undefined : false)} /> Record changes to it in the history</label>
 		{/if}
-		<label class="check"><input type="checkbox" checked={!!field.mask} onchange={(e) => (field.mask = e.currentTarget.checked || undefined)} /> Personal data: left out of clones that mask form fields</label>
+		{#if mask}<label class="check"><input type="checkbox" checked={!!field.mask} onchange={(e) => (field.mask = e.currentTarget.checked || undefined)} /> Personal data: left out of clones that mask form fields</label>{/if}
 	{/if}
 </div>
 

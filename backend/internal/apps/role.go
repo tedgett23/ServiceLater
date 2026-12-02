@@ -105,3 +105,9 @@ func permissionNames() string {
 	}
 	return strings.Join(names, ", ")
 }
+
+// RoleYAML writes a role as an app's roles/<name>.yaml says it, its permissions in order.
+func RoleYAML(r *Role) ([]byte, error) {
+	// Permissions keep their order: sorting them would make a role saved unchanged differ from its app's file.
+	return marshalIndent2(roleFile{Kind: "role", Name: r.Name, Label: strings.TrimSpace(r.Label), Description: r.Description, Permissions: r.Permissions})
+}

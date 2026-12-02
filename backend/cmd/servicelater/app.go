@@ -20,8 +20,8 @@ import (
 
 const appUsage = `usage: servicelater app <command>
 
-  validate <path>...            check apps (folders or .swapp files); needs no database
-  pack [-o dir] <path>          write <name>-<version>.swapp (the shipped layer only, never local/)
+  validate <path>...            check apps (folders or app .zip files); needs no database
+  pack [-o dir] <path>          write <name>-<version>.zip (the shipped layer only, never local/)
   install [-dry-run] [-approve-permissions] [-url instance] <path>...
                                 install or update apps, dependencies first; with -url, through that instance's
                                 API (Admin → Apps) with the key in SL_API_KEY, as a pipeline would (a lower

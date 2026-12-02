@@ -419,7 +419,7 @@ type linkedDTO struct {
 	Type string `json:"type"`
 }
 
-// GET /rules/{app} (workflows:read_all or rules:edit): an app's rules and what its rules can use: record types,
+// GET /rules/{app} (workflows:read_all, rules:edit or slas:manage): an app's rules and what its rules can use: record types,
 // actions by timing, settable fields, the app's templates and workflows, recipients and links.
 func (h *handlers) getRuleEditor(w http.ResponseWriter, r *http.Request) {
 	app := chi.URLParam(r, "app")

@@ -3369,6 +3369,159 @@
         },
         "type": "object"
       },
+      "Definition": {
+        "description": "A definition as the editor reads it.",
+        "properties": {
+          "app": {
+            "type": "string"
+          },
+          "definition": {
+            "description": "Its structured form, as the editor's form shows it and PUT takes it."
+          },
+          "edited": {
+            "description": "Says it was changed here; Shipped that an app's own file (default/ or local/) defines it, so undoing the edits goes back to that rather than removing it.",
+            "type": "boolean"
+          },
+          "edited_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "edited_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "options": {
+            "description": "What the kind's form offers that only the server knows (a template's placeholders)."
+          },
+          "override": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "shipped": {
+            "type": "boolean"
+          },
+          "yaml": {
+            "description": "The whole definition as a file; Override, when it was edited here, only what the edit changes (what export-local writes for the app's local/ folder).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "app",
+          "definition",
+          "edited",
+          "kind",
+          "label",
+          "name",
+          "path",
+          "shipped",
+          "yaml"
+        ],
+        "type": "object"
+      },
+      "DefinitionCheck": {
+        "description": "A definition that would save, as the form shows it (so YAML written by hand can be shown).",
+        "properties": {
+          "definition": {},
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "definition",
+          "ok"
+        ],
+        "type": "object"
+      },
+      "DefinitionConvertRequest": {
+        "description": "A definition as the form has it, to be written as its file.",
+        "properties": {
+          "definition": {},
+          "name": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "DefinitionList": {
+        "description": "Every definition of a kind.",
+        "properties": {
+          "apps": {
+            "description": "The installed apps, which a new one can go in.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DefinitionSummary"
+            },
+            "type": "array"
+          },
+          "options": {
+            "description": "What the kind's form offers that only the server knows."
+          }
+        },
+        "required": [
+          "apps",
+          "items"
+        ],
+        "type": "object"
+      },
+      "DefinitionSaveRequest": {
+        "description": "A definition as the editor sends it: its structured form, or its whole file.",
+        "properties": {
+          "definition": {},
+          "yaml": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "DefinitionSummary": {
+        "description": "A definition as the list shows it.",
+        "properties": {
+          "app": {
+            "type": "string"
+          },
+          "edited": {
+            "type": "boolean"
+          },
+          "label": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "shipped": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "app",
+          "edited",
+          "label",
+          "name",
+          "shipped"
+        ],
+        "type": "object"
+      },
       "Delivery": {
         "description": "One email in the log.",
         "properties": {
@@ -11321,7 +11474,7 @@
     },
     "/api/v1/apps/install": {
       "post": {
-        "description": "(apps:manage) with a .swapp as the body: install or update it, in one transaction, and answer with what was done. New permissions the app asks for are refused unless approve_permissions=true, which also needs roles:manage (an app can be given anything). dev=true is a development reload (servicelater app dev): refused unless this instance is marked development. An app older than the installed one is refused here; the command line can roll back.\n\nBody: application/zip\n\nRequires the `apps:manage` permission.",
+        "description": "(apps:manage) with an app .zip as the body: install or update it, in one transaction, and answer with what was done. New permissions the app asks for are refused unless approve_permissions=true, which also needs roles:manage (an app can be given anything). dev=true is a development reload (servicelater app dev): refused unless this instance is marked development. An app older than the installed one is refused here; the command line can roll back.\n\nBody: application/zip\n\nRequires the `apps:manage` permission.",
         "operationId": "installApp",
         "parameters": [
           {
@@ -11453,7 +11606,7 @@
     },
     "/api/v1/apps/plan": {
       "post": {
-        "description": "(apps:manage) with a .swapp as the body: what installing it would do (new, an update, or no change), checked against this instance as an install checks it, writing nothing. 422 lists every problem.\n\nBody: application/zip\n\nRequires the `apps:manage` permission.",
+        "description": "(apps:manage) with an app .zip as the body: what installing it would do (new, an update, or no change), checked against this instance as an install checks it, writing nothing. 422 lists every problem.\n\nBody: application/zip\n\nRequires the `apps:manage` permission.",
         "operationId": "planApp",
         "requestBody": {
           "content": {
@@ -19869,6 +20022,843 @@
         ]
       }
     },
+    "/api/v1/definitions/{kind}": {
+      "get": {
+        "description": "(the kind's permission): every definition of a kind the installed apps have, with whether it was edited here, and the apps a new one can go in.",
+        "operationId": "listDefinitions",
+        "parameters": [
+          {
+            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields or sla.",
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "lifecycle",
+                "role",
+                "notification",
+                "record_type",
+                "relationship",
+                "class",
+                "fields",
+                "sla"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DefinitionList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List definitions",
+        "tags": [
+          "definitions"
+        ]
+      }
+    },
+    "/api/v1/definitions/{kind}/convert": {
+      "post": {
+        "description": "(the kind's edit permission) with {\"name\", \"definition\"}: the file the form's definition makes, without checking it (the YAML tab shows it; saving checks it).",
+        "operationId": "convertDefinition",
+        "parameters": [
+          {
+            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields or sla.",
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "lifecycle",
+                "role",
+                "notification",
+                "record_type",
+                "relationship",
+                "class",
+                "fields",
+                "sla"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DefinitionConvertRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "yaml": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "yaml"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Convert definition",
+        "tags": [
+          "definitions"
+        ]
+      }
+    },
+    "/api/v1/definitions/{kind}/{app}/{name}": {
+      "get": {
+        "description": "(the kind's permission): one definition, as the editor's form shows it and as its file, with whether and by whom it was edited here.",
+        "operationId": "getDefinition",
+        "parameters": [
+          {
+            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields or sla.",
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "lifecycle",
+                "role",
+                "notification",
+                "record_type",
+                "relationship",
+                "class",
+                "fields",
+                "sla"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "The app the definition belongs to (a new one is made in it).",
+            "in": "path",
+            "name": "app",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The definition's name; for a lifecycle or added fields, the record type it is for.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Definition"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get definition",
+        "tags": [
+          "definitions"
+        ]
+      },
+      "put": {
+        "description": "(the kind's edit permission) with {\"definition\"} or {\"yaml\"}: save a definition into its app's studio layer (a new one when the app has none of that name) and install the app with it at once. Every problem is listed (422) and nothing changes. Over one the app ships, only what differs is kept, so the app's later changes to the rest still arrive.",
+        "operationId": "putDefinition",
+        "parameters": [
+          {
+            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields or sla.",
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "lifecycle",
+                "role",
+                "notification",
+                "record_type",
+                "relationship",
+                "class",
+                "fields",
+                "sla"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "The app the definition belongs to (a new one is made in it).",
+            "in": "path",
+            "name": "app",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The definition's name; for a lifecycle or added fields, the record type it is for.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DefinitionSaveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Definition"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Put definition",
+        "tags": [
+          "definitions"
+        ]
+      }
+    },
+    "/api/v1/definitions/{kind}/{app}/{name}/check": {
+      "post": {
+        "description": "(the kind's edit permission) with {\"definition\"} or {\"yaml\"}: compile the app with the definition as written and change nothing. 200 with it as the form shows it when it would save; 422 with every problem.",
+        "operationId": "checkDefinition",
+        "parameters": [
+          {
+            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields or sla.",
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "lifecycle",
+                "role",
+                "notification",
+                "record_type",
+                "relationship",
+                "class",
+                "fields",
+                "sla"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "The app the definition belongs to (a new one is made in it).",
+            "in": "path",
+            "name": "app",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The definition's name; for a lifecycle or added fields, the record type it is for.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DefinitionSaveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DefinitionCheck"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Check definition",
+        "tags": [
+          "definitions"
+        ]
+      }
+    },
+    "/api/v1/definitions/{kind}/{app}/{name}/edits": {
+      "delete": {
+        "description": "(the kind's edit permission): undo the edits made here: one the app ships goes back to its version (200 with it); one made here is removed (204).",
+        "operationId": "resetDefinition",
+        "parameters": [
+          {
+            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields or sla.",
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "lifecycle",
+                "role",
+                "notification",
+                "record_type",
+                "relationship",
+                "class",
+                "fields",
+                "sla"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "The app the definition belongs to (a new one is made in it).",
+            "in": "path",
+            "name": "app",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The definition's name; for a lifecycle or added fields, the record type it is for.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Definition"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Reset definition",
+        "tags": [
+          "definitions"
+        ]
+      }
+    },
     "/api/v1/forms": {
       "get": {
         "description": "(forms:manage): every record type in use, with where its form comes from and whether it was changed here.\n\nRequires the `forms:manage` permission.",
@@ -26587,7 +27577,7 @@
     },
     "/api/v1/rules/{app}": {
       "get": {
-        "description": "(workflows:read_all or rules:edit): an app's rules and what its rules can use: record types, actions by timing, settable fields, the app's templates and workflows, recipients and links.\n\nRequires the `workflows:read_all` or `rules:edit` permission.",
+        "description": "(workflows:read_all, rules:edit or slas:manage): an app's rules and what its rules can use: record types, actions by timing, settable fields, the app's templates and workflows, recipients and links.\n\nRequires the `workflows:read_all` or `rules:edit` or `slas:manage` permission.",
         "operationId": "getRuleEditor",
         "parameters": [
           {
@@ -26696,7 +27686,8 @@
         ],
         "x-permissions": [
           "workflows:read_all",
-          "rules:edit"
+          "rules:edit",
+          "slas:manage"
         ]
       }
     },
@@ -39152,6 +40143,9 @@
     },
     {
       "name": "connections"
+    },
+    {
+      "name": "definitions"
     },
     {
       "name": "forms"

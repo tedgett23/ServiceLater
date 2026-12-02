@@ -132,8 +132,8 @@ func (rm *remote) send(ctx context.Context, path string, archive []byte) (remote
 	return out, json.Unmarshal(body, &out)
 }
 
-// archiveOf is what to send for a path: a folder is packed (its shipped layer, checked here first), a .swapp sent as
-// it is.
+// archiveOf is what to send for a path: a folder is packed (its shipped layer, checked here first), an archive (.zip) sent
+// as it is.
 func archiveOf(p string) ([]byte, error) {
 	st, err := os.Stat(p)
 	if err != nil {

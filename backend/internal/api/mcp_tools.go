@@ -579,6 +579,27 @@ var mcpTools = []mcpTool{
 		Description: "Take a grant of a role away (get_role lists the grants with their ids).",
 		Args:        map[string]any{"name": str("The role's name."), "grant": str("The grant's id.")}, Required: []string{"name", "grant"}},
 
+	// ---- Definitions: lifecycles, notification templates, record types, CMDB classes and relationships, added fields, SLAs ----
+	{Name: "list_definitions", Title: "Definitions of a kind", ReadOnly: true, Any: definitionReaders, Method: http.MethodGet, Path: "/definitions/{kind}",
+		Description: "Every definition of a kind the installed apps have (" + definitionKindsText + "), with which were edited or added here, and the apps a new one can go in.",
+		Args:        map[string]any{"kind": definitionKindArg}, Required: []string{"kind"}},
+	{Name: "get_definition", Title: "A definition", ReadOnly: true, Any: definitionReaders, Method: http.MethodGet, Path: "/definitions/{kind}/{app}/{name}",
+		Description: "One definition as structured JSON and as its YAML file, with the override kept here when it was edited.",
+		Args:        map[string]any{"kind": definitionKindArg, "app": str(appArg), "name": str(definitionNameArg)}, Required: []string{"kind", "app", "name"}},
+	{Name: "check_definition", Title: "Check a definition", ReadOnly: true, Any: definitionEditors, Method: http.MethodPost, Path: "/definitions/{kind}/{app}/{name}/check",
+		Description: "Compile the app with a definition as written (its whole YAML file, or the structured JSON get_definition gives) and change nothing: every problem, or the definition as it would save.",
+		Args: map[string]any{"kind": definitionKindArg, "app": str(appArg), "name": str(definitionNameArg),
+			"yaml": str("The whole file (send this or definition)."), "definition": object("The structured definition (send this or yaml).")},
+		Required: []string{"kind", "app", "name"}},
+	{Name: "save_definition", Title: "Save a definition", Any: definitionEditors, Method: http.MethodPut, Path: "/definitions/{kind}/{app}/{name}",
+		Description: "Save a definition (new, or a change to one) into its app's studio layer and install it at once; over one the app ships only the difference is kept (reset_definition undoes it). Every problem is listed and nothing changes when there are any. Each kind needs its own permission.",
+		Args: map[string]any{"kind": definitionKindArg, "app": str(appArg), "name": str(definitionNameArg),
+			"yaml": str("The whole file (send this or definition)."), "definition": object("The structured definition (send this or yaml).")},
+		Required: []string{"kind", "app", "name"}},
+	{Name: "reset_definition", Title: "Undo definition edits", Destructive: true, Any: definitionEditors, Method: http.MethodDelete, Path: "/definitions/{kind}/{app}/{name}/edits",
+		Description: "Undo the edits made here to a definition: back to its app's version, or removed if it was made here.",
+		Args:        map[string]any{"kind": definitionKindArg, "app": str(appArg), "name": str(definitionNameArg)}, Required: []string{"kind", "app", "name"}},
+
 	// ---- Changes: freezes and the calendar ----
 	{Name: "get_change_calendar", Title: "The change calendar", ReadOnly: true, Method: http.MethodGet, Path: "/calendar", Query: []string{"from", "to"},
 		Description: "Records with a planned window (changes) and the change freezes between two times.",

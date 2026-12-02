@@ -410,6 +410,9 @@ export const canAdmin = (u: User | null | undefined) =>
 	can(u, P.settingsManage) ||
 	can(u, P.catalogManage) ||
 	can(u, P.formsManage) ||
+	can(u, P.rulesEdit) ||
+	can(u, P.workflowsEdit) ||
+	can(u, P.cmdbManage) ||
 	can(u, P.instanceBackup) ||
 	can(u, P.instanceClone) ||
 	can(u, P.appsManage);
@@ -859,20 +862,6 @@ export interface CalendarRule {
 	when?: string;
 	/** A calendar's name, 24x7 (every hour) or group (the assignment group's own hours, skipped when it has none). */
 	use: string;
-}
-
-/** An SLA and the hours it counts (Admin → SLAs). */
-export interface SlaDef {
-	app: string;
-	name: string;
-	label: string;
-	record_type: string;
-	record_type_label: string;
-	/** The fixed target (8h), else empty and target_rule is the expression working it out from the record. */
-	target: string;
-	target_rule: string;
-	calendar: CalendarRule[];
-	edited: boolean;
 }
 
 /** A row of the SLA report's counts: a bucket's series, a breakdown's group, priority or type. */

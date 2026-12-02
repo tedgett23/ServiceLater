@@ -14,8 +14,8 @@ import (
 	"github.com/servicelater/servicelater/backend/internal/apps"
 )
 
-// swapp packs an app from files, as `servicelater app pack` does.
-func swapp(t *testing.T, files map[string]string) string {
+// appZip packs an app from files, as `servicelater app pack` does.
+func appZip(t *testing.T, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
 	for name, content := range files {
@@ -65,7 +65,7 @@ func toolsFiles(version string, extra map[string]string) map[string]string {
 }
 
 func toolsApp(t *testing.T, version string, extra map[string]string) string {
-	return swapp(t, toolsFiles(version, extra))
+	return appZip(t, toolsFiles(version, extra))
 }
 
 type appPlan struct {
@@ -86,7 +86,7 @@ type installedApps struct {
 	} `json:"items"`
 }
 
-// Admin → Apps: apps:manage holders list apps, see what an uploaded .swapp would do, install and update it, and
+// Admin → Apps: apps:manage holders list apps, see what an uploaded app .zip would do, install and update it, and
 // remove it. Approving an app's new permissions also needs roles:manage. A lower version is refused, so is a
 // first-party app (it comes with ServiceLater), and a development reload is refused unless the instance is marked
 // development.
@@ -151,7 +151,7 @@ func TestAppsAreInstalledFromTheAdminPage(t *testing.T) {
 	if w := send(admin, "/plan", broken); w.Code != 422 || !strings.Contains(w.Body.String(), `unknown action \"explode\"`) {
 		t.Errorf("a broken app: %d %s", w.Code, w.Body.String())
 	}
-	refusal(t, send(admin, "/plan", "not a zip"), 422, "not a .swapp", "a file that is not an app")
+	refusal(t, send(admin, "/plan", "not a zip"), 422, "not an app archive", "a file that is not an app")
 
 	// A development reload, only into a development instance.
 	refusal(t, send(admin, "/install?dev=true", v11), 409, "development", "a dev reload into an unmarked instance")

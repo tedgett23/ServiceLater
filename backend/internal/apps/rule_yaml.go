@@ -114,25 +114,9 @@ func RuleYAML(r *Rule) ([]byte, error) {
 		addScalar(m, "run_as", r.RunAs)
 	}
 	if len(r.Lookups) > 0 {
-		lm := &yaml.Node{Kind: yaml.MappingNode}
-		for _, name := range sortedKeys(r.Lookups) {
-			l := r.Lookups[name]
-			one := &yaml.Node{Kind: yaml.MappingNode}
-			addScalar(one, "count", l.Count)
-			where := &yaml.Node{Kind: yaml.MappingNode}
-			for _, field := range sortedKeys(l.Where) {
-				ops := &yaml.Node{Kind: yaml.MappingNode}
-				for _, op := range sortedKeys(l.Where[field]) {
-					v, err := valueNode(l.Where[field][op])
-					if err != nil {
-						return nil, fmt.Errorf("lookups: %s: %s: %w", name, field, err)
-					}
-					ops.Content = append(ops.Content, scalar(op), v)
-				}
-				where.Content = append(where.Content, scalar(field), ops)
-			}
-			one.Content = append(one.Content, scalar("where"), where)
-			lm.Content = append(lm.Content, scalar(name), one)
+		lm, err := lookupsNode(r.Lookups)
+		if err != nil {
+			return nil, err
 		}
 		m.Content = append(m.Content, scalar("lookups"), lm)
 	}
@@ -246,4 +230,29 @@ var RuleActions = []RuleAction{
 	{"record.update", "Update the record", []string{TimingAsync}},
 	{"linked.update", "Update linked records", []string{TimingAsync}},
 	{"script", "Run a script", []string{TimingBefore, TimingAsync}},
+}
+
+// lookupsNode writes lookups (a rule's or a transition's) as their files say them, in name order.
+func lookupsNode(ls Lookups) (*yaml.Node, error) {
+	lm := &yaml.Node{Kind: yaml.MappingNode}
+	for _, name := range sortedKeys(ls) {
+		l := ls[name]
+		one := &yaml.Node{Kind: yaml.MappingNode}
+		addScalar(one, "count", l.Count)
+		where := &yaml.Node{Kind: yaml.MappingNode}
+		for _, field := range sortedKeys(l.Where) {
+			ops := &yaml.Node{Kind: yaml.MappingNode}
+			for _, op := range sortedKeys(l.Where[field]) {
+				v, err := valueNode(l.Where[field][op])
+				if err != nil {
+					return nil, fmt.Errorf("lookups: %s: %s: %w", name, field, err)
+				}
+				ops.Content = append(ops.Content, scalar(op), v)
+			}
+			where.Content = append(where.Content, scalar(field), ops)
+		}
+		one.Content = append(one.Content, scalar("where"), where)
+		lm.Content = append(lm.Content, scalar(name), one)
+	}
+	return lm, nil
 }

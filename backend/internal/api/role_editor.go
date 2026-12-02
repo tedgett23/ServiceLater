@@ -9,7 +9,6 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
-	"gopkg.in/yaml.v3"
 
 	"github.com/servicelater/servicelater/backend/internal/apps"
 	"github.com/servicelater/servicelater/backend/internal/db"
@@ -23,15 +22,6 @@ type roleSaveRequest struct {
 	Label       string   `json:"label"`
 	Description string   `json:"description"`
 	Permissions []string `json:"permissions"`
-}
-
-// roleFileYAML is a role definition as written into an app's studio layer.
-type roleFileYAML struct {
-	Kind        string   `yaml:"kind"`
-	Name        string   `yaml:"name"`
-	Label       string   `yaml:"label,omitempty"`
-	Description *string  `yaml:"description,omitempty"`
-	Permissions []string `yaml:"permissions,omitempty"`
 }
 
 // roleApp is the app that defines a role, or "" for none.
@@ -82,70 +72,20 @@ func (h *handlers) putRole(w http.ResponseWriter, r *http.Request) {
 	case owner == "":
 		app = req.App
 	}
-	s, err := h.loadStudioApp(r.Context(), app)
+	want, err := apps.RoleYAML(&apps.Role{Name: name, Label: req.Label, Description: req.Description, Permissions: req.Permissions})
+	if err == nil {
+		_, err = h.storeDefinition(r, "role", defKinds["role"], app, name, want, false)
+	}
 	if err != nil {
 		writeStudioError(w, err)
 		return
 	}
-	path := "roles/" + name + ".yaml"
-	if d, ok := s.definitionOf("role", name); ok {
-		path = d.Path
-	}
-	perms := slices.Clone(req.Permissions)
-	slices.Sort(perms)
-	want := roleFileYAML{Kind: "role", Name: name, Label: strings.TrimSpace(req.Label), Description: &req.Description, Permissions: perms}
-	content, err := roleOverride(s.bundle, path, want)
-	if err != nil {
-		writeDBError(w, err)
-		return
-	}
-	if _, err := h.installStudio(r, app, path, content, "the role cannot be saved"); err != nil {
-		writeStudioError(w, err)
-		return
-	}
-	h.perms.Forget()
 	out, err := h.roleNow(r, name)
 	if err != nil {
 		writeDBError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
-}
-
-// roleOverride is what the studio layer keeps for a role: over one the app ships, only the keys that differ (nil when
-// nothing does); a new one whole.
-func roleOverride(b *apps.Bundle, path string, want roleFileYAML) ([]byte, error) {
-	base, below, err := b.Below(path)
-	if err != nil {
-		return nil, err
-	}
-	if !below {
-		return yaml.Marshal(want)
-	}
-	var was roleFileYAML
-	if err := yaml.Unmarshal(base, &was); err != nil {
-		return nil, err
-	}
-	slices.Sort(was.Permissions)
-	over := roleFileYAML{Kind: "role", Name: want.Name}
-	changed := false
-	if want.Label != was.Label {
-		over.Label, changed = want.Label, true
-	}
-	wasDesc := ""
-	if was.Description != nil {
-		wasDesc = *was.Description
-	}
-	if *want.Description != wasDesc {
-		over.Description, changed = want.Description, true
-	}
-	if !slices.Equal(want.Permissions, was.Permissions) {
-		over.Permissions, changed = want.Permissions, true
-	}
-	if !changed {
-		return nil, nil
-	}
-	return yaml.Marshal(over)
 }
 
 // DELETE /roles/{name}/edits (roles:manage): take away the edits made here to a role: one its app ships goes back to
@@ -161,21 +101,10 @@ func (h *handlers) resetRole(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
 		return
 	}
-	s, err := h.loadStudioApp(r.Context(), app)
-	if err != nil {
+	if err := h.undoDefinition(r, "role", app, name); err != nil {
 		writeStudioError(w, err)
 		return
 	}
-	d, ok := s.definitionOf("role", name)
-	if !ok || !slices.Contains(d.Layers, "studio") {
-		writeError(w, http.StatusNotFound, fmt.Sprintf("%s has no edits made here", name))
-		return
-	}
-	if _, err := h.installStudio(r, app, d.Path, nil, "the edits cannot be undone"); err != nil {
-		writeStudioError(w, err)
-		return
-	}
-	h.perms.Forget()
 	if still, err := h.roleApp(r, name); err != nil || still == "" {
 		w.WriteHeader(http.StatusNoContent)
 		return

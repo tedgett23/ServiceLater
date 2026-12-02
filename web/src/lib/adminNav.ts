@@ -26,6 +26,9 @@ export function adminGroups(user: User | null | undefined): { label: string; pag
 			pages: [
 				can(user, P.catalogManage) && { href: '/admin/catalog', label: 'Catalog' },
 				can(user, P.formsManage) && { href: '/admin/forms', label: 'Forms' },
+				can(user, P.formsManage) && { href: '/admin/added-fields', label: 'Added fields' },
+				(can(user, P.workflowsEdit) || can(user, P.workflowsReadAll)) && { href: '/admin/lifecycles', label: 'Lifecycles' },
+				(can(user, P.rulesEdit) || can(user, P.workflowsReadAll)) && { href: '/admin/notifications', label: 'Notifications' },
 				can(user, P.calendarsManage) && { href: '/admin/calendars', label: 'Calendars' },
 				can(user, P.slasManage) && { href: '/admin/slas', label: 'SLAs' },
 				canRecordAny(user, 'delete') && { href: '/admin/deleted', label: 'Deleted records' }
@@ -35,6 +38,9 @@ export function adminGroups(user: User | null | undefined): { label: string; pag
 			label: 'Platform',
 			pages: [
 				can(user, P.appsManage) && { href: '/admin/apps', label: 'Apps' },
+				(can(user, P.appsManage) || can(user, P.formsManage)) && { href: '/admin/record-types', label: 'Record types' },
+				(can(user, P.cmdbManage) || can(user, P.cmdbRead)) && { href: '/admin/classes', label: 'CMDB classes' },
+				(can(user, P.cmdbManage) || can(user, P.cmdbRead)) && { href: '/admin/relationships', label: 'Relationship types' },
 				can(user, P.settingsManage) && { href: '/admin/sign-in', label: 'Sign-in' },
 				can(user, P.settingsManage) && { href: '/admin/email', label: 'Email' },
 				can(user, P.settingsManage) && { href: '/admin/incoming', label: 'Incoming email' },

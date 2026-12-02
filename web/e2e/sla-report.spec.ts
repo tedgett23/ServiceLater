@@ -59,7 +59,8 @@ test.describe('SLA reporting and hours', () => {
 
 			// Resolve: the follow-the-sun team counts every hour; any other team with hours of its own counts those.
 			await page.goto('/admin/slas');
-			const resolve = page.getByRole('region', { name: 'Resolve' });
+			await page.getByRole('link', { name: /^Resolve/ }).click();
+			const resolve = page.getByRole('region', { name: 'Hours' });
 			await resolve.getByRole('button', { name: '+ Add a rule' }).click();
 			await resolve.getByRole('button', { name: '+ Add a rule' }).click();
 			await resolve.getByRole('group', { name: 'Rule 1: how' }).getByRole('button', { name: 'Simple' }).click();
@@ -67,12 +68,13 @@ test.describe('SLA reporting and hours', () => {
 			await resolve.getByRole('combobox', { name: 'Rule 1: value 1' }).selectOption({ label: always.name });
 			await expect(resolve.locator('code.cel')).toHaveText(`(has(record.assignment_group) && record.assignment_group == "${always.name}")`);
 			await resolve.getByRole('combobox', { name: 'Rule 1: hours' }).selectOption('24x7');
-			await resolve.getByRole('button', { name: 'Save' }).click();
-			await expect(resolve.getByText('Changed here')).toBeVisible();
+			await expect(page.getByRole('status')).toHaveText('Compiles');
+			await page.getByRole('button', { name: 'Save', exact: true }).click();
+			await expect(page.locator('.lede')).toContainText('Edited here');
 
 			// Saved and read back: the condition is shown as the simple one it is.
 			await page.reload();
-			await expect(page.getByRole('region', { name: 'Resolve' }).getByRole('combobox', { name: 'Rule 1: value 1' })).toHaveValue(always.name);
+			await expect(page.getByRole('region', { name: 'Hours' }).getByRole('combobox', { name: 'Rule 1: value 1' })).toHaveValue(always.name);
 
 			const agent = await as(browser, 'agent');
 			for (const [g, want] of [
@@ -87,7 +89,7 @@ test.describe('SLA reporting and hours', () => {
 				await expect(clocks.locator('li', { hasText: 'Respond' })).toContainText('in Business hours');
 			}
 		} finally {
-			await context.request.delete('/api/v1/slas/incident-management/resolve/edits');
+			await context.request.delete('/api/v1/definitions/sla/incident-management/resolve/edits');
 			await context.request.patch(`/api/v1/groups/${office.id}`, { data: { calendar_id: null } });
 		}
 	});

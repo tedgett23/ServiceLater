@@ -56,10 +56,10 @@ func TestValidate(t *testing.T) {
 func TestPack(t *testing.T) {
 	dir := t.TempDir()
 	out, err := cli(t, "pack", "-o", dir, firstParty("incident-management"))
-	if err != nil || !strings.Contains(out, "incident-management-0.5.0.swapp") {
+	if err != nil || !strings.Contains(out, "incident-management-0.5.0.zip") {
 		t.Fatalf("pack: %v\n%s", err, out)
 	}
-	if _, err := cli(t, "validate", filepath.Join(dir, "incident-management-0.5.0.swapp")); err != nil {
+	if _, err := cli(t, "validate", filepath.Join(dir, "incident-management-0.5.0.zip")); err != nil {
 		t.Errorf("a packed app must validate: %v", err)
 	}
 }

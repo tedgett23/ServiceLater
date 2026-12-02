@@ -188,6 +188,19 @@ textarea {
 	color: inherit;
 }
 
+/* A text box or select in an editor's form (the definition editors, rules): one look everywhere. */
+.input {
+	min-height: 2.1rem;
+	box-sizing: border-box;
+	padding: 0.35rem 0.55rem;
+	border: 1px solid var(--rule);
+	border-radius: var(--radius);
+	background: var(--raised);
+	color: var(--ink);
+	font: inherit;
+	max-width: 100%;
+}
+
 :focus-visible {
 	outline: 2px solid var(--focus);
 	outline-offset: 2px;

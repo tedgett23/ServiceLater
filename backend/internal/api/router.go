@@ -292,6 +292,16 @@ func NewRouter(d Deps) http.Handler {
 				r.Get("/{id}/steps/{seq}", h.getRunStep)
 				r.With(auth.RequirePermission(authz.WorkflowsRun)).Post("/{id}/cancel", h.cancelRun)
 			})
+			// The definition editor: any kind in defKinds, read and changed with that kind's permissions (checked in the
+			// handlers, since they differ by kind).
+			r.Route("/definitions/{kind}", func(r chi.Router) {
+				r.Get("/", h.listDefinitions)
+				r.Post("/convert", h.convertDefinition)
+				r.Get("/{app}/{name}", h.getDefinition)
+				r.Put("/{app}/{name}", h.putDefinition)
+				r.Post("/{app}/{name}/check", h.checkDefinition)
+				r.Delete("/{app}/{name}/edits", h.resetDefinition)
+			})
 			r.Route("/workflows", func(r chi.Router) {
 				r.With(auth.RequirePermission(authz.WorkflowsReadAll, authz.WorkflowsEdit)).Get("/", h.listWorkflows)
 				r.With(auth.RequirePermission(authz.WorkflowsReadAll, authz.WorkflowsEdit)).Get("/{app}/{name}", h.getWorkflowDef)
@@ -441,7 +451,8 @@ func NewRouter(d Deps) http.Handler {
 			r.Route("/rules", func(r chi.Router) {
 				r.With(auth.RequirePermission(authz.WorkflowsReadAll, authz.RulesEdit)).Get("/", h.listRuleDefs)
 				r.With(auth.RequirePermission(authz.WorkflowsReadAll, authz.RulesEdit)).Post("/convert", h.convertRule)
-				r.With(auth.RequirePermission(authz.WorkflowsReadAll, authz.RulesEdit)).Get("/{app}", h.getRuleEditor)
+				// What an app's actions can use, also for the SLA editor's warning and breach actions.
+				r.With(auth.RequirePermission(authz.WorkflowsReadAll, authz.RulesEdit, authz.SLAsManage)).Get("/{app}", h.getRuleEditor)
 				r.With(auth.RequirePermission(authz.WorkflowsReadAll, authz.RulesEdit)).Get("/{app}/{name}", h.getRuleDef)
 				r.With(auth.RequirePermission(authz.RulesEdit)).Post("/{app}/{name}/check", h.checkRuleDef)
 				r.With(auth.RequirePermission(authz.RulesEdit)).Put("/{app}/{name}", h.putRuleDef)
