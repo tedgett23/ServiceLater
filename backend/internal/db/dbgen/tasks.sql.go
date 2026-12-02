@@ -131,6 +131,23 @@ func (q *Queries) CreateIncident(ctx context.Context, taskID uuid.UUID) error {
 	return err
 }
 
+const createIncidentWith = `-- name: CreateIncidentWith :exec
+INSERT INTO incidents (task_id, resolution, problem_id) VALUES ($1, $2, $3)
+`
+
+type CreateIncidentWithParams struct {
+	TaskID     uuid.UUID     `json:"task_id"`
+	Resolution string        `json:"resolution"`
+	ProblemID  uuid.NullUUID `json:"problem_id"`
+}
+
+// An incident's row as a quiet import files it, already resolved: inserted with its values, so nothing touches the
+// task again (incidents_touch_task fires on update).
+func (q *Queries) CreateIncidentWith(ctx context.Context, arg CreateIncidentWithParams) error {
+	_, err := q.db.Exec(ctx, createIncidentWith, arg.TaskID, arg.Resolution, arg.ProblemID)
+	return err
+}
+
 const createRequest = `-- name: CreateRequest :exec
 INSERT INTO requests (task_id, catalog_item) VALUES ($1, $2)
 `
@@ -544,6 +561,20 @@ func (q *Queries) GetTicketView(ctx context.Context, id uuid.UUID) (GetTicketVie
 		&i.OpenIncidents,
 	)
 	return i, err
+}
+
+const importHistory = `-- name: ImportHistory :exec
+SELECT app_import_history($1::uuid, $2::jsonb)
+`
+
+type ImportHistoryParams struct {
+	Task    uuid.UUID `json:"task"`
+	Entries []byte    `json:"entries"`
+}
+
+func (q *Queries) ImportHistory(ctx context.Context, arg ImportHistoryParams) error {
+	_, err := q.db.Exec(ctx, importHistory, arg.Task, arg.Entries)
+	return err
 }
 
 const listChildTasks = `-- name: ListChildTasks :many
@@ -1244,6 +1275,22 @@ type SetIncidentProblemParams struct {
 
 func (q *Queries) SetIncidentProblem(ctx context.Context, arg SetIncidentProblemParams) error {
 	_, err := q.db.Exec(ctx, setIncidentProblem, arg.ProblemID, arg.TaskID)
+	return err
+}
+
+const setQuietImport = `-- name: SetQuietImport :exec
+SELECT set_config('app.quiet_task', $1::text, true), set_config('app.quiet_updated_at', $2::text, true)
+`
+
+type SetQuietImportParams struct {
+	Task      string `json:"task"`
+	UpdatedAt string `json:"updated_at"`
+}
+
+// Marks the record a quiet import is filing (app.quiet_task) and when it last changed (app.quiet_updated_at), until
+// the transaction ends; ” clears them.
+func (q *Queries) SetQuietImport(ctx context.Context, arg SetQuietImportParams) error {
+	_, err := q.db.Exec(ctx, setQuietImport, arg.Task, arg.UpdatedAt)
 	return err
 }
 

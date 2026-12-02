@@ -502,8 +502,10 @@ func (h *host) create(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tup
 	var typ, title, description string
 	var fields *starlark.Dict
 	var when, parent, group, assignee starlark.Value = starlark.None, starlark.None, starlark.None, starlark.None
+	var quiet bool
 	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "type", &typ, "title", &title, "description?", &description,
-		"fields?", &fields, "created_at?", &when, "parent?", &parent, "assignment_group?", &group, "assignee_id?", &assignee); err != nil {
+		"fields?", &fields, "created_at?", &when, "parent?", &parent, "assignment_group?", &group, "assignee_id?", &assignee,
+		"quiet?", &quiet); err != nil {
 		return nil, err
 	}
 	switch {
@@ -514,7 +516,8 @@ func (h *host) create(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tup
 	case strings.TrimSpace(typ) == "":
 		return nil, fmt.Errorf("create() needs the record type")
 	}
-	c := Create{Ref: fmt.Sprintf("%s%d", newPrefix, len(h.res.Creates)+1), Type: typ, Title: title, Description: description, Fields: map[string]any{}}
+	c := Create{Ref: fmt.Sprintf("%s%d", newPrefix, len(h.res.Creates)+1), Type: typ, Title: title, Description: description, Fields: map[string]any{},
+		Quiet: quiet}
 	if fields != nil {
 		g, err := toGo(fields)
 		if err != nil {

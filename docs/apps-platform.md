@@ -1341,6 +1341,21 @@ Agreed with the user 2026-11-18, alongside scripts (§6.7). Each runs in the ste
   - **Pages at once**: a workflow's script step may `create()` records and `update()` them in one transaction, with
     `on_error` going to a fallback (one run per row) when any change is refused; see Scripts above. An import of
     millions of records then costs a run per page rather than per record.
+  - **Quiet imports** (built 2026-12-02; the user's call, after ServiceNow's `setWorkflow(false)`): a script's
+    `create(..., quiet=True)` files the record as it ended up, in **one write**. The script's `update()`s to that
+    record (fields, `status`, each with its `at`) become its history, written at their times by `app_import_history`,
+    instead of being saved one by one (`records.Service.CreateQuiet`, `ApplyScript` folds them). No rules, workflows,
+    notifications or SLA clocks run, so the record has no SLA data and is absent from SLA reports; its history,
+    `created_at` and `updated_at` (its last change) read exactly as the step-by-step import's would. Still checked:
+    records:create, records:update and records:backdate for the type; lengths, priority, assignee (who may work the
+    type, active, in the group); every status is one the lifecycle has (moves are not checked against its
+    transitions); the form, once, on the record as it ended up. An update() to a quiet record cannot carry a comment.
+    In the database (`00026_quiet_import`): `app_import_history` writes history only for a record with none yet (a
+    record being filed), as someone holding records:backdate; while it is written, `app.quiet_task` keeps the usual
+    history triggers quiet for that record alone (never for one that already has history), and `app.quiet_updated_at`
+    gives its `updated_at`. An incident is inserted with its resolution, so nothing touches the task twice. Meant for
+    finished history: servicenow-sync 0.8.0 files closed records opened before its `quiet_before` setting this way.
+    Tests: `internal/workflowengine/quiet_test.go`.
 - **`notify`** sends one of the app's templates (`template`, checked at install) to `recipients` (assignee,
   requester, assignment_group, or =an expression giving user ids), exactly as a rule's notify does.
 - **Schedules**: a workflow may have `schedule: {cron, timezone, for_each, overlap}` (five-field cron in an IANA zone). The

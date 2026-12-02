@@ -400,6 +400,10 @@ type Create struct {
 	// AssignmentGroup (a group's name) and AssigneeID route and assign it as it is filed.
 	AssignmentGroup string `json:",omitempty"`
 	AssigneeID      string `json:",omitempty"`
+	// Quiet files it as a quiet import (quiet=True): with the script's update()s to it, as it ended up, in one write,
+	// with their history at their times, and no rules, workflows, notifications or SLA clocks. It needs
+	// records:backdate for the type.
+	Quiet bool `json:",omitempty"`
 }
 
 // NewRef reports whether id is a record create() asked for, not yet filed.

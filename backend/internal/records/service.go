@@ -276,12 +276,24 @@ func PatchBetween(t, want Ticket) Patch {
 // what the rules did all commit or roll back together.
 
 // Create files a record of any type in use.
-func (s *Service) Create(ctx context.Context, q *dbgen.Queries, a Actor, cause ruleruns.Cause, in CreateInput) (Ticket, error) {
+// createDraft is a new record as Create and CreateQuiet start it: checked as filed by a, in its type's first status,
+// with its form's defaults and the fields, assignment and links asked for.
+type createDraft struct {
+	tt        dbgen.TaskType
+	item      *apps.CatalogItem
+	lc        *apps.Lifecycle
+	category  apps.Category
+	requester uuid.UUID
+	form      *apps.Form
+	next      Ticket
+}
+
+func (s *Service) draftCreate(ctx context.Context, q *dbgen.Queries, a Actor, in CreateInput) (createDraft, error) {
 	tt, err := q.GetTaskType(ctx, in.Type)
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !s.Apps.Provides(in.Type)) {
-		return Ticket{}, Invalid(fmt.Sprintf("%q is not a record type in use", in.Type))
+		return createDraft{}, Invalid(fmt.Sprintf("%q is not a record type in use", in.Type))
 	} else if err != nil {
-		return Ticket{}, err
+		return createDraft{}, err
 	}
 	// Anyone may file a record of an open type (incidents); any other type needs records:create:<type>. A type ordered
 	// from the catalog (requests) is open to anyone only through an item they may order.
@@ -289,47 +301,46 @@ func (s *Service) Create(ctx context.Context, q *dbgen.Queries, a Actor, cause r
 	switch {
 	case in.CatalogItem != "":
 		if !tt.FromCatalog {
-			return Ticket{}, Invalid("only a request is ordered from the catalog")
+			return createDraft{}, Invalid("only a request is ordered from the catalog")
 		}
 		if item = s.Apps.CatalogItem(in.CatalogItem); item == nil {
-			return Ticket{}, Invalid(fmt.Sprintf("there is no catalog item %q", in.CatalogItem))
+			return createDraft{}, Invalid(fmt.Sprintf("there is no catalog item %q", in.CatalogItem))
 		}
 		ok, err := MayOrder(ctx, q, a.Person(), item)
 		if err != nil {
-			return Ticket{}, err
+			return createDraft{}, err
 		}
 		if !ok {
-			return Ticket{}, Forbidden(fmt.Sprintf("%s is not available to you", item.Label))
+			return createDraft{}, Forbidden(fmt.Sprintf("%s is not available to you", item.Label))
 		}
 		in.Title = item.Label // worked out from the answers below
 	case tt.FromCatalog && !a.CanRecord(authz.Create, tt.Type):
-		return Ticket{}, needs("filing a "+strings.ToLower(tt.Label)+" outside the catalog", tt.Type, authz.Create)
+		return createDraft{}, needs("filing a "+strings.ToLower(tt.Label)+" outside the catalog", tt.Type, authz.Create)
 	case !tt.AnyoneMayFile && !a.CanRecord(authz.Create, tt.Type):
-		return Ticket{}, needs("filing a "+strings.ToLower(tt.Label), tt.Type, authz.Create)
+		return createDraft{}, needs("filing a "+strings.ToLower(tt.Label), tt.Type, authz.Create)
 	}
 	if in.CreatedAt != nil {
 		if err := mayBackdate(a, tt.Type, *in.CreatedAt); err != nil {
-			return Ticket{}, err
+			return createDraft{}, err
 		}
-		ctx = withTime(ctx, *in.CreatedAt)
 	}
 	if err := validTitle(in.Title); err != nil {
-		return Ticket{}, err
+		return createDraft{}, err
 	}
 	if len(in.Description) > MaxDescription {
-		return Ticket{}, Invalid("description too long")
+		return createDraft{}, Invalid("description too long")
 	}
 	prio := int16(3)
 	if in.Priority != nil {
 		prio = *in.Priority
 	}
 	if err := validPriority(prio); err != nil {
-		return Ticket{}, err
+		return createDraft{}, err
 	}
 	requester := a.ID
 	if in.RequesterID != nil && *in.RequesterID != a.ID {
 		if !a.CanRecord(authz.Update, tt.Type) {
-			return Ticket{}, needs("filing a "+strings.ToLower(tt.Label)+" for someone else", tt.Type, authz.Update)
+			return createDraft{}, needs("filing a "+strings.ToLower(tt.Label)+" for someone else", tt.Type, authz.Update)
 		}
 		requester = *in.RequesterID
 	}
@@ -343,57 +354,57 @@ func (s *Service) Create(ctx context.Context, q *dbgen.Queries, a Actor, cause r
 			next.Change = in.Change.apply(next.Change)
 		}
 		if err := validChange(next.Change); err != nil {
-			return Ticket{}, err
+			return createDraft{}, err
 		}
 	} else if !in.Change.empty() {
-		return Ticket{}, Invalid("only a change has change fields")
+		return createDraft{}, Invalid("only a change has change fields")
 	}
 	if len(in.CIs) > 0 {
 		if next.CIs, err = resolveCIs(ctx, q, a, in.CIs); err != nil {
-			return Ticket{}, err
+			return createDraft{}, err
 		}
 	}
 	if in.ParentID != nil {
 		parent, err := q.GetTask(ctx, *in.ParentID)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return Ticket{}, Invalid("there is no record to put it under")
+			return createDraft{}, Invalid("there is no record to put it under")
 		} else if err != nil {
-			return Ticket{}, err
+			return createDraft{}, err
 		}
 		if parent.ParentID.Valid {
-			return Ticket{}, Invalid("a record under another cannot have records of its own")
+			return createDraft{}, Invalid("a record under another cannot have records of its own")
 		}
 		next.ParentID = &parent.ID
 	}
 	if in.ProblemID != nil {
 		if next.ProblemID, err = problemFor(ctx, q, tt.Type, *in.ProblemID); err != nil {
-			return Ticket{}, err
+			return createDraft{}, err
 		}
 	}
 	if in.AssignmentGroupID != nil {
 		g, err := q.GetGroup(ctx, *in.AssignmentGroupID)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return Ticket{}, Invalid("assignment group does not exist")
+			return createDraft{}, Invalid("assignment group does not exist")
 		} else if err != nil {
-			return Ticket{}, err
+			return createDraft{}, err
 		}
 		next.AssignmentGroupID, next.AssignmentGroup = &g.ID, &g.Name
 	}
 	if in.AssigneeID != nil {
 		if !a.CanRecord(authz.Update, tt.Type) {
-			return Ticket{}, needs("assigning", tt.Type, authz.Update)
+			return createDraft{}, needs("assigning", tt.Type, authz.Update)
 		}
 		u, err := q.GetUser(ctx, *in.AssigneeID)
 		if err != nil {
-			return Ticket{}, Invalid("assignee does not exist")
+			return createDraft{}, Invalid("assignee does not exist")
 		}
 		if ok, err := assignable(ctx, q, u.ID, tt.Type); err != nil {
-			return Ticket{}, err
+			return createDraft{}, err
 		} else if !ok {
-			return Ticket{}, Invalid("assignee must be someone who works tickets of this type")
+			return createDraft{}, Invalid("assignee must be someone who works tickets of this type")
 		}
 		if u.DeactivatedAt.Valid {
-			return Ticket{}, Invalid("assignee is deactivated")
+			return createDraft{}, Invalid("assignee is deactivated")
 		}
 		next.AssigneeID, next.Assignee = &u.ID, &u.Name
 	}
@@ -405,6 +416,18 @@ func (s *Service) Create(ctx context.Context, q *dbgen.Queries, a Actor, cause r
 			next.Fields[k] = v
 		}
 	}
+	return createDraft{tt: tt, item: item, lc: lc, category: category, requester: requester, form: form, next: next}, nil
+}
+
+func (s *Service) Create(ctx context.Context, q *dbgen.Queries, a Actor, cause ruleruns.Cause, in CreateInput) (Ticket, error) {
+	d, err := s.draftCreate(ctx, q, a, in)
+	if err != nil {
+		return Ticket{}, err
+	}
+	if in.CreatedAt != nil {
+		ctx = withTime(ctx, *in.CreatedAt)
+	}
+	tt, item, lc, category, requester, form, next := d.tt, d.item, d.lc, d.category, d.requester, d.form, d.next
 	if item != nil {
 		// The answers as given, normalised as the form check will have them, so the title reads what is saved.
 		draft := next

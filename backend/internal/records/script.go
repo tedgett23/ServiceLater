@@ -160,6 +160,26 @@ func (s *Service) ApplyScript(ctx context.Context, q *dbgen.Queries, a Actor, ca
 		}
 		return id, err
 	}
+	// A quiet create takes the script's updates to it as its steps, filed with it in one write; they are not saved
+	// again below.
+	quietSteps := map[string][]QuietStep{}
+	quiet := map[string]bool{}
+	for _, c := range res.Creates {
+		if c.Quiet {
+			quiet[c.Ref] = true
+		}
+	}
+	updates := res.Updates[:0:0]
+	for _, u := range res.Updates {
+		if quiet[u.Record] {
+			if u.Comment != "" {
+				return &ScriptError{Reference: "a quiet import", Err: fmt.Errorf("a record filed quietly takes no comment in its update()s")}
+			}
+			quietSteps[u.Record] = append(quietSteps[u.Record], QuietStep{Fields: u.Fields, Status: u.Status, At: u.At})
+			continue
+		}
+		updates = append(updates, u)
+	}
 	for _, c := range res.Creates {
 		in := CreateInput{Type: c.Type, Title: c.Title, Description: c.Description, Fields: c.Fields, CreatedAt: c.CreatedAt}
 		if c.AssignmentGroup != "" {
@@ -183,13 +203,19 @@ func (s *Service) ApplyScript(ctx context.Context, q *dbgen.Queries, a Actor, ca
 			}
 			in.ParentID = &parent
 		}
-		t, err := s.Create(ctx, q, a, cause, in)
+		var t Ticket
+		var err error
+		if c.Quiet {
+			t, err = s.CreateQuiet(ctx, q, a, in, quietSteps[c.Ref])
+		} else {
+			t, err = s.Create(ctx, q, a, cause, in)
+		}
 		if err != nil {
 			return &ScriptError{Reference: "a new " + c.Type + " (" + c.Title + ")", Err: err}
 		}
 		made[c.Ref] = t.ID
 	}
-	for _, u := range res.Updates {
+	for _, u := range updates {
 		id, err := idOf(u.Record)
 		if err != nil {
 			return err

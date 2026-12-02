@@ -27,6 +27,11 @@ SELECT EXISTS (SELECT 1 FROM tasks t WHERE t.id = sqlc.arg('id')
 -- name: CreateIncident :exec
 INSERT INTO incidents (task_id) VALUES ($1);
 
+-- An incident's row as a quiet import files it, already resolved: inserted with its values, so nothing touches the
+-- task again (incidents_touch_task fires on update).
+-- name: CreateIncidentWith :exec
+INSERT INTO incidents (task_id, resolution, problem_id) VALUES (sqlc.arg('task_id'), sqlc.arg('resolution'), sqlc.narg('problem_id'));
+
 -- The extension row for a change, with its defaults; the save writes what was filed into it after.
 -- name: CreateRequest :exec
 INSERT INTO requests (task_id, catalog_item) VALUES ($1, $2);
@@ -348,3 +353,11 @@ UPDATE task_comments SET body = sqlc.arg('body') WHERE id = sqlc.arg('id') AND t
 
 -- name: DeleteComment :execrows
 DELETE FROM task_comments WHERE id = sqlc.arg('id') AND task_id = sqlc.arg('task_id');
+
+-- name: SetQuietImport :exec
+-- Marks the record a quiet import is filing (app.quiet_task) and when it last changed (app.quiet_updated_at), until
+-- the transaction ends; '' clears them.
+SELECT set_config('app.quiet_task', sqlc.arg('task')::text, true), set_config('app.quiet_updated_at', sqlc.arg('updated_at')::text, true);
+
+-- name: ImportHistory :exec
+SELECT app_import_history(sqlc.arg('task')::uuid, sqlc.arg('entries')::jsonb);
