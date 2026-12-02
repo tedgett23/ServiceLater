@@ -53,3 +53,35 @@ test('an app that comes with ServiceLater is shown, not changed', async ({ brows
 	await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
 	await expect(page.getByRole('region', { name: 'What it defines' }).getByRole('link', { name: 'incident' }).first()).toBeVisible();
 });
+
+// Admin → Connections sets an app's settings (not secrets), which its workflows read as config.<key>; clearing one
+// goes back to the default its manifest gives.
+test("an admin sets an app's settings on Connections", async ({ browser }) => {
+	const { context, page } = await as(browser, 'admin');
+	const name = `e2e-${uid()}`;
+	const settingsOf = async () =>
+		((await (await context.request.get('/api/v1/connections')).json()).items as { app: string; settings: { key: string; value?: unknown }[] }[]).find(
+			(c) => c.app === name
+		)?.settings ?? [];
+	try {
+		expect((await context.request.post('/api/v1/apps', { data: { name, description: 'Settings test' } })).status()).toBe(201);
+		const yaml = `apiVersion: 1\nname: ${name}\nversion: 0.1.0\ndescription: Settings test\nconfig:\n  - key: instance\n    label: Instance host\n    type: string\n    default: dev1.example.com\n  - key: token\n    label: Token\n    type: secret\n`;
+		expect((await context.request.put(`/api/v1/apps/${name}/manifest`, { data: { yaml } })).status()).toBe(200);
+
+		await page.goto('/admin/connections');
+		const app = page.getByRole('region', { name });
+		const setting = app.getByRole('form', { name: 'Instance host' });
+		await expect(setting.getByLabel('Value of Instance host')).toHaveAttribute('placeholder', 'dev1.example.com');
+		await expect(app.getByText('config.instance')).toBeVisible();
+		await setting.getByLabel('Value of Instance host').fill('acme.service-now.com');
+		await setting.getByRole('button', { name: 'Save' }).click();
+		await expect(setting.getByRole('button', { name: 'Use the default' })).toBeVisible();
+		expect((await settingsOf()).find((s) => s.key === 'instance')?.value).toBe('acme.service-now.com');
+
+		await setting.getByRole('button', { name: 'Use the default' }).click();
+		await expect(setting.getByRole('button', { name: 'Use the default' })).toHaveCount(0);
+		expect((await settingsOf()).find((s) => s.key === 'instance')?.value).toBeUndefined();
+	} finally {
+		await context.request.delete(`/api/v1/apps/${name}?confirm=${name}`);
+	}
+});

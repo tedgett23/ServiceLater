@@ -85,3 +85,21 @@ RETURNING key, window_start, count;
 -- name: DeleteOldRateCounts :exec
 -- Windows that ended long before now, by the limiter's clock (its windows are by its clock too).
 DELETE FROM rate_counts WHERE window_start < sqlc.arg('now')::timestamptz - interval '5 minutes';
+
+-- name: ListAppConfig :many
+-- Every app setting's value (the registry reads them as the system; Admin -> Connections as an admin, under RLS).
+SELECT c.app_name, c.key, c.value, c.updated_at, coalesce(u.name, '')::text AS updated_by_name
+FROM app_config c LEFT JOIN users u ON u.id = c.updated_by
+ORDER BY c.app_name, c.key;
+
+-- name: SetAppConfig :exec
+INSERT INTO app_config (app_name, key, value, updated_by)
+VALUES (sqlc.arg('app_name'), sqlc.arg('key'), sqlc.arg('value'), app_current_user_id())
+ON CONFLICT (app_name, key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now();
+
+-- name: ClearAppConfig :exec
+DELETE FROM app_config WHERE app_name = sqlc.arg('app_name') AND key = sqlc.arg('key');
+
+-- name: NotifyAppChanges :exec
+-- Tells every server's registry to reload (apps.NotifyChannel), here after an app's setting changed.
+SELECT pg_notify('app_changes', sqlc.arg('app')::text);

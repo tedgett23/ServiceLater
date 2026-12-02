@@ -47,6 +47,20 @@ func (q *Queries) AddRateCounts(ctx context.Context, arg AddRateCountsParams) ([
 	return items, nil
 }
 
+const clearAppConfig = `-- name: ClearAppConfig :exec
+DELETE FROM app_config WHERE app_name = $1 AND key = $2
+`
+
+type ClearAppConfigParams struct {
+	AppName string `json:"app_name"`
+	Key     string `json:"key"`
+}
+
+func (q *Queries) ClearAppConfig(ctx context.Context, arg ClearAppConfigParams) error {
+	_, err := q.db.Exec(ctx, clearAppConfig, arg.AppName, arg.Key)
+	return err
+}
+
 const clearSecret = `-- name: ClearSecret :exec
 SELECT app_clear_secret($1::text)
 `
@@ -220,6 +234,47 @@ func (q *Queries) InsertEmailDelivery(ctx context.Context, arg InsertEmailDelive
 	return id, err
 }
 
+const listAppConfig = `-- name: ListAppConfig :many
+SELECT c.app_name, c.key, c.value, c.updated_at, coalesce(u.name, '')::text AS updated_by_name
+FROM app_config c LEFT JOIN users u ON u.id = c.updated_by
+ORDER BY c.app_name, c.key
+`
+
+type ListAppConfigRow struct {
+	AppName       string             `json:"app_name"`
+	Key           string             `json:"key"`
+	Value         []byte             `json:"value"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+	UpdatedByName string             `json:"updated_by_name"`
+}
+
+// Every app setting's value (the registry reads them as the system; Admin -> Connections as an admin, under RLS).
+func (q *Queries) ListAppConfig(ctx context.Context) ([]ListAppConfigRow, error) {
+	rows, err := q.db.Query(ctx, listAppConfig)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAppConfigRow
+	for rows.Next() {
+		var i ListAppConfigRow
+		if err := rows.Scan(
+			&i.AppName,
+			&i.Key,
+			&i.Value,
+			&i.UpdatedAt,
+			&i.UpdatedByName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listEmailDeliveries = `-- name: ListEmailDeliveries :many
 SELECT d.id, d.to_address, d.kind, d.what, d.status, d.detail, d.attempts, d.created_at, d.updated_at, u.name AS user_name
 FROM email_deliveries d
@@ -340,6 +395,16 @@ func (q *Queries) ListSettings(ctx context.Context, prefix string) ([]ListSettin
 	return items, nil
 }
 
+const notifyAppChanges = `-- name: NotifyAppChanges :exec
+SELECT pg_notify('app_changes', $1::text)
+`
+
+// Tells every server's registry to reload (apps.NotifyChannel), here after an app's setting changed.
+func (q *Queries) NotifyAppChanges(ctx context.Context, app string) error {
+	_, err := q.db.Exec(ctx, notifyAppChanges, app)
+	return err
+}
+
 const resealSecret = `-- name: ResealSecret :exec
 UPDATE secrets SET key_id = $2, nonce = $3, ciphertext = $4 WHERE name = $1
 `
@@ -398,6 +463,23 @@ func (q *Queries) SecretStatus(ctx context.Context) ([]SecretStatusRow, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const setAppConfig = `-- name: SetAppConfig :exec
+INSERT INTO app_config (app_name, key, value, updated_by)
+VALUES ($1, $2, $3, app_current_user_id())
+ON CONFLICT (app_name, key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()
+`
+
+type SetAppConfigParams struct {
+	AppName string `json:"app_name"`
+	Key     string `json:"key"`
+	Value   []byte `json:"value"`
+}
+
+func (q *Queries) SetAppConfig(ctx context.Context, arg SetAppConfigParams) error {
+	_, err := q.db.Exec(ctx, setAppConfig, arg.AppName, arg.Key, arg.Value)
+	return err
 }
 
 const setMyEmailNotifications = `-- name: SetMyEmailNotifications :one

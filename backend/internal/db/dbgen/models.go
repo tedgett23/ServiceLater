@@ -48,6 +48,14 @@ type App struct {
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
+type AppConfig struct {
+	AppName   string             `json:"app_name"`
+	Key       string             `json:"key"`
+	Value     []byte             `json:"value"`
+	UpdatedBy uuid.NullUUID      `json:"updated_by"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
 type AppDefinition struct {
 	ID        uuid.UUID          `json:"id"`
 	AppName   string             `json:"app_name"`

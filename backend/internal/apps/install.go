@@ -58,13 +58,14 @@ type Plan struct {
 	// permissionsChanged is set when the app's permissions differ from the installed version's, which is a change
 	// even when no definition is.
 	permissionsChanged bool
-	// sectionChanged is set when the app's navigation section (app.yaml section:) differs from the installed one's.
-	sectionChanged bool
+	// manifestChanged is set when anything in app.yaml (its description, settings, dependencies, navigation section…)
+	// differs from the installed one's: a change to keep, even at the same version.
+	manifestChanged bool
 }
 
 // NoChange reports that installing would leave everything as it is.
 func (p *Plan) NoChange() bool {
-	return p.FromVersion == p.ToVersion && len(p.Added)+len(p.Changed)+len(p.Removed) == 0 && !p.permissionsChanged && !p.sectionChanged
+	return p.FromVersion == p.ToVersion && len(p.Added)+len(p.Changed)+len(p.Removed) == 0 && !p.permissionsChanged && !p.manifestChanged
 }
 
 // layers describes a definition's origin when it is anything other than the shipped layer alone.
@@ -269,10 +270,11 @@ func buildPlan(ctx context.Context, q *dbgen.Queries, c *Compiled) (*Plan, error
 			for _, p := range was.Permissions {
 				held[p] = true
 			}
-			// A new navigation section is a change to keep, even at the same version.
-			before, _ := json.Marshal(was.Section)
-			after, _ := json.Marshal(m.Section)
-			plan.sectionChanged = string(before) != string(after)
+			// A changed manifest is a change to keep, even at the same version (a new navigation section, a setting, a
+			// description edited on the app's page).
+			before, _ := json.Marshal(was)
+			after, _ := json.Marshal(m)
+			plan.manifestChanged = string(before) != string(after)
 		}
 	}
 	for _, p := range plan.Permissions {

@@ -31,7 +31,7 @@ func (e *Engine) doScript(ctx context.Context, q *dbgen.Queries, ex dbgen.Workfl
 	if err != nil {
 		return out, failf("the script cannot run: %v", err)
 	}
-	env := script.Env{User: in.User, Vars: in.Vars, Now: in.Now, Reader: records.ScriptReader(q), Count: records.Counter(q),
+	env := script.Env{User: in.User, Vars: in.Vars, Config: in.Config, Now: in.Now, Reader: records.ScriptReader(q), Count: records.Counter(q),
 		Limits: script.RunLimits, Allow: script.Allow{Own: ticket != nil, Others: true, Comments: true, Abort: true, Create: true},
 		Initial: func(recordType string) string {
 			if lc := e.Svc.Apps.Lifecycle(recordType); lc != nil {

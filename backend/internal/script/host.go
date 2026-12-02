@@ -57,6 +57,16 @@ func (h *host) predeclared() starlark.StringDict {
 		v, _ := toStarlark(h.env.Vars)
 		d["vars"] = v
 	}
+	// config.<key>: the app's settings, None while one is unset. A key the app does not declare is an error.
+	cfg := starlark.StringDict{}
+	for k, v := range h.env.Config {
+		sv, err := toStarlark(v)
+		if err != nil {
+			sv = starlark.None
+		}
+		cfg[k] = sv
+	}
+	d["config"] = starlarkstruct.FromStringDict(starlark.String("config"), cfg)
 	if h.env.Now.IsZero() {
 		d["now"] = sltime.Time(time.Now())
 	}

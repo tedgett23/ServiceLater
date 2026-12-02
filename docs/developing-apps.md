@@ -71,7 +71,11 @@ permissions:                        # what the app's own runs (async rules, work
 config:                             # filled in by an admin under Admin → Connections
   - key: api_token
     label: Example API token
-    type: secret
+    type: secret                    # only ever sent by http.request steps (secret: api_token)
+  - key: instance                   # read by workflows and their scripts as config.instance
+    label: Which instance to call, such as acme.example.com
+    type: string                    # string, bool or int
+    default: dev.example.com        # optional; what is read until an admin sets it
 ```
 
 Quote any `description` or `label` that contains a colon. The [app platform design §4.1](apps-platform.md#41-manifest)
@@ -185,7 +189,8 @@ servicelater app install ./dist/my-app-0.2.0.zip other-app/
 Several apps install as one batch, dependencies first: all of them or none.
 
 After installing, an admin fills in the app's `config` under Admin → Connections (secrets are stored encrypted and
-never shown again). Installs take effect at once on every server; roles the app adds apply within 5 seconds.
+never shown again; other settings are read by the app's workflows and workflow scripts as `config.<key>`, so one app
+can serve different systems on different instances). Installs take effect at once on every server; roles the app adds apply within 5 seconds.
 
 **Updating** is installing a higher version. Only what changed gets a new version. An update that removes a
 lifecycle status records still use is refused unless it says where those records go (`renamed_from` or `migrate:`).

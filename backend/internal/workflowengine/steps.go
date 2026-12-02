@@ -35,7 +35,7 @@ func (e *Engine) run(ctx context.Context, q *dbgen.Queries, ex dbgen.WorkflowExe
 		return outcome{}, err
 	}
 	in := expr.Input{User: &expr.User{ID: user.ID.String(), Name: user.Name, Email: user.Email, Role: user.Role}, Vars: vars, Now: time.Now(),
-		Record: &expr.Record{}, Groups: groupMembers(q), Roles: roleHolders(q)}
+		Record: &expr.Record{}, Groups: groupMembers(q), Roles: roleHolders(q), Config: e.Svc.Apps.Config(ex.App)}
 	var ticket *records.Ticket
 	if ex.RecordID.Valid {
 		t, err := records.Load(ctx, q, ex.RecordID.UUID)

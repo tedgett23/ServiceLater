@@ -19,19 +19,20 @@ import (
 
 type snapshot struct {
 	lifecycles map[string]*Lifecycle
-	rules      map[string][]*Rule       // by record type, in run order
-	workflows  map[string]*Workflow     // by "app/name"
-	templates  map[string]*Notification // by "app/name"
-	slas       map[string][]*SLA        // by record type, by app then name
-	forms      map[string]*Form         // by record type: the app's own, as it ships it
-	fieldSets  map[string][]*FieldSet   // fields apps add to a record type, by type, by app
-	merged     map[string]*Form         // the forms records are checked against: forms (or built-in) + fieldSets
-	itemForms  map[string]*Form         // catalog items' forms with the request fieldSets laid over, by item
-	classes    map[string]*Class        // CMDB classes by name
-	relations  map[string]*Relationship // CMDB relationship types by name
-	items      map[string]*CatalogItem  // catalog items by name
-	types      map[string]*RecordType   // record types apps define, by name
-	retired    map[string]bool          // record types whose app was removed
+	rules      map[string][]*Rule        // by record type, in run order
+	workflows  map[string]*Workflow      // by "app/name"
+	templates  map[string]*Notification  // by "app/name"
+	slas       map[string][]*SLA         // by record type, by app then name
+	forms      map[string]*Form          // by record type: the app's own, as it ships it
+	fieldSets  map[string][]*FieldSet    // fields apps add to a record type, by type, by app
+	merged     map[string]*Form          // the forms records are checked against: forms (or built-in) + fieldSets
+	itemForms  map[string]*Form          // catalog items' forms with the request fieldSets laid over, by item
+	classes    map[string]*Class         // CMDB classes by name
+	relations  map[string]*Relationship  // CMDB relationship types by name
+	items      map[string]*CatalogItem   // catalog items by name
+	types      map[string]*RecordType    // record types apps define, by name
+	retired    map[string]bool           // record types whose app was removed
+	config     map[string]map[string]any // apps' non-secret settings, by app then key (ConfigValues)
 	apps       []Installed
 }
 
@@ -40,7 +41,7 @@ func emptySnapshot() *snapshot {
 		templates: map[string]*Notification{}, slas: map[string][]*SLA{}, forms: map[string]*Form{},
 		fieldSets: map[string][]*FieldSet{}, merged: map[string]*Form{}, itemForms: map[string]*Form{},
 		classes: map[string]*Class{}, relations: map[string]*Relationship{}, items: map[string]*CatalogItem{},
-		types: map[string]*RecordType{}, retired: map[string]bool{}}
+		types: map[string]*RecordType{}, retired: map[string]bool{}, config: map[string]map[string]any{}}
 }
 
 // Registry serves the current definitions from memory. Installs elsewhere reach it through NOTIFY, so every
@@ -90,11 +91,23 @@ func (r *Registry) Load(ctx context.Context) error {
 		for _, d := range defs {
 			counts[d.AppName]++
 		}
+		stored, err := q.ListAppConfig(ctx)
+		if err != nil {
+			return err
+		}
+		values := map[string]map[string][]byte{}
+		for _, c := range stored {
+			if values[c.AppName] == nil {
+				values[c.AppName] = map[string][]byte{}
+			}
+			values[c.AppName][c.Key] = c.Value
+		}
 		for _, a := range apps {
 			versions[a.Name] = a.Version
 			var m Manifest
 			_ = json.Unmarshal(a.Manifest, &m)
 			next.apps = append(next.apps, Installed{Name: a.Name, Version: a.Version, Description: m.Description, Definitions: counts[a.Name], Section: m.Section})
+			next.config[a.Name] = ConfigValues(m.Config, values[a.Name])
 		}
 		for _, d := range defs {
 			if d.Kind == "rule" {
@@ -556,6 +569,15 @@ func (r *Registry) AppTypes(app string) []string {
 
 // Apps lists the installed apps as of the last load.
 func (r *Registry) Apps() []Installed { return r.snap.Load().apps }
+
+// Config is an app's non-secret settings as its workflows read them (config.<key>): a copy, so a caller may keep it.
+func (r *Registry) Config(app string) map[string]any {
+	out := map[string]any{}
+	for k, v := range r.snap.Load().config[app] {
+		out[k] = v
+	}
+	return out
+}
 
 // OnChange registers a function to run after a reload triggered by an install or uninstall.
 func (r *Registry) OnChange(fn func()) {

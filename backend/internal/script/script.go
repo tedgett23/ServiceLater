@@ -50,7 +50,7 @@ const entry = "__script__"
 
 // Names a script can use without defining them.
 var predeclared = map[string]bool{
-	"record": true, "vars": true, "user": true, "now": true,
+	"record": true, "vars": true, "user": true, "now": true, "config": true,
 	"children": true, "get": true, "count": true, "update": true, "comment": true, "abort": true, "create": true,
 	"find_person": true, "find_group": true, "in_group": true,
 	"json": true, "math": true, "time": true,
@@ -360,6 +360,8 @@ type Env struct {
 	Record *expr.Record
 	User   *expr.User
 	Vars   map[string]any
+	// Config are the settings of the app the script belongs to (secrets left out), read as config.<key>.
+	Config map[string]any
 	Now    time.Time
 	Reader Reader
 	// Count runs a lookup (count("tasks", {"status": "open"})); nil where lookups are not available.

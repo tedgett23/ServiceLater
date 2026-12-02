@@ -9,7 +9,7 @@
 		ServiceLater_min_version?: string;
 		dependencies?: { name: string; constraint: string }[] | null;
 		permissions?: string[] | null;
-		config?: { key: string; label: string; type: string }[] | null;
+		config?: { key: string; label: string; type: string; default?: string | number | boolean }[] | null;
 		section?: { label?: string; icon?: string; order?: number; hidden?: boolean; links?: unknown[]; new?: unknown } | null;
 	}
 </script>
@@ -41,6 +41,14 @@
 	const removeDependency = (i: number) => (value.dependencies = (value.dependencies ?? []).filter((_, j) => j !== i));
 	const addConfig = () => (value.config = [...(value.config ?? []), { key: '', label: '', type: 'string' }]);
 	const removeConfig = (i: number) => (value.config = (value.config ?? []).filter((_, j) => j !== i));
+	// A default as typed: a whole number or true/false for those kinds (the server says when it is not), empty for none.
+	function parseDefault(type: string, text: string): string | number | boolean | undefined {
+		const t = text.trim();
+		if (t === '') return undefined;
+		if (type === 'int' && /^-?\d+$/.test(t)) return Number(t);
+		if (type === 'bool' && (t === 'true' || t === 'false')) return t === 'true';
+		return t;
+	}
 	function ownSection(on: boolean) {
 		value.section = on ? { label: value.name, order: 500 } : null;
 	}
@@ -130,14 +138,29 @@
 		{/if}
 	</FormSection>
 
-	<FormSection title="Settings it asks for" hint="Set per instance under Admin → Connections; secrets are never shown again.">
+	<FormSection title="Settings it asks for" hint="Set per instance under Admin → Connections. Its workflows read the others as config.<key>; secrets are only sent by HTTP steps.">
 		{#each value.config ?? [] as c, i (i)}
 			<div class="line">
 				<input class="input mono" bind:value={c.key} {readonly} aria-label="Setting {i + 1}: key" placeholder="api_token" />
 				<input class="input" bind:value={c.label} {readonly} aria-label="Setting {i + 1}: label" placeholder="What admins see" />
-				<select class="input" bind:value={c.type} disabled={readonly} aria-label="Setting {i + 1}: kind">
+				<select
+					class="input"
+					bind:value={() => c.type, (t) => ((c.type = t), t === 'secret' && delete c.default)}
+					disabled={readonly}
+					aria-label="Setting {i + 1}: kind"
+				>
 					{#each configTypes as t (t.value)}<option value={t.value}>{t.label}</option>{/each}
 				</select>
+				{#if c.type !== 'secret'}
+					<input
+						class="input"
+						value={c.default === undefined ? '' : String(c.default)}
+						oninput={(e) => (c.default = parseDefault(c.type, e.currentTarget.value))}
+						{readonly}
+						aria-label="Setting {i + 1}: default"
+						placeholder={c.type === 'bool' ? 'Default: true or false' : 'Default (optional)'}
+					/>
+				{/if}
 				{#if !readonly}<button type="button" class="btn quiet" aria-label="Remove setting {i + 1}" onclick={() => removeConfig(i)}>✕</button>{/if}
 			</div>
 		{:else}

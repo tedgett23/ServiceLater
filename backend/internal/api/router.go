@@ -444,6 +444,7 @@ func NewRouter(d Deps) http.Handler {
 			// Apps' connections: the hosts they may call and their secrets.
 			r.With(auth.RequirePermission(authz.SettingsManage)).Get("/connections", h.listConnections)
 			r.With(auth.RequirePermission(authz.SettingsManage)).Put("/connections/{app}/secrets/{key}", h.putConnectionSecret)
+			r.With(auth.RequirePermission(authz.SettingsManage)).Put("/connections/{app}/settings/{key}", h.putConnectionSetting)
 			// Scripts: checked as they are typed and tried against a record by those who may change them; the apps'
 			// script files read by whoever may read workflows.
 			r.Route("/scripts", func(r chi.Router) {

@@ -44,6 +44,7 @@ export const highlight = HighlightStyle.define([
 const builtins: { label: string; detail: string; info: string; type: string }[] = [
 	{ label: 'record', detail: 'record.title, record.fields["x"]…', info: 'The record this runs for', type: 'variable' },
 	{ label: 'vars', detail: 'vars["name"]', info: "The workflow's variables", type: 'variable' },
+	{ label: 'config', detail: 'config.instance', info: "The app's settings (Admin → Connections; secrets never), None while unset. Workflow scripts only", type: 'variable' },
 	{ label: 'user', detail: 'user.name, user.id', info: 'The person it runs for', type: 'variable' },
 	{ label: 'now', detail: 'time', info: 'The time now', type: 'variable' },
 	{ label: 'children', detail: 'children(record, open=False)', info: 'The records under one (a request’s tasks)', type: 'function' },

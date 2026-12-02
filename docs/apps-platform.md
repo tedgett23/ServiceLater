@@ -1441,6 +1441,25 @@ waits that end on their own time. A run started on an older version can be at a 
 Not built yet: editing rules and the other definition kinds in the browser, undo, comparing an edit with the app's version, and
 starting a workflow from its own page.
 
+### 7.9 App settings: config.<key> (built 2026-12-02)
+
+An app's manifest declares the settings it needs (`config`: `key`, `label`, `type` string|secret|bool|int, and for
+non-secrets an optional `default`; keys are lowercase letters, digits and underscores). An admin sets them per
+instance under Admin → Connections (`GET /connections` lists them with values and defaults, `PUT
+/connections/{app}/settings/{key}` with `{"value"}`, null back to the default; settings:manage). Secrets are kept
+encrypted and only ever sent by `http.request` steps (§7.8); every other setting is read by the app's own workflows:
+
+- expressions: `config.instance` (a map of the app's settings; `has(config.x)` is always true for a declared one);
+- workflow scripts and the script files they load, even at their top level: `config.instance`, None while unset,
+  an error for a key the app does not declare (`hasattr(config, "token")` is False for secrets).
+
+Values live in `app_config` (`00024_app_config`; no foreign key, so they outlive an uninstall like secrets; never
+copied by a clone: a UAT instance talks to its own systems). The registry loads them with the definitions
+(`apps.ConfigValues`, `Registry.Config`) and every server reloads on `app_changes`, so reading one costs nothing and a
+change counts from the next step. Rules and their scripts do not see `config` yet. servicenow-sync 0.7.0 names its
+instance this way (`snow_instance`, with `http:*.service-now.com`).
+Tests: `internal/workflowengine/config_test.go`, `TestConnectionsSetAnAppsSettings`, e2e `app-maker.spec.ts`.
+
 ## 8. Declarative UI
 
 Apps describe what to show; the core Svelte UI renders it (D4).

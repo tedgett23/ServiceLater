@@ -51,6 +51,8 @@ type ConfigItem struct {
 	Key   string `yaml:"key" json:"key"`
 	Label string `yaml:"label" json:"label"`
 	Type  string `yaml:"type" json:"type"` // string, secret, bool or int
+	// Default is a setting's value until an admin sets one (not for secrets).
+	Default any `yaml:"default,omitempty" json:"default,omitempty"`
 }
 
 // decodeStrict parses YAML and rejects unknown fields, so a typo like `discription:` is an error, not silence.
@@ -131,8 +133,16 @@ func parseManifest(data []byte, p *Problems) *Manifest {
 			p.add(file, "every config item needs a key and a label")
 		case keys[c.Key]:
 			p.add(file, "config key %q is listed twice", c.Key)
+		case !configKeyRE.MatchString(c.Key):
+			p.add(file, "config key %q must be lowercase letters, digits and underscores, starting with a letter (it is read as config.%s)", c.Key, c.Key)
 		case c.Type != "string" && c.Type != "secret" && c.Type != "bool" && c.Type != "int":
 			p.add(file, "config %q: type must be string, secret, bool or int", c.Key)
+		case c.Default != nil && c.Type == "secret":
+			p.add(file, "config %q: a secret has no default", c.Key)
+		case c.Default != nil:
+			if _, err := c.Check(c.Default); err != nil {
+				p.add(file, "config %q: default: %v", c.Key, err)
+			}
 		}
 		keys[c.Key] = true
 	}

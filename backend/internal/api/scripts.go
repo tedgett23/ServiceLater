@@ -160,6 +160,7 @@ func (h *handlers) testScript(w http.ResponseWriter, r *http.Request) {
 		env.Limits, env.Allow = script.RunLimits, script.Allow{Own: true, Others: true, Comments: true}
 	case scriptInWorkflow, "":
 		env.Limits, env.Allow = script.RunLimits, script.Allow{Own: true, Others: true, Comments: true, Abort: true}
+		env.Config = h.apps.Config(req.App) // as its workflows read them
 	default:
 		writeError(w, http.StatusUnprocessableEntity, "where must be workflow, before or async")
 		return

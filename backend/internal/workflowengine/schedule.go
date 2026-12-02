@@ -146,7 +146,7 @@ func (e *Engine) startScheduled(ctx context.Context, wf *apps.Workflow, principa
 			n = 1
 			return err
 		}
-		ids, err := Find(ctx, q, wf.Schedule.ForEach, expr.Input{Now: now, Record: &expr.Record{}, Vars: map[string]any{}})
+		ids, err := Find(ctx, q, wf.Schedule.ForEach, expr.Input{Now: now, Record: &expr.Record{}, Vars: map[string]any{}, Config: e.Svc.Apps.Config(wf.App)})
 		if err != nil {
 			return err
 		}

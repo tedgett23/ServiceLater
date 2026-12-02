@@ -41,6 +41,12 @@ func TestAnAppIsMadeEditedAndDownloadedHere(t *testing.T) {
 	renamed := strings.Replace(string(body), `"name":"my-team"`, `"name":"your-team"`, 1)
 	expect(t, admin.do(h, "PUT", "/api/v1/apps/my-team/manifest", renamed), 422, "renaming")
 	expect(t, admin.do(h, "PUT", "/api/v1/apps/my-team/manifest", string(body)), 200, "saved")
+	// Regressed: a change to the manifest alone (same version, same definitions) was taken as no change.
+	expect(t, admin.do(h, "PUT", "/api/v1/apps/my-team/manifest", `{"yaml":"apiVersion: 1\nname: my-team\nversion: 0.1.0\ndescription: Only this changed\npermissions: [records:read:incident]\n"}`), 200, "a description alone")
+	if got := admin.do(h, "GET", "/api/v1/apps/my-team/manifest", "").Body.String(); !strings.Contains(got, "Only this changed") {
+		t.Errorf("the description is kept: %s", got)
+	}
+	expect(t, admin.do(h, "PUT", "/api/v1/apps/my-team/manifest", string(body)), 200, "saved again")
 	expect(t, admin.do(h, "PUT", "/api/v1/apps/core-itsm/manifest", `{"yaml":"apiVersion: 1\nname: core-itsm\nversion: 9.9.9\ndescription: x\n"}`), 409, "a first-party manifest")
 
 	// A template made in the definition editor belongs to the app.

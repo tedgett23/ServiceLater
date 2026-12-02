@@ -3425,6 +3425,7 @@
       },
       "ConfigItem": {
         "properties": {
+          "default": {},
           "key": {
             "type": "string"
           },
@@ -3459,12 +3460,19 @@
               "$ref": "#/components/schemas/ConnectionSecret"
             },
             "type": "array"
+          },
+          "settings": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectionSetting"
+            },
+            "type": "array"
           }
         },
         "required": [
           "app",
           "hosts",
-          "secrets"
+          "secrets",
+          "settings"
         ],
         "type": "object"
       },
@@ -3507,6 +3515,53 @@
               "null"
             ]
           }
+        },
+        "type": "object"
+      },
+      "ConnectionSetting": {
+        "description": "A setting an app declares that is not a secret: its workflows and scripts read it as config.\u003ckey\u003e.",
+        "properties": {
+          "default": {},
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "type": {
+            "description": "String, bool or int.",
+            "enum": [
+              "string",
+              "bool",
+              "int"
+            ],
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updated_by": {
+            "type": "string"
+          },
+          "value": {
+            "description": "What is set here, absent when nothing is; Default what is read then."
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "type"
+        ],
+        "type": "object"
+      },
+      "ConnectionSettingRequest": {
+        "description": "A setting's new value (text, true or false, or a whole number, as the setting says); null clears it, so its default is read again.",
+        "properties": {
+          "value": {}
         },
         "type": "object"
       },
@@ -21158,6 +21213,132 @@
           }
         ],
         "summary": "Put connection secret",
+        "tags": [
+          "connections"
+        ],
+        "x-permissions": [
+          "settings:manage"
+        ]
+      }
+    },
+    "/api/v1/connections/{app}/settings/{key}": {
+      "put": {
+        "description": "(settings:manage) with {\"value\"}: set (or, with null, clear) a setting the app declares that is not a secret. Its workflows and their scripts read it as config.\u003ckey\u003e from their next step.\n\nRequires the `settings:manage` permission.",
+        "operationId": "putConnectionSetting",
+        "parameters": [
+          {
+            "description": "The app's name.",
+            "in": "path",
+            "name": "app",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The secret's key, as the app's manifest declares it.",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectionSettingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Put connection setting",
         "tags": [
           "connections"
         ],

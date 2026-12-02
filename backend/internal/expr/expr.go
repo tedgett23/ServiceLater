@@ -324,6 +324,9 @@ type Input struct {
 	Comment *Comment
 	// Vars are a workflow's variables. Only workflows see them.
 	Vars map[string]any
+	// Config are the settings of the app a workflow belongs to (its manifest's config, secrets left out), read as
+	// config.<key>. Only workflows see them.
+	Config map[string]any
 	// Groups looks up the ids of a group's members by the group's name, for group('name'). Only workflows can use
 	// group(); an expression that does is refused if this is nil. A missing group is an error, never an empty list.
 	Groups func(ctx context.Context, name string) ([]string, error)
@@ -525,6 +528,7 @@ func buildEnv(kind string, fields FieldTypes) (*Env, error) {
 	case kindWorkflow:
 		opts = append(opts,
 			cel.Variable("vars", cel.MapType(cel.StringType, cel.DynType)),
+			cel.Variable("config", cel.MapType(cel.StringType, cel.DynType)),
 			cel.Variable(lookups[0].variable, cel.MapType(cel.StringType, cel.ListType(cel.StringType))),
 			cel.Variable(lookups[1].variable, cel.MapType(cel.StringType, cel.ListType(cel.StringType))),
 			cel.Macros(lookups[0].macro(), lookups[1].macro()))
@@ -831,7 +835,12 @@ func (p *Program) eval(ctx context.Context, in Input) (ref.Val, error) {
 	if comment == nil {
 		comment = &Comment{Mentions: []string{}}
 	}
-	vals := map[string]any{"record": rec, "old": old, "user": user, "now": in.Now, "event": in.Event, "comment": comment, "vars": vars, lookupsVar: counts}
+	config := in.Config
+	if config == nil {
+		config = map[string]any{}
+	}
+	vals := map[string]any{"record": rec, "old": old, "user": user, "now": in.Now, "event": in.Event, "comment": comment, "vars": vars,
+		"config": config, lookupsVar: counts}
 	resolvers := map[string]func(context.Context, string) ([]string, error){lookups[0].variable: in.Groups, lookups[1].variable: in.Roles}
 	for _, l := range lookups {
 		found := map[string][]string{}
