@@ -14,7 +14,6 @@ import (
 	"path"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/servicelater/servicelater/backend/internal/script"
 )
@@ -653,32 +652,7 @@ func Pack(p string) (name string, archive []byte, err error) {
 	if err != nil {
 		return "", nil, err
 	}
-	shipped := b.Shipped()
-	c, err := shipped.Compile()
-	if err != nil {
-		return "", nil, err
-	}
-	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
-	names := make([]string, 0, len(shipped.Files))
-	for n := range shipped.Files {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	stamp := time.Date(1980, 1, 1, 0, 0, 0, 0, time.UTC)
-	for _, n := range names {
-		w, err := zw.CreateHeader(&zip.FileHeader{Name: n, Method: zip.Deflate, Modified: stamp})
-		if err != nil {
-			return "", nil, err
-		}
-		if _, err := w.Write(shipped.Files[n]); err != nil {
-			return "", nil, err
-		}
-	}
-	if err := zw.Close(); err != nil {
-		return "", nil, err
-	}
-	return fmt.Sprintf("%s-%s.zip", c.Manifest.Name, c.Manifest.Version), buf.Bytes(), nil
+	return PackBundle(b)
 }
 
 // ScriptFile is an app's Starlark file (scripts/<name>.star): functions its script steps and actions load

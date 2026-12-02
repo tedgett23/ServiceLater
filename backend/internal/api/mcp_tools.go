@@ -600,6 +600,27 @@ var mcpTools = []mcpTool{
 		Description: "Undo the edits made here to a definition: back to its app's version, or removed if it was made here.",
 		Args:        map[string]any{"kind": definitionKindArg, "app": str(appArg), "name": str(definitionNameArg)}, Required: []string{"kind", "app", "name"}},
 
+	// ---- Apps made here ----
+	{Name: "list_apps", Title: "Installed apps", ReadOnly: true, Any: []string{authz.AppsManage}, Method: http.MethodGet, Path: "/apps",
+		Description: "The installed apps: versions, permissions, dependencies, and whether they come with ServiceLater."},
+	{Name: "get_app", Title: "An app", ReadOnly: true, Any: []string{authz.AppsManage}, Method: http.MethodGet, Path: "/apps/{name}",
+		Description: "An installed app and everything it defines (kind and name), with which were changed or added here.",
+		Args:        map[string]any{"name": str("The app's name.")}, Required: []string{"name"}},
+	{Name: "create_app", Title: "Make an app", Any: []string{authz.AppsManage}, Method: http.MethodPost, Path: "/apps",
+		Description: "Make a new, empty app here (version 0.1.0). Add definitions to it with save_definition, save_rule or save_workflow, and change its manifest with save_app_manifest.",
+		Args: map[string]any{"name": str("Lowercase letters, digits and hyphens."), "description": str("What it is for (required)."), "author": str("Who makes it."),
+			"dependencies": list("Apps it builds on.", map[string]any{"type": "object", "properties": map[string]any{"name": str("An app."), "constraint": str("A version constraint, such as >=0.1.0.")}})},
+		Required: []string{"name", "description"}},
+	{Name: "get_app_manifest", Title: "An app's manifest", ReadOnly: true, Any: []string{authz.AppsManage}, Method: http.MethodGet, Path: "/apps/{name}/manifest",
+		Description: "An app's app.yaml, structured and as YAML: version, description, dependencies, permissions, config and navigation section.",
+		Args:        map[string]any{"name": str("The app's name.")}, Required: []string{"name"}},
+	{Name: "check_app_manifest", Title: "Check an app's manifest", ReadOnly: true, Any: []string{authz.AppsManage}, Method: http.MethodPost, Path: "/apps/{name}/manifest/check",
+		Description: "Install an app with an app.yaml as a dry run: every problem, or the plan (with any new permissions it would approve).",
+		Args:        map[string]any{"name": str("The app's name."), "yaml": str("The whole app.yaml.")}, Required: []string{"name", "yaml"}},
+	{Name: "save_app_manifest", Title: "Save an app's manifest", Any: []string{authz.AppsManage}, Method: http.MethodPut, Path: "/apps/{name}/manifest",
+		Description: "Change an app's app.yaml and install it at once (not for apps that come with ServiceLater; an app cannot be renamed). New permissions also need roles:manage.",
+		Args:        map[string]any{"name": str("The app's name."), "yaml": str("The whole app.yaml.")}, Required: []string{"name", "yaml"}},
+
 	// ---- Changes: freezes and the calendar ----
 	{Name: "get_change_calendar", Title: "The change calendar", ReadOnly: true, Method: http.MethodGet, Path: "/calendar", Query: []string{"from", "to"},
 		Description: "Records with a planned window (changes) and the change freezes between two times.",

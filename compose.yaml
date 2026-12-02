@@ -20,7 +20,7 @@ services:
 
   app:
     # Pin a version; latest follows the newest release. Each release is linux/amd64 and linux/arm64.
-    image: ${SL_IMAGE:-ghcr.io/tedgett23/servicelater:0.7.0}
+    image: ${SL_IMAGE:-ghcr.io/tedgett23/servicelater:0.7.1}
     restart: unless-stopped
     environment:
       SL_ROLES: all
@@ -29,7 +29,7 @@ services:
       SL_APPS_LOCAL_DIR: /data/apps-local
       SL_JWT_SECRET: ${SL_JWT_SECRET:?set in .env (openssl rand -base64 48)}
       # Encrypts stored secrets (mail password, S3 keys, single sign-on client secrets) and snapshots. Keep a copy
-      # apart from this host and its backups: docker run --rm ghcr.io/tedgett23/servicelater:0.7.0 secrets gen-key
+      # apart from this host and its backups: docker run --rm ghcr.io/tedgett23/servicelater:0.7.1 secrets gen-key
       SL_SECRETS_KEY: ${SL_SECRETS_KEY:?set in .env (servicelater secrets gen-key)}
       # Creates the first admin while there are no users. Remove both from the .env after signing in.
       SL_BOOTSTRAP_ADMIN_EMAIL: ${SL_BOOTSTRAP_ADMIN_EMAIL:-}

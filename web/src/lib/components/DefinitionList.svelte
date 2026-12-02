@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount, type Snippet } from 'svelte';
 	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import { listDefinitions, type DefinitionSummary } from '$lib/definitions';
 
 	/**
@@ -45,7 +46,9 @@
 			const res = await listDefinitions(kind);
 			items = res.items;
 			apps = res.apps;
-			app = apps.includes('core-itsm') ? 'core-itsm' : (apps[0] ?? '');
+			// ?app= comes from an app's page ("add one to this app").
+			const asked = page.url.searchParams.get('app') ?? '';
+			app = apps.includes(asked) ? asked : apps.includes('core-itsm') ? 'core-itsm' : (apps[0] ?? '');
 		} catch (e) {
 			error = e instanceof Error ? e.message : `Could not load the ${noun}s`;
 		} finally {

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
 	import { api, ApiError } from '$lib/api';
 	import { when } from '$lib/format';
 	import { instance } from '$lib/instance.svelte';
@@ -46,6 +47,29 @@
 	let approve = $state(false);
 	let removing = $state<string | null>(null);
 	let confirmText = $state('');
+
+	// A new app made here: a name and what it is for, then its page, where its manifest and definitions are made.
+	let making = $state(false);
+	let newName = $state('');
+	let newDescription = $state('');
+	async function make(e: SubmitEvent) {
+		e.preventDefault();
+		busy = true;
+		error = '';
+		problems = [];
+		try {
+			const made = await api<{ name: string }>('/api/v1/apps', {
+				method: 'POST',
+				body: { name: newName.trim(), description: newDescription.trim(), dependencies: [{ name: 'core-itsm', constraint: '>=0.1.0' }] }
+			});
+			ui.announce = `${made.name} made`;
+			await goto(`/admin/apps/${encodeURIComponent(made.name)}`);
+		} catch (err) {
+			fail(err, 'The app was not made');
+		} finally {
+			busy = false;
+		}
+	}
 
 	const canApprove = $derived(can(session.user, P.rolesManage));
 	const devInstance = $derived(instance.environment === 'development');
@@ -137,9 +161,10 @@
 <div class="page">
 	<h1>Apps</h1>
 	<p class="lede">
-		Apps add record types, lifecycles, forms, rules, workflows, catalog items and roles. Install or update one from its
-		<code>.zip</code> file (<code>servicelater app pack</code> makes one): you see what it changes before anything does. Changes made here in
-		the builders, and local files, stay with this instance when an app is updated.
+		Apps add record types, lifecycles, forms, rules, workflows, catalog items and roles. Make one here and build it in the editors, or
+		install or update one from its <code>.zip</code> file (<code>servicelater app pack</code> makes one, and an app's page downloads one): you
+		see what it changes before anything does. Changes made here in the editors, and local files, stay with this instance when an app is
+		updated.
 	</p>
 
 	{#if error}
@@ -150,11 +175,35 @@
 	{/if}
 
 	<div class="actions">
-		<label class="btn primary upload" class:disabled={busy}>
+		<button type="button" class="btn primary" disabled={busy} aria-expanded={making} onclick={() => (making = !making)}>New app</button>
+		<label class="btn upload" class:disabled={busy}>
 			Upload an app
 			<input type="file" accept=".zip,.swapp,application/zip" disabled={busy} onchange={choose} />
 		</label>
 	</div>
+
+	{#if making}
+		<form class="plan new" aria-label="New app" onsubmit={make}>
+			<div class="two">
+				<label class="field">
+					<span>Name</span>
+					<input bind:value={newName} required pattern="[a-z][a-z0-9\-]{'{'}1,62{'}'}" aria-describedby="new-app-hint" autocomplete="off" />
+				</label>
+				<label class="field">
+					<span>What it is for</span>
+					<input bind:value={newDescription} required maxlength="300" />
+				</label>
+			</div>
+			<p class="hint" id="new-app-hint">
+				Lowercase letters, digits and hyphens; fixed once made. It builds on core-itsm; its page sets the rest, and what you make for it in
+				the editors is kept with it.
+			</p>
+			<div class="row-actions">
+				<button class="btn primary" disabled={busy || !newName.trim() || !newDescription.trim()}>Make it</button>
+				<button class="btn" type="button" onclick={() => (making = false)}>Cancel</button>
+			</div>
+		</form>
+	{/if}
 
 	{#if plan}
 		<section class="plan" aria-label="What installing does">
@@ -207,7 +256,7 @@
 				{#each installed as a (a.name)}
 					<li>
 						<div class="what">
-							<strong>{a.name}</strong>
+							<a class="name" href="/admin/apps/{encodeURIComponent(a.name)}"><strong>{a.name}</strong></a>
 							<span class="version">{a.version}</span>
 							{#if a.first_party}<span class="tag">Comes with ServiceLater</span>{/if}
 							{#if a.local}<span class="tag local">{a.local} changed here</span>{/if}
@@ -335,6 +384,9 @@
 		gap: 0.5rem;
 	}
 	.actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem;
 		margin-bottom: 1rem;
 	}
 	.upload {
@@ -354,6 +406,28 @@
 	.upload:focus-within {
 		outline: 2px solid var(--blue);
 		outline-offset: 2px;
+	}
+	.new {
+		display: grid;
+		gap: 0.6rem;
+	}
+	.two {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+		gap: 0.75rem;
+	}
+	.new .hint {
+		margin: 0;
+		color: var(--ink-2);
+		font-size: 0.8125rem;
+	}
+	.name {
+		color: var(--ink);
+	}
+	@media (max-width: 40rem) {
+		.two {
+			grid-template-columns: 1fr;
+		}
 	}
 	.plan {
 		padding: 1rem;

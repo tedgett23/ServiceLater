@@ -23,7 +23,11 @@
 		canEdit,
 		permission,
 		blank = null,
-		form
+		path: itemPath = '',
+		convertPath = '',
+		about = '',
+		form,
+		after
 	}: {
 		kind: string;
 		app: string;
@@ -41,6 +45,14 @@
 		blank?: ((options: unknown) => T) | null;
 		/** The kind's form; `options` are what it offers that only the server knows (Definition.options). */
 		form: Snippet<[{ value: T; readonly: boolean; options: unknown }]>;
+		/** Where it is read, saved (PUT) and checked (/check), when not /definitions/{kind}/{app}/{name} (an app's manifest). */
+		path?: string;
+		/** Where the form's structure is written as YAML, when not /definitions/{kind}/convert. */
+		convertPath?: string;
+		/** The line under the heading, instead of where it comes from. */
+		about?: string;
+		/** More of the page, after the form (what an app defines). */
+		after?: Snippet;
 	} = $props();
 
 	let def = $state<Definition<T> | null>(null);
@@ -62,7 +74,7 @@
 	/** Bumped when the form must start again from value (loaded, saved, or read back from YAML). */
 	let version = $state(0);
 
-	const path = $derived(definitionPath(kind, app, name));
+	const path = $derived(itemPath || definitionPath(kind, app, name));
 	const isNew = $derived(!def);
 	const dirty = $derived(value !== null && (tab === 'form' ? JSON.stringify(value) !== saved : yaml !== savedYaml));
 	const problemsOf = (e: unknown) => (e instanceof ApiError ? ((e.body as { problems?: string[] } | undefined)?.problems ?? [e.message]) : [String(e)]);
@@ -122,7 +134,7 @@
 		error = '';
 		try {
 			if (next === 'yaml') {
-				yaml = (await api<{ yaml: string }>(`${definitionsPath(kind)}/convert`, { method: 'POST', body: { name, definition: $state.snapshot(value) } })).yaml;
+				yaml = (await api<{ yaml: string }>(convertPath || `${definitionsPath(kind)}/convert`, { method: 'POST', body: { name, definition: $state.snapshot(value) } })).yaml;
 				if (JSON.stringify(value) === saved) savedYaml = yaml; // only reformatted: nothing to save
 			} else {
 				const back = await api<{ definition: T }>(`${path}/check`, { method: 'POST', body: { yaml } });
@@ -181,7 +193,7 @@
 	<nav class="crumbs" aria-label="Breadcrumb">
 		<ol>
 			<li><a href={list.href}>{list.label}</a></li>
-			<li>{app}</li>
+			{#if app !== name}<li>{app}</li>{/if}
 			<li aria-current="page">{name}</li>
 		</ol>
 	</nav>
@@ -192,10 +204,12 @@
 			<div>
 				<h1>{title ? title(value) : name}</h1>
 				<p class="lede">
-					A {noun} of {app}.
-					{#if isNew}Not saved yet.{:else if def?.edited}{def.shipped ? 'Edited here' : 'Added here'}{def.edited_by ? ` by ${def.edited_by}` : ''}{def.edited_at
-							? ` on ${whenText(def.edited_at)}`
-							: ''}.{:else}As the app ships it.{/if}
+					{#if about}{about}{:else}
+						A {noun} of {app}.
+						{#if isNew}Not saved yet.{:else if def?.edited}{def.shipped ? 'Edited here' : 'Added here'}{def.edited_by ? ` by ${def.edited_by}` : ''}{def.edited_at
+								? ` on ${whenText(def.edited_at)}`
+								: ''}.{:else}As the app ships it.{/if}
+					{/if}
 				</p>
 			</div>
 			{#if canEdit}
@@ -252,6 +266,7 @@
 			{/if}
 		{/if}
 		{#if !canEdit}<p class="hint">Changing a {noun} needs the {permission} permission.</p>{/if}
+		{@render after?.()}
 	{/if}
 </div>
 

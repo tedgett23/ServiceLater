@@ -490,7 +490,7 @@
           "links": {
             "description": "The pages the section offers that the caller may open.",
             "items": {
-              "$ref": "#/components/schemas/SectionLink"
+              "$ref": "#/components/schemas/ApiSectionLink"
             },
             "type": "array"
           },
@@ -524,6 +524,22 @@
           "links",
           "order",
           "types"
+        ],
+        "type": "object"
+      },
+      "ApiSectionLink": {
+        "description": "A page a section offers.",
+        "properties": {
+          "href": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "href",
+          "label"
         ],
         "type": "object"
       },
@@ -646,6 +662,103 @@
         },
         "required": [
           "name",
+          "version"
+        ],
+        "type": "object"
+      },
+      "AppDefinition": {
+        "description": "One thing an app defines.",
+        "properties": {
+          "edited": {
+            "description": "Says this instance changed or added it (local files or the editors).",
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "edited",
+          "kind",
+          "name"
+        ],
+        "type": "object"
+      },
+      "AppDetail": {
+        "description": "An app with what it defines.",
+        "properties": {
+          "author": {
+            "type": "string"
+          },
+          "definitions": {
+            "description": "Counts what it defines; Local, how many of them carry this instance's changes (local files, or edits made in the builders).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "dependencies": {
+            "items": {
+              "$ref": "#/components/schemas/Dependency"
+            },
+            "type": "array"
+          },
+          "description": {
+            "type": "string"
+          },
+          "first_party": {
+            "description": "Apps ship with ServiceLater and are installed at every start: they are updated by upgrading ServiceLater, never from here.",
+            "type": "boolean"
+          },
+          "installed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "installed_by": {
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AppDefinition"
+            },
+            "type": "array"
+          },
+          "local": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "permissions": {
+            "description": "What the app's own actions may do (its async rules, workflows and run_as: app rules).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "author",
+          "definitions",
+          "dependencies",
+          "description",
+          "first_party",
+          "installed_at",
+          "installed_by",
+          "items",
+          "local",
+          "name",
+          "permissions",
+          "updated_at",
           "version"
         ],
         "type": "object"
@@ -840,6 +953,69 @@
           "form",
           "label",
           "name"
+        ],
+        "type": "object"
+      },
+      "AppsManifest": {
+        "properties": {
+          "ServiceLater_min_version": {
+            "type": "string"
+          },
+          "apiVersion": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "author": {
+            "type": "string"
+          },
+          "config": {
+            "items": {
+              "$ref": "#/components/schemas/ConfigItem"
+            },
+            "type": "array"
+          },
+          "dependencies": {
+            "items": {
+              "$ref": "#/components/schemas/Dependency"
+            },
+            "type": "array"
+          },
+          "description": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "permissions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "section": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NavSection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ServiceLater_min_version",
+          "apiVersion",
+          "author",
+          "config",
+          "dependencies",
+          "description",
+          "name",
+          "permissions",
+          "version"
         ],
         "type": "object"
       },
@@ -3247,6 +3423,25 @@
         },
         "type": "object"
       },
+      "ConfigItem": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "type"
+        ],
+        "type": "object"
+      },
       "Connection": {
         "properties": {
           "app": {
@@ -5522,6 +5717,97 @@
         ],
         "type": "object"
       },
+      "Manifest": {
+        "description": "An app's manifest as the definition editor reads it.",
+        "properties": {
+          "app": {
+            "type": "string"
+          },
+          "definition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AppsManifest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "edited": {
+            "description": "Never set: a manifest has no layers, and a change to it is the app's own.",
+            "type": "boolean"
+          },
+          "edited_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "first_party": {
+            "description": "Manifests come with ServiceLater and are read here, never changed.",
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "shipped": {
+            "type": "boolean"
+          },
+          "yaml": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "app",
+          "definition",
+          "edited",
+          "first_party",
+          "kind",
+          "label",
+          "name",
+          "path",
+          "shipped",
+          "yaml"
+        ],
+        "type": "object"
+      },
+      "ManifestCheck": {
+        "description": "A manifest that would save, and what saving it does.",
+        "properties": {
+          "definition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AppsManifest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/AppPlan"
+          }
+        },
+        "required": [
+          "definition",
+          "ok",
+          "plan"
+        ],
+        "type": "object"
+      },
       "Mask": {
         "properties": {
           "emails": {
@@ -5736,6 +6022,63 @@
           "name",
           "value"
         ],
+        "type": "object"
+      },
+      "NavSection": {
+        "properties": {
+          "hidden": {
+            "type": "boolean"
+          },
+          "icon": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/SectionLink"
+            },
+            "type": "array"
+          },
+          "new": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SectionLink"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "order": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "NewAppRequest": {
+        "description": "A new app.",
+        "properties": {
+          "author": {
+            "type": "string"
+          },
+          "dependencies": {
+            "description": "The apps it builds on, each with a version constraint (\"\u003e=0.1.0\").",
+            "items": {
+              "$ref": "#/components/schemas/Dependency"
+            },
+            "type": "array"
+          },
+          "description": {
+            "type": "string"
+          },
+          "name": {
+            "description": "How everything refers to it: lowercase letters, digits and hyphens.",
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "Notification": {
@@ -7830,12 +8173,14 @@
         "type": "object"
       },
       "SectionLink": {
-        "description": "A page a section offers.",
         "properties": {
           "href": {
             "type": "string"
           },
           "label": {
+            "type": "string"
+          },
+          "permission": {
             "type": "string"
           }
         },
@@ -11470,6 +11815,117 @@
         "x-permissions": [
           "apps:manage"
         ]
+      },
+      "post": {
+        "description": "(apps:manage) with {\"name\", \"description\", \"author\", \"dependencies\"}: make a new, empty app here. Its definitions are then made in the editors, and kept in its edit layer. 201 with the app.\n\nRequires the `apps:manage` permission.",
+        "operationId": "createApp",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewAppRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppDetail"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Create app",
+        "tags": [
+          "apps"
+        ],
+        "x-permissions": [
+          "apps:manage"
+        ]
       }
     },
     "/api/v1/apps/install": {
@@ -11596,6 +12052,97 @@
           }
         ],
         "summary": "Install app",
+        "tags": [
+          "apps"
+        ],
+        "x-permissions": [
+          "apps:manage"
+        ]
+      }
+    },
+    "/api/v1/apps/manifest/convert": {
+      "post": {
+        "description": "(apps:manage) with {\"name\", \"definition\"}: the app.yaml the form's manifest makes, without checking it.\n\nRequires the `apps:manage` permission.",
+        "operationId": "convertManifest",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DefinitionConvertRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "yaml": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "yaml"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Convert manifest",
         "tags": [
           "apps"
         ],
@@ -11825,6 +12372,603 @@
           }
         ],
         "summary": "Uninstall app",
+        "tags": [
+          "apps"
+        ],
+        "x-permissions": [
+          "apps:manage"
+        ]
+      },
+      "get": {
+        "description": "(apps:manage): an installed app and everything it defines.\n\nRequires the `apps:manage` permission.",
+        "operationId": "getApp",
+        "parameters": [
+          {
+            "description": "The app's name, such as incident-management.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get app",
+        "tags": [
+          "apps"
+        ],
+        "x-permissions": [
+          "apps:manage"
+        ]
+      }
+    },
+    "/api/v1/apps/{name}/download": {
+      "get": {
+        "description": "(apps:manage): the whole app as \u003cname\u003e-\u003cversion\u003e.zip, with this instance's changes (local files in the app and edits made here) folded into default/, as `app pack` would write it: to install on another instance, or to keep in a repository. Bump its version first when it replaces an installed one.\n\nRequires the `apps:manage` permission.",
+        "operationId": "downloadApp",
+        "parameters": [
+          {
+            "description": "The app's name, such as incident-management.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "206": {
+            "description": "Partial Content"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "problems": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "problems"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Download app",
+        "tags": [
+          "apps"
+        ],
+        "x-permissions": [
+          "apps:manage"
+        ]
+      }
+    },
+    "/api/v1/apps/{name}/manifest": {
+      "get": {
+        "description": "(apps:manage): an app's app.yaml, as the form shows it and as its file.\n\nRequires the `apps:manage` permission.",
+        "operationId": "getManifest",
+        "parameters": [
+          {
+            "description": "The app's name, such as incident-management.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Manifest"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get manifest",
+        "tags": [
+          "apps"
+        ],
+        "x-permissions": [
+          "apps:manage"
+        ]
+      },
+      "put": {
+        "description": "(apps:manage) with {\"definition\"} or {\"yaml\"}: change an app's app.yaml and install it at once. New permissions need roles:manage too. Uploading a new version of the app later replaces it, as with any file of the app. 422 with every problem.\n\nRequires the `apps:manage` permission.",
+        "operationId": "putManifest",
+        "parameters": [
+          {
+            "description": "The app's name, such as incident-management.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DefinitionSaveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Manifest"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Put manifest",
+        "tags": [
+          "apps"
+        ],
+        "x-permissions": [
+          "apps:manage"
+        ]
+      }
+    },
+    "/api/v1/apps/{name}/manifest/check": {
+      "post": {
+        "description": "(apps:manage) with {\"definition\"} or {\"yaml\"}: install the app with this app.yaml as a dry run, changing nothing. 200 with it and the plan (new permissions among it); 422 with every problem.\n\nRequires the `apps:manage` permission.",
+        "operationId": "checkManifest",
+        "parameters": [
+          {
+            "description": "The app's name, such as incident-management.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DefinitionSaveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManifestCheck"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Check manifest",
         "tags": [
           "apps"
         ],

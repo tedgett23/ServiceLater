@@ -402,6 +402,27 @@ script files (§6.7). Every other kind goes through **one generic editor**:
   `defKinds` entry (folder, permissions, label, options), the `definitions/kind` enum in `params_doc.go`
   (`TestTheDefinitionEditorCoversEveryEditableKind`), a form and two pages.
 
+### 4.8 Making apps here (built 2026-12-02)
+
+As in Splunk, an app can be made in the UI and taken elsewhere as a file. Admin → Apps → **New app** (`POST /apps`,
+apps:manage: a name, what it is for; it builds on core-itsm) installs an app that is an `app.yaml` alone, version
+0.1.0 (`apps.NewApp`). Its page, `/admin/apps/{name}`, is the definition editor's shell over its manifest
+(`GET|PUT /apps/{name}/manifest`, `POST .../check` a dry-run install with its plan, `POST /apps/manifest/convert`;
+`ManifestForm.svelte`: version, author, minimum ServiceLater, dependencies, permissions with the role editor's
+`PermissionPicker`, a navigation section with the catalog's `IconPicker`, config), and lists what it defines
+(`GET /apps/{name}`), each linked to its editor and with "+ Add" opening a kind's list with the app chosen
+(`lib/appKinds.ts`, `?app=`). A manifest change reinstalls the app from its kept files (`app_files`) with the new
+`app.yaml`; new permissions are approved when the saver holds roles:manage; an app cannot be renamed; apps that come
+with ServiceLater are shown, not changed. Uploading a new version of an app later replaces its manifest like its other
+files.
+
+**Download** (`GET /apps/{name}/download`) is the app as one shipped layer: its `local/` files and studio edits folded
+into `default/` (`Bundle.Packaged`: YAML merged as the layers merge, `override: replace` dropped, scripts replaced),
+checked and written as `<name>-<version>.zip` by `apps.PackBundle`, the same writer as `servicelater app pack`. The
+instance's own `SL_APPS_LOCAL_DIR` stays out. Raise the version before installing it over an older one elsewhere.
+MCP: `list_apps`, `get_app`, `create_app`, `get_app_manifest`, `check_app_manifest`, `save_app_manifest`.
+Tests: `internal/apps/app_package_test.go`, `internal/api/app_maker_test.go`, e2e `app-maker.spec.ts`.
+
 ## 5. Expressions (CEL)
 
 Used wherever an app needs a condition or a computed value: transition guards, rule filters, `set` values, form

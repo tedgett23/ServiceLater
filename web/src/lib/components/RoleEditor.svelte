@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { api, ApiError } from '$lib/api';
+	import PermissionPicker from '$lib/components/PermissionPicker.svelte';
 	import type { PermissionInfo, RoleInfo } from '$lib/types';
 
 	/**
@@ -23,8 +24,7 @@
 	// svelte-ignore state_referenced_locally
 	let description = $state(role?.description ?? '');
 	// svelte-ignore state_referenced_locally
-	let chosen = $state(new Set<string>(role?.permissions ?? []));
-	let filter = $state('');
+	let chosen = $state<string[]>(role?.permissions ?? []);
 	let problems = $state<string[]>([]);
 	let saving = $state(false);
 	let nameTouched = $state(false);
@@ -40,27 +40,12 @@
 				.slice(0, 63);
 	});
 
-	const groups = $derived.by(() => {
-		const f = filter.trim().toLowerCase();
-		const shown = catalog.filter((p) => !f || p.name.includes(f) || p.description.toLowerCase().includes(f));
-		return [
-			{ label: 'Records', items: shown.filter((p) => p.name.startsWith('records:')) },
-			{ label: 'Everything else', items: shown.filter((p) => !p.name.startsWith('records:')) }
-		].filter((g) => g.items.length);
-	});
-	function toggle(p: string, on: boolean) {
-		const next = new Set(chosen);
-		if (on) next.add(p);
-		else next.delete(p);
-		chosen = next;
-	}
-
 	async function save(e: SubmitEvent) {
 		e.preventDefault();
 		saving = true;
 		problems = [];
 		try {
-			const body: Record<string, unknown> = { label, description, permissions: [...chosen] };
+			const body: Record<string, unknown> = { label, description, permissions: chosen };
 			if (!role) body.app = app;
 			onsaved(await api<RoleInfo>(`/api/v1/roles/${encodeURIComponent(name)}`, { method: 'PUT', body }));
 		} catch (err) {
@@ -104,24 +89,9 @@
 		<span>Description</span>
 		<textarea bind:value={description} rows="2" maxlength="1000"></textarea>
 	</label>
-	<fieldset>
-		<legend>What it allows <span class="count">{chosen.size} chosen</span></legend>
-		<label class="sr-only" for="perm-filter">Find a permission</label>
-		<input id="perm-filter" type="search" bind:value={filter} placeholder="Find a permission…" />
-		<div class="perms">
-			{#each groups as g (g.label)}
-				<h3>{g.label}</h3>
-				{#each g.items as p (p.name)}
-					<label class="perm">
-						<input type="checkbox" checked={chosen.has(p.name)} onchange={(e) => toggle(p.name, e.currentTarget.checked)} />
-						<span><code>{p.name}</code> <span class="desc">{p.description}</span></span>
-					</label>
-				{/each}
-			{/each}
-		</div>
-	</fieldset>
+	<PermissionPicker bind:chosen {catalog} />
 	<div class="row">
-		<button type="submit" class="btn primary" disabled={saving || !label.trim() || !chosen.size}>{saving ? 'Saving…' : 'Save role'}</button>
+		<button type="submit" class="btn primary" disabled={saving || !label.trim() || !chosen.length}>{saving ? 'Saving…' : 'Save role'}</button>
 		<button type="button" class="btn" onclick={oncancel}>Cancel</button>
 	</div>
 </form>
@@ -144,48 +114,10 @@
 		font-weight: 600;
 		font-size: 0.875rem;
 	}
-	.hint,
-	.count {
+	.hint {
 		color: var(--ink-2);
 		font-size: 0.8rem;
 		font-weight: 400;
-	}
-	fieldset {
-		border: 1px solid var(--rule);
-		border-radius: var(--radius);
-		padding: 0.6rem 0.75rem 0.75rem;
-		display: grid;
-		gap: 0.5rem;
-		min-width: 0;
-	}
-	legend {
-		font-weight: 600;
-		font-size: 0.875rem;
-		padding: 0 0.25rem;
-	}
-	.perms {
-		max-height: 22rem;
-		overflow-y: auto;
-		display: grid;
-		gap: 0.15rem;
-	}
-	h3 {
-		margin: 0.5rem 0 0.15rem;
-		font-size: 0.75rem;
-		color: var(--ink-2);
-	}
-	.perm {
-		display: flex;
-		align-items: flex-start;
-		gap: 0.5rem;
-		font-size: 0.85rem;
-		padding: 0.2rem 0;
-	}
-	.perm code {
-		font-size: 0.78rem;
-	}
-	.desc {
-		color: var(--ink-2);
 	}
 	.problems {
 		padding: 0.55rem 0.75rem;

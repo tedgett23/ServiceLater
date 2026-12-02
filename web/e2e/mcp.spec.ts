@@ -26,7 +26,7 @@ test('an admin turns MCP on, and an agent with a key connects', async ({ browser
 		await page.goto('/admin');
 		await page.getByRole('navigation', { name: 'Admin' }).getByRole('link', { name: 'MCP' }).click();
 		await expect(page.getByRole('heading', { level: 1, name: 'MCP' })).toBeVisible();
-		await expect(page.getByRole('table', { name: 'Changing' }).getByText('save_rule')).toBeVisible();
+		await expect(page.getByRole('table', { name: 'Changing' }).getByText('save_rule', { exact: true })).toBeVisible();
 		await expect(page.getByLabel('Command for Claude Code')).toContainText('/mcp --header "Authorization: Bearer slk_…"');
 
 		if (!before.enabled) expect((await rpc('tools/list')).status()).toBe(404); // off: as if it were not there
