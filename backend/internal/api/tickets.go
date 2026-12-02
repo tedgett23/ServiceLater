@@ -76,6 +76,11 @@ type ticketDTO struct {
 	FieldStates map[string]apps.FieldState `json:"field_states,omitempty"`
 	// CIs are the configuration items linked to it (single-ticket responses, for those who may read the CMDB).
 	CIs []ciSummaryDTO `json:"cis,omitempty"`
+	// CanUpdate says the reader may change it: records:update for its type, or a work share of it (single-ticket
+	// responses).
+	CanUpdate bool `json:"can_update,omitempty"`
+	// Shares are the groups it is shared with (single-ticket responses).
+	Shares []shareDTO `json:"shares,omitempty"`
 	// RefLabels are the names to show for its reference fields' values, by id: a person's, a group's, a table row's.
 	// One that no longer exists is missing.
 	RefLabels map[string]string `json:"ref_labels,omitempty"`
@@ -159,9 +164,16 @@ func summaryOf(t dbgen.Task, reference string, assignee, group pgtype.Text) chil
 // detail adds what a single-ticket response carries beyond the ticket: the moves, field states, linked items and the
 // SLA clocks.
 func (h *handlers) detail(ctx context.Context, q *dbgen.Queries, p auth.Principal, out *ticketDTO) error {
+	works, err := worksOn(ctx, q, p, out.ID, out.Type)
+	if err != nil {
+		return err
+	}
+	out.CanUpdate = works
+	if out.Shares, err = sharesOf(ctx, q, out.ID); err != nil {
+		return err
+	}
 	out.Moves = h.movesFor(ctx, q, p, *out)
 	out.FieldStates = h.svc.FieldStates(ctx, q, actorOf(p), out.Ticket)
-	var err error
 	if out.RefLabels, err = records.ReferenceLabels(ctx, q, h.apps.FormOf(out.Type, out.CatalogItem).Fields, out.Fields); err != nil {
 		return err
 	}
@@ -169,10 +181,10 @@ func (h *handlers) detail(ctx context.Context, q *dbgen.Queries, p auth.Principa
 	if out.Articles, err = articlesOf(ctx, q, out.ID); err != nil {
 		return err
 	}
-	if out.Attachments, err = attachmentsOf(ctx, q, p, out.ID, out.Type); err != nil {
+	if out.Attachments, err = attachmentsOf(ctx, q, p, out.ID, works); err != nil {
 		return err
 	}
-	out.CanAttach = out.RequesterID == p.UserID || p.Perms.CanRecord(authz.Update, out.Type)
+	out.CanAttach = out.RequesterID == p.UserID || works
 	if out.Tasks, err = childTasks(ctx, q, out.ID); err != nil {
 		return err
 	}
@@ -322,6 +334,9 @@ func (h *handlers) listTickets(w http.ResponseWriter, r *http.Request) {
 	qs := r.URL.Query()
 	var args ticketFilter
 	args.Limit, args.Offset = defaultLimit, 0
+	if p, _ := auth.PrincipalFrom(r.Context()); !p.Perms.CanRecordAny(authz.Read) {
+		args.OwnOrShared = true
+	}
 	if match, msg := fieldFilter(qs); msg != "" {
 		writeError(w, http.StatusBadRequest, msg)
 		return

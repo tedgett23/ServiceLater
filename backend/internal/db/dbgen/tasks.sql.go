@@ -1395,7 +1395,9 @@ func (q *Queries) SuggestRecords(ctx context.Context, arg SuggestRecordsParams) 
 
 const taskAudience = `-- name: TaskAudience :one
 SELECT COALESCE(g.restricted, false)::bool AS restricted, t.assignee_id,
-       COALESCE(ARRAY(SELECT m.user_id FROM group_members m WHERE m.group_id = g.id), '{}')::uuid[] AS members
+       COALESCE(ARRAY(SELECT m.user_id FROM group_members m WHERE m.group_id = g.id), '{}')::uuid[] AS members,
+       COALESCE(ARRAY(SELECT DISTINCT m.user_id FROM task_shares s JOIN group_members m ON m.group_id = s.group_id
+                      WHERE s.task_id = t.id), '{}')::uuid[] AS shared_with
 FROM tasks t LEFT JOIN groups g ON g.id = t.assignment_group_id
 WHERE t.id = $1
 `
@@ -1404,6 +1406,7 @@ type TaskAudienceRow struct {
 	Restricted bool          `json:"restricted"`
 	AssigneeID uuid.NullUUID `json:"assignee_id"`
 	Members    []uuid.UUID   `json:"members"`
+	SharedWith []uuid.UUID   `json:"shared_with"`
 }
 
 // Who may hear that a record changed, when it is routed to a restricted group (read by the realtime hub as the
@@ -1412,7 +1415,12 @@ type TaskAudienceRow struct {
 func (q *Queries) TaskAudience(ctx context.Context, id uuid.UUID) (TaskAudienceRow, error) {
 	row := q.db.QueryRow(ctx, taskAudience, id)
 	var i TaskAudienceRow
-	err := row.Scan(&i.Restricted, &i.AssigneeID, &i.Members)
+	err := row.Scan(
+		&i.Restricted,
+		&i.AssigneeID,
+		&i.Members,
+		&i.SharedWith,
+	)
 	return i, err
 }
 

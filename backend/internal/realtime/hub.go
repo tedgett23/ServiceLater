@@ -226,11 +226,14 @@ func visibleTo(c *client, recordType string, requester uuid.UUID) bool {
 type Audience struct {
 	Restricted bool
 	Allowed    map[uuid.UUID]bool // the group's members and the assignee
+	// Shared are the members of the groups the record is shared with: they hear of it whatever they may read.
+	Shared map[uuid.UUID]bool
 }
 
-// recordAudience is visibleTo plus restricted groups, mirroring tasks_select (app_sees_task): a record routed to a
-// restricted group is heard of only by its requester and, among those who may read its type, the group's members,
-// its assignee and those who hold restricted:read. If the audience cannot be looked up, only the requester hears.
+// recordAudience is visibleTo plus restricted groups and shares, mirroring tasks_select (app_sees_task): a record
+// routed to a restricted group is heard of only by its requester and, among those who may read its type, the group's
+// members, its assignee and those who hold restricted:read; members of the groups it is shared with always hear. If
+// the audience cannot be looked up, only the requester hears.
 func (h *Hub) recordAudience(taskID uuid.UUID, recordType string, requester uuid.UUID) func(*client) bool {
 	base := func(c *client) bool { return visibleTo(c, recordType, requester) }
 	if h.Audience == nil {
@@ -244,10 +247,10 @@ func (h *Hub) recordAudience(taskID uuid.UUID, recordType string, requester uuid
 		return func(c *client) bool { return c.userID == requester }
 	}
 	if !a.Restricted {
-		return base
+		return func(c *client) bool { return base(c) || a.Shared[c.userID] }
 	}
 	return func(c *client) bool {
-		return c.userID == requester ||
+		return c.userID == requester || a.Shared[c.userID] ||
 			(c.perms.CanRecord(authz.Read, recordType) && (a.Allowed[c.userID] || c.perms.Has(authz.RestrictedRead)))
 	}
 }
@@ -343,8 +346,17 @@ func AudienceFrom(pool *pgxpool.Pool) func(context.Context, uuid.UUID) (Audience
 			if errors.Is(err, pgx.ErrNoRows) {
 				return nil // gone (deleted): nothing to hide
 			}
-			if err != nil || !row.Restricted {
+			if err != nil {
 				return err
+			}
+			if len(row.SharedWith) > 0 {
+				out.Shared = map[uuid.UUID]bool{}
+				for _, m := range row.SharedWith {
+					out.Shared[m] = true
+				}
+			}
+			if !row.Restricted {
+				return nil
 			}
 			out.Restricted = true
 			out.Allowed = map[uuid.UUID]bool{}

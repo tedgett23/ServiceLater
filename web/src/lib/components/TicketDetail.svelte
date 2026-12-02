@@ -29,6 +29,7 @@
 	import MentionInput from './MentionInput.svelte';
 	import { keptMentions, mentionParts } from '$lib/mentions';
 	import { ui } from '$lib/ui.svelte';
+	import RecordShares from './RecordShares.svelte';
 
 	let props: { ticket: Ticket; comments: Comment[]; loadedAt?: number } = $props();
 
@@ -39,7 +40,10 @@
 	let inflight = $state(0); // local edits awaiting the server; live refetches wait so they can't undo them, and actions pause
 	let stale = false; // a live update arrived while an edit was in flight: refetch as soon as the edit settles
 
-	const canEdit = $derived(canRecord(session.user, 'update', ticket.type));
+	// Working it: records:update for its type, or a work share of it (the server says which, as can_update). Linking
+	// items, articles and problems, routing it, sharing it and picking any assignee stay with those who work the type.
+	const worksType = $derived(canRecord(session.user, 'update', ticket.type));
+	const canEdit = $derived(ticket.can_update ?? worksType);
 	const canDelete = $derived(canRecord(session.user, 'delete', ticket.type));
 
 	// Comments: its author corrects one (marked edited); comments:delete removes one.
@@ -115,14 +119,14 @@
 	}
 
 	$effect(() => {
-		if (canEdit) {
+		if (worksType) {
 			void staff.ensure(ticket.type);
 			void groups.ensure();
 		}
 	});
 	$effect(() => {
 		const g = ticket.assignment_group_id;
-		if (canEdit && g) void groups.ensureMembers(g);
+		if (worksType && g) void groups.ensureMembers(g);
 	});
 
 	// Who may be assigned: the group's members when the ticket has a group (the server refuses anyone else), else any
@@ -397,18 +401,18 @@
 			<RequestTasks {ticket} onadded={() => void reloadTicket()} />
 
 			<!-- Incidents and the problem behind them: an incident's problem, or a problem's incidents. -->
-			<ProblemLinks {ticket} {canEdit} onchange={(saved) => (ticket = saved)} />
+			<ProblemLinks {ticket} canEdit={worksType} onchange={(saved) => (ticket = saved)} />
 
 			<!-- Files: everyone who sees the record downloads them; its requester and staff attach more. -->
 			<TicketAttachments {ticket} onchange={(attachments) => (ticket = { ...ticket, attachments })} />
 
 			<!-- The configuration items it is about, for those who read the CMDB (the server sends cis only to them). -->
 			{#if can(session.user, P.cmdbRead)}
-				<AffectedItems {ticket} {canEdit} onchange={(cis) => (ticket = { ...ticket, cis })} />
+				<AffectedItems {ticket} canEdit={worksType} onchange={(cis) => (ticket = { ...ticket, cis })} />
 			{/if}
 
 			<!-- Knowledge articles that answer it: the requester reads the ones meant for them. -->
-			<TicketArticles {ticket} {canEdit} onchange={(articles) => (ticket = { ...ticket, articles })} />
+			<TicketArticles {ticket} canEdit={worksType} onchange={(articles) => (ticket = { ...ticket, articles })} />
 		</div>
 
 		<section class="activity" aria-labelledby="activity-h">
@@ -571,11 +575,11 @@
 					</dd>
 				</div>
 
-				{#if canEdit || ticket.assignment_group_name}
+				{#if worksType || ticket.assignment_group_name}
 					<div>
 						<dt>Assignment group</dt>
 						<dd>
-							{#if canEdit}
+							{#if worksType}
 								<select class="select" value={ticket.assignment_group_id ?? ''} onchange={(e) => route(e.currentTarget.value || null)} aria-label="Assignment group">
 									<option value="">No group</option>
 									{#if ticket.assignment_group_id && !groups.list.some((g) => g.id === ticket.assignment_group_id)}
@@ -593,7 +597,7 @@
 				<div>
 					<dt>Assigned to</dt>
 					<dd>
-						{#if canEdit}
+						{#if worksType}
 							<select class="select" value={ticket.assignee_id ?? ''} onchange={(e) => assign(e.currentTarget.value || null)} aria-label="Assignee">
 								<option value="">Unassigned</option>
 								{#each assignable as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
@@ -607,9 +611,19 @@
 							{:else}
 								Not assigned yet
 							{/if}
+							{#if canEdit && ticket.assignee_id !== session.user?.id}
+								<button class="btn quiet-btn" onclick={() => assign(session.user!.id)}>Assign to me</button>
+							{/if}
 						{/if}
 					</dd>
 				</div>
+
+				{#if ticket.shares?.length || worksType}
+					<div>
+						<dt>Shared with</dt>
+						<dd><RecordShares {ticket} canShare={worksType} onchange={(shares) => (ticket = { ...ticket, shares })} /></dd>
+					</div>
+				{/if}
 
 				<div>
 					<dt>Requested by</dt>

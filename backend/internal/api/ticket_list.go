@@ -43,6 +43,9 @@ type ticketFilter struct {
 	Fields []byte
 	// Ids limits the list to these records (QUERY /tickets found them).
 	Ids []uuid.UUID
+	// OwnOrShared limits it to the caller's own records and those shared with a group they are in: everything
+	// someone who reads no type may see (RLS still decides), found by index instead of judging every record.
+	OwnOrShared bool
 	// Sort is one of listSort's names; SortField the extra field for "field".
 	Sort      string
 	SortDesc  bool
@@ -115,6 +118,10 @@ func ticketIDQuery(f ticketFilter) (string, pgx.NamedArgs) {
 	}
 	if f.OpenOnly {
 		add("t.state_category IN ('open', 'waiting')", "", nil)
+	}
+	if f.OwnOrShared {
+		add(`(t.requester_id = app_current_user_id() OR t.id = ANY(ARRAY(SELECT s.task_id FROM task_shares s
+			WHERE s.group_id = ANY(string_to_array(trim(both ',' FROM coalesce(current_setting('app.share_groups', true), '')), ',')::uuid[]))))`, "", nil)
 	}
 	if f.Unassigned {
 		add("t.assignee_id IS NULL", "", nil)

@@ -8745,6 +8745,37 @@
         ],
         "type": "object"
       },
+      "Share": {
+        "description": "One group a record is shared with.",
+        "properties": {
+          "access": {
+            "description": "Read (see it, comment publicly) or work (also change it, move it, be assigned it).",
+            "enum": [
+              "read",
+              "work"
+            ],
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "group_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "group_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "access",
+          "created_at",
+          "group_id",
+          "group_name"
+        ],
+        "type": "object"
+      },
       "SignInOptions": {
         "description": "What the sign-in page offers.",
         "properties": {
@@ -10288,6 +10319,10 @@
             "description": "Says the reader may attach files to it (single-ticket responses).",
             "type": "boolean"
           },
+          "can_update": {
+            "description": "Says the reader may change it: records:update for its type, or a work share of it (single-ticket responses).",
+            "type": "boolean"
+          },
           "catalog_item": {
             "type": "string"
           },
@@ -10424,6 +10459,13 @@
           "routed_away": {
             "description": "Set on the response to a save that took the record out of the caller's sight: it now belongs to a restricted group they are not in. This response is the last they see of it.",
             "type": "boolean"
+          },
+          "shares": {
+            "description": "The groups it is shared with (single-ticket responses).",
+            "items": {
+              "$ref": "#/components/schemas/Share"
+            },
+            "type": "array"
           },
           "sla_breached": {
             "type": "boolean"
@@ -37231,7 +37273,7 @@
         ]
       },
       "patch": {
-        "description": "Fields that are absent are left alone; \"assignee_id\": null unassigns and \"assignment_group_id\": null takes the ticket out of its group. Moving a ticket to a group its assignee is not in also unassigns it; naming an assignee outside the group is refused.\n\nRequires the `records:update:\u003ctype\u003e` permission.",
+        "description": "Fields that are absent are left alone; \"assignee_id\": null unassigns and \"assignment_group_id\": null takes the ticket out of its group. Moving a ticket to a group its assignee is not in also unassigns it; naming an assignee outside the group is refused.",
         "operationId": "updateTicket",
         "parameters": [
           {
@@ -37420,9 +37462,6 @@
         "summary": "Update ticket",
         "tags": [
           "tickets"
-        ],
-        "x-permissions": [
-          "records:update:\u003ctype\u003e"
         ]
       }
     },
@@ -38983,6 +39022,398 @@
         ]
       }
     },
+    "/api/v1/tickets/{id}/shares": {
+      "get": {
+        "description": "(signed in, for anyone who sees the record): the groups it is shared with.",
+        "operationId": "listShares",
+        "parameters": [
+          {
+            "description": "The record's id, or its reference such as INC42 (a bare number is an incident).",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "$ref": "#/components/schemas/Share"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List shares",
+        "tags": [
+          "tickets"
+        ]
+      }
+    },
+    "/api/v1/tickets/{id}/shares/{groupId}": {
+      "delete": {
+        "description": "(records:update for the record's type): stop sharing it with a group.\n\nRequires the `records:update:\u003ctype\u003e` permission.",
+        "operationId": "unshareTicket",
+        "parameters": [
+          {
+            "description": "The record's id, or its reference such as INC42 (a bare number is an incident).",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The group's id (GET /groups lists them).",
+            "in": "path",
+            "name": "groupId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Unshare ticket",
+        "tags": [
+          "tickets"
+        ],
+        "x-permissions": [
+          "records:update:\u003ctype\u003e"
+        ]
+      },
+      "put": {
+        "description": "(records:update for the record's type) with {\"access\": \"read\"|\"work\"}: share the record with a group, or change how; the shares now.\n\nRequires the `records:update:\u003ctype\u003e` permission.",
+        "operationId": "shareTicket",
+        "parameters": [
+          {
+            "description": "The record's id, or its reference such as INC42 (a bare number is an incident).",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The group's id (GET /groups lists them).",
+            "in": "path",
+            "name": "groupId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "access": {
+                    "description": "Read (see it, comment publicly) or work (also change it, move it, be assigned it).",
+                    "enum": [
+                      "read",
+                      "work"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "$ref": "#/components/schemas/Share"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Share ticket",
+        "tags": [
+          "tickets"
+        ],
+        "x-permissions": [
+          "records:update:\u003ctype\u003e"
+        ]
+      }
+    },
     "/api/v1/tickets/{id}/suggestions": {
       "get": {
         "description": "Records that look related to this one and are not linked to it yet. For an incident not linked to a problem, the open problems that may be behind it; for a problem, the open incidents not linked to any problem that it may explain. A record looks related when its title is alike, or it is linked to one of the same configuration items, which counts for more. Other types get none. Only what the caller may see is suggested.",
@@ -39107,7 +39538,7 @@
     },
     "/api/v1/tickets/{id}/transitions": {
       "post": {
-        "description": "With {\"to\": \"\u003cstatus\u003e\"}.\n\nRequires the `records:update:\u003ctype\u003e` permission.",
+        "description": "With {\"to\": \"\u003cstatus\u003e\"}.",
         "operationId": "transitionTicket",
         "parameters": [
           {
@@ -39236,9 +39667,6 @@
         "summary": "Transition ticket",
         "tags": [
           "tickets"
-        ],
-        "x-permissions": [
-          "records:update:\u003ctype\u003e"
         ]
       }
     },

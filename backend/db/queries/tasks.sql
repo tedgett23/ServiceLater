@@ -318,7 +318,9 @@ WHERE tt.retired_at IS NULL AND t.state_category IN ('open', 'waiting')
 -- needed then.
 -- name: TaskAudience :one
 SELECT COALESCE(g.restricted, false)::bool AS restricted, t.assignee_id,
-       COALESCE(ARRAY(SELECT m.user_id FROM group_members m WHERE m.group_id = g.id), '{}')::uuid[] AS members
+       COALESCE(ARRAY(SELECT m.user_id FROM group_members m WHERE m.group_id = g.id), '{}')::uuid[] AS members,
+       COALESCE(ARRAY(SELECT DISTINCT m.user_id FROM task_shares s JOIN group_members m ON m.group_id = s.group_id
+                      WHERE s.task_id = t.id), '{}')::uuid[] AS shared_with
 FROM tasks t LEFT JOIN groups g ON g.id = t.assignment_group_id
 WHERE t.id = $1;
 

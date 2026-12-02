@@ -21,6 +21,7 @@ import (
 	"github.com/servicelater/servicelater/backend/internal/authz"
 	"github.com/servicelater/servicelater/backend/internal/db"
 	"github.com/servicelater/servicelater/backend/internal/db/dbgen"
+	"github.com/servicelater/servicelater/backend/internal/records"
 	"github.com/servicelater/servicelater/backend/internal/settings"
 	"github.com/servicelater/servicelater/backend/internal/storage"
 )
@@ -72,23 +73,30 @@ func rowAttachment(a dbgen.GetAttachmentRow) dbgen.Attachment {
 		Key: a.Key, UploadID: a.UploadID, PartSize: a.PartSize, Status: a.Status, CreatedBy: a.CreatedBy, CreatedAt: a.CreatedAt, ReadyAt: a.ReadyAt}
 }
 
-func canDeleteAttachment(p auth.Principal, createdBy uuid.UUID, recordType string) bool {
-	return createdBy == p.UserID || p.Perms.CanRecord(authz.Update, recordType)
+// canDeleteAttachment: the uploader, or whoever works the record (works: records:update for its type or a work
+// share of it, from worksOn).
+func canDeleteAttachment(p auth.Principal, createdBy uuid.UUID, works bool) bool {
+	return createdBy == p.UserID || works
 }
 
-// canAttach says whether the reader may attach files to a record: its requester, or whoever may update it.
-func canAttach(p auth.Principal, t dbgen.Task) bool {
-	return t.RequesterID == p.UserID || p.Perms.CanRecord(authz.Update, t.Type)
+// canAttach says whether the reader may attach files to a record: its requester, or whoever works it.
+func canAttach(p auth.Principal, t dbgen.Task, works bool) bool {
+	return t.RequesterID == p.UserID || works
+}
+
+// worksOn reports whether the caller may change a record: records:update for its type, or a work share of it.
+func worksOn(ctx context.Context, q *dbgen.Queries, p auth.Principal, id uuid.UUID, recordType string) (bool, error) {
+	return records.WorksBy(ctx, q, actorOf(p), id, recordType)
 }
 
 // attachmentsOf are a record's finished attachments.
-func attachmentsOf(ctx context.Context, q *dbgen.Queries, p auth.Principal, taskID uuid.UUID, recordType string) ([]attachmentDTO, error) {
+func attachmentsOf(ctx context.Context, q *dbgen.Queries, p auth.Principal, taskID uuid.UUID, works bool) ([]attachmentDTO, error) {
 	rows, err := q.ListTaskAttachments(ctx, taskID)
 	out := make([]attachmentDTO, 0, len(rows))
 	for _, a := range rows {
 		out = append(out, toAttachment(dbgen.Attachment{ID: a.ID, TaskID: a.TaskID, Filename: a.Filename, ContentType: a.ContentType,
 			Size: a.Size, Status: a.Status, CreatedBy: a.CreatedBy, CreatedAt: a.CreatedAt, ReadyAt: a.ReadyAt}, a.CreatedByName,
-			canDeleteAttachment(p, a.CreatedBy, recordType)))
+			canDeleteAttachment(p, a.CreatedBy, works)))
 	}
 	return out, err
 }
@@ -193,7 +201,11 @@ func (h *handlers) createAttachment(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		if !canAttach(p, t) {
+		works, err := worksOn(r.Context(), q, p, t.ID, t.Type)
+		if err != nil {
+			return err
+		}
+		if !canAttach(p, t, works) {
 			return forbidden(fmt.Sprintf("attaching files to it needs %s, or being its requester", authz.Record(authz.Update, t.Type)))
 		}
 		if serr != nil {
@@ -569,7 +581,11 @@ func (h *handlers) deleteAttachment(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		if !canDeleteAttachment(p, a.CreatedBy, t.Type) {
+		works, err := worksOn(r.Context(), q, p, t.ID, t.Type)
+		if err != nil {
+			return err
+		}
+		if !canDeleteAttachment(p, a.CreatedBy, works) {
 			return forbidden(fmt.Sprintf("removing a file someone else attached needs %s", authz.Record(authz.Update, t.Type)))
 		}
 		if n, err := q.DeleteAttachment(r.Context(), id); err != nil {

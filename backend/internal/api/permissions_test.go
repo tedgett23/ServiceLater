@@ -144,7 +144,8 @@ func TestARoleGrantedToAGroupGivesItsMembersAccess(t *testing.T) {
 
 	expect(t, admin.do(h, "DELETE", "/api/v1/groups/"+g.ID+"/members/"+lena.id, ""), 204, "leaving the group")
 	expect(t, lena.do(h, "GET", "/api/v1/tickets/"+theirs.ID, ""), 404, "after leaving the group")
-	if w := lena.do(h, "PATCH", "/api/v1/tickets/"+theirs.ID, `{"priority":1}`); w.Code != 403 {
+	// Changing is checked per record (a work share may allow it), so a record she can no longer see is not there.
+	if w := lena.do(h, "PATCH", "/api/v1/tickets/"+theirs.ID, `{"priority":1}`); w.Code != 404 {
 		t.Errorf("editing after leaving: %d %s", w.Code, strings.TrimSpace(w.Body.String()))
 	}
 }

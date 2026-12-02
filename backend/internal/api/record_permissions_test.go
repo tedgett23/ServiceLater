@@ -86,7 +86,7 @@ func TestRecordPermissionsAreScopedByType(t *testing.T) {
 		"records:update:incident", "the change desk editing an incident it can read")
 	refusal(t, chris.do(h, "POST", "/api/v1/tickets/"+incident.ID+"/transitions", `{"to":"in_progress"}`), 403,
 		"records:update:incident", "the change desk moving an incident")
-	refusal(t, lena.do(h, "PATCH", "/api/v1/tickets/"+incident.ID, `{"priority":2}`), 403, "forbidden",
+	refusal(t, lena.do(h, "PATCH", "/api/v1/tickets/"+incident.ID, `{"priority":2}`), 403, "records:update:incident",
 		"an end user editing their own ticket")
 
 	// Assigning: only someone who works the type.

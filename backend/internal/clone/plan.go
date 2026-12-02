@@ -190,9 +190,11 @@ var policies = map[string]policy{
 	}},
 	// A mention comes with its comment, if the person mentioned comes too (it never brings anyone).
 	"task_comment_mentions": {where: func(p Profile) string { return commentKept(p, "comment_id") + " AND " + user("user_id") }},
-	"task_cis":              {where: func(Profile) string { return task("task_id") }, cols: cols("created_by", clearUser("created_by"))},
-	"task_articles":         {where: func(Profile) string { return task("task_id") }, cols: cols("created_by", clearUser("created_by"))},
-	"task_slas":             {where: func(Profile) string { return task("task_id") }},
+	// Shares go with their records (groups always travel).
+	"task_shares":   {where: func(Profile) string { return task("task_id") }, cols: cols("created_by", clearUser("created_by"))},
+	"task_cis":      {where: func(Profile) string { return task("task_id") }, cols: cols("created_by", clearUser("created_by"))},
+	"task_articles": {where: func(Profile) string { return task("task_id") }, cols: cols("created_by", clearUser("created_by"))},
+	"task_slas":     {where: func(Profile) string { return task("task_id") }},
 	"attachments": {where: func(p Profile) string {
 		if p.Attachments == AttachmentsNone {
 			return "false"

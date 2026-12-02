@@ -265,10 +265,15 @@ func NewRouter(d Deps) http.Handler {
 					r.Post("/comments", h.createComment)
 					r.Patch("/comments/{commentId}", h.editComment)
 					r.With(auth.RequirePermission(authz.CommentsDelete)).Delete("/comments/{commentId}", h.deleteComment)
-					r.With(auth.RequireRecordPermission(authz.Update)).Patch("/", h.updateTicket)
+					// Changing and moving a record are checked per record by records.Service (records:update for its type,
+					// or a work share of it), so they have no route-level permission.
+					r.Patch("/", h.updateTicket)
 					r.With(auth.RequireRecordPermission(authz.Delete)).Delete("/", h.deleteTicket)
-					r.With(auth.RequireRecordPermission(authz.Update)).Post("/transitions", h.transitionTicket)
+					r.Post("/transitions", h.transitionTicket)
 					r.With(auth.RequirePermission(authz.CMDBRead)).Get("/impact", h.getTicketImpact)
+					r.Get("/shares", h.listShares)
+					r.With(auth.RequireRecordPermission(authz.Update)).Put("/shares/{groupId}", h.shareTicket)
+					r.With(auth.RequireRecordPermission(authz.Update)).Delete("/shares/{groupId}", h.unshareTicket)
 					r.With(auth.RequirePermission(authz.CMDBRead), auth.RequireRecordPermission(authz.Update)).Put("/cis/{ciId}", h.linkTicketCI)
 					r.With(auth.RequirePermission(authz.CMDBRead), auth.RequireRecordPermission(authz.Update)).Delete("/cis/{ciId}", h.unlinkTicketCI)
 					r.With(auth.RequireRecordPermission(authz.Update)).Put("/articles/{articleId}", h.linkTicketArticle)

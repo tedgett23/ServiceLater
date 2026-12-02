@@ -52,6 +52,10 @@ export interface Ticket {
 	fields?: Record<string, FieldValue>;
 	/** Names for its reference fields' values, by id (single-ticket responses). */
 	ref_labels?: Record<string, string>;
+	/** Single-ticket responses: the reader may change it (records:update for its type, or a work share of it). */
+	can_update?: boolean;
+	/** Single-ticket responses: the groups it is shared with. */
+	shares?: Share[];
 	/** Single-ticket responses: each form field's state now. A field with no entry is shown, optional and writable. */
 	field_states?: Record<string, FieldState>;
 	/** Single-ticket responses, for those who read the CMDB: the configuration items linked to it. */
@@ -581,6 +585,14 @@ export interface PersonDetail extends Person {
 	fields?: Record<string, FieldValue>;
 	/** Names for its reference fields' values, by id. */
 	ref_labels?: Record<string, string>;
+}
+
+/** A group a record is shared with: read (see it, comment publicly) or work (also change it, move it, be assigned it). */
+export interface Share {
+	group_id: string;
+	group_name: string;
+	access: 'read' | 'work';
+	created_at: string;
 }
 
 /** A set of fields an app adds to people (GET /people/fields). */

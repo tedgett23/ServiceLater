@@ -448,3 +448,33 @@ func TestRealtimeTellsCMDBReadersAboutAnImportOnce(t *testing.T) {
 	}
 	reader.none(t, "no event per item")
 }
+
+// A record shared with a group: its members hear of its changes (and of comments on it) once shared, and no longer
+// once unshared; someone in no such group never does.
+func TestRealtimeTellsThoseARecordIsSharedWith(t *testing.T) {
+	hub := startHub(t)
+	h, pool, _ := setupWith(t, time.Minute, hub)
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	admin := newActor(t, h, pool, "boss@x.test", "admin")
+	agent := newActor(t, h, pool, "agent@x.test", "agent")
+	pat := newActor(t, h, pool, "pat@x.test", "end_user")
+	kai := newActor(t, h, pool, "kai@x.test", "end_user")
+	omar := newActor(t, h, pool, "omar@x.test", "end_user")
+	g := decodeBody[struct{ ID string }](t, admin.do(h, "POST", "/api/v1/groups", `{"name":"Acme IT"}`)).ID
+	expect(t, admin.do(h, "PUT", "/api/v1/groups/"+g+"/members/"+kai.id, ""), 204, "a member")
+	tk := decodeBody[ticket](t, pat.do(h, "POST", "/api/v1/tickets", `{"title":"Printer down"}`))
+	ck, co := mustDial(t, srv, kai), mustDial(t, srv, omar)
+
+	expect(t, agent.do(h, "PUT", "/api/v1/tickets/"+tk.ID+"/shares/"+g, `{"access":"read"}`), 200, "shared")
+	if e := ck.next(t, "ticket.changed"); e["id"] != tk.ID {
+		t.Errorf("Kai hears it was shared with him: %v", e)
+	}
+	expect(t, agent.do(h, "POST", "/api/v1/tickets/"+tk.ID+"/comments", `{"body":"On it"}`), 201, "a comment")
+	ck.next(t, "comment.added")
+	co.none(t, "Omar is in no group it is shared with")
+
+	expect(t, agent.do(h, "DELETE", "/api/v1/tickets/"+tk.ID+"/shares/"+g, ""), 204, "unshared")
+	expect(t, agent.do(h, "PATCH", "/api/v1/tickets/"+tk.ID, `{"title":"Printer down again"}`), 200, "changed after")
+	ck.none(t, "once unshared, Kai hears nothing more of it")
+}

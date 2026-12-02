@@ -975,6 +975,14 @@ type TaskCommentMention struct {
 	UserID    uuid.UUID `json:"user_id"`
 }
 
+type TaskShare struct {
+	TaskID    uuid.UUID          `json:"task_id"`
+	GroupID   uuid.UUID          `json:"group_id"`
+	Access    string             `json:"access"`
+	CreatedBy uuid.NullUUID      `json:"created_by"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
 type TaskSla struct {
 	ID           uuid.UUID          `json:"id"`
 	TaskID       uuid.UUID          `json:"task_id"`

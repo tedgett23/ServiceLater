@@ -117,10 +117,18 @@ func TestTheQueueAtScale(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("500,000 incidents in %s", time.Since(start).Round(time.Second))
+	// A customer's manager: an end user in a group 2,000 of them are shared with (docs §9.9).
+	mia := newActor(t, h, pool, "mia@x.test", "end_user")
+	g := decodeBody[struct{ ID string }](t, admin.do(h, "POST", "/api/v1/groups", `{"name":"Customer managers"}`)).ID
+	expect(t, admin.do(h, "PUT", "/api/v1/groups/"+g+"/members/"+mia.id, ""), 204, "a manager")
+	if _, err := pool.Exec(ctx, `INSERT INTO task_shares (task_id, group_id, access)
+		SELECT id, $1::uuid, 'read' FROM tasks ORDER BY number LIMIT 2000`, g); err != nil {
+		t.Fatal(err)
+	}
 	for _, who := range []struct {
 		name string
 		a    actor
-	}{{"admin", admin}, {"agent", agent}, {"end user", lena}} {
+	}{{"admin", admin}, {"agent", agent}, {"end user", lena}, {"manager", mia}} {
 		for _, q := range []string{"type=incident", "type=incident&sort=updated", "type=incident&sort=number", "type=incident&sort=created&dir=asc",
 			"type=incident&open=true", "type=incident&offset=1000", "", "type=incident&q=Bench%2012345"} {
 			began := time.Now()

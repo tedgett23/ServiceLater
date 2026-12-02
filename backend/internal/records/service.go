@@ -79,6 +79,23 @@ func assignable(ctx context.Context, q *dbgen.Queries, id uuid.UUID, recordType 
 	return q.UserCanRecord(ctx, dbgen.UserCanRecordParams{UserID: id, Verb: authz.Update, RecordType: recordType})
 }
 
+// assignableTo is assignable for an existing record: a work share of it counts too (docs/apps-platform.md §9.9).
+func assignableTo(ctx context.Context, q *dbgen.Queries, id uuid.UUID, recordType string, task uuid.UUID) (bool, error) {
+	if ok, err := assignable(ctx, q, id, recordType); ok || err != nil {
+		return ok, err
+	}
+	return q.UserWorksTask(ctx, dbgen.UserWorksTaskParams{UserID: id, TaskID: task})
+}
+
+// WorksBy reports whether the actor may change this record: records:update for its type, or a work share of it.
+func WorksBy(ctx context.Context, q *dbgen.Queries, a Actor, id uuid.UUID, recordType string) (bool, error) {
+	if a.CanRecord(authz.Update, recordType) {
+		return true, nil
+	}
+	access, err := q.MyTaskShare(ctx, id)
+	return access == "work", err
+}
+
 // CreateInput is a new record as asked for.
 type CreateInput struct {
 	// Type is the record type (incident, change...). It must be in use: an installed app defines its lifecycle.
@@ -570,7 +587,7 @@ func (s *Service) Update(ctx context.Context, q *dbgen.Queries, a Actor, cause r
 			if err != nil {
 				return Ticket{}, Invalid("assignee does not exist")
 			}
-			if ok, err := assignable(ctx, q, u.ID, cur.Type); err != nil {
+			if ok, err := assignableTo(ctx, q, u.ID, cur.Type, cur.ID); err != nil {
 				return Ticket{}, err
 			} else if !ok {
 				return Ticket{}, Invalid("assignee must be someone who works tickets of this type")
@@ -774,7 +791,11 @@ func (s *Service) mayUpdate(ctx context.Context, q *dbgen.Queries, a Actor, id u
 	if err != nil {
 		return err
 	}
-	if !a.CanRecord(authz.Update, t.Type) {
+	works, err := WorksBy(ctx, q, a, id, t.Type)
+	if err != nil {
+		return err
+	}
+	if !works {
 		return needs(doing+" "+t.Type+" records", t.Type, authz.Update)
 	}
 	return nil
@@ -973,7 +994,7 @@ func validateRuleChanges(ctx context.Context, q *dbgen.Queries, before, after Ti
 		if err != nil {
 			return Invalid("a rule set an assignee who does not exist")
 		}
-		if ok, err := assignable(ctx, q, u.ID, after.Type); err != nil {
+		if ok, err := assignableTo(ctx, q, u.ID, after.Type, after.ID); err != nil {
 			return err
 		} else if !ok {
 			return Invalid("a rule set an assignee who does not work tickets of this type")

@@ -2225,6 +2225,41 @@ known error comments the workaround on them (`rules/share-workaround.yaml`), bot
   `GET /tickets` and in its shape. `query.FilterSQL` builds the condition; the matching ids (at most 10,000) are read
   under RLS and handed to `ListTickets` (`ids`). Tests: `internal/api/record_query_test.go`.
 
+### 9.9 Sharing records with groups (built 2026-12-02)
+
+Phase D of companies as an app; the user's call: generic, groups only, no "manager" or "customer" in the core. A
+record can be shared with any number of groups, each at one of two levels:
+
+- **read**: the group's members see the record (in lists too), comment publicly and get its notifications, as its
+  requester does. Nothing else.
+- **work**: they also change its fields, move it and may be assigned it, as someone holding `records:update` for its
+  type may, for this record only. Linking items, articles and problems, routing it to a group, picking another
+  assignee and sharing it stay with those who hold `records:update` for the type: a share cannot pass itself on.
+
+Neither level opens internal notes (`comments:internal`), other records or any permission. A customer's managers are a
+group shared at read; a customer's own IT people a group shared at work.
+
+- **Data**: `task_shares` (record, group, access; `00030_record_shares`), deleted with the record or the group.
+  Shared, changed and unshared by whoever holds `records:update` for the record's type (RLS and Go). Each change is in
+  the record's history (field `share`, "Shared with Acme IT (to work on)").
+- **The rule**: `app_task_share(id)` (SECURITY DEFINER, the caller's level) joins the read policy (`app_sees_task`)
+  and the update policies of tasks, incidents, changes and attachments; `app_user_sees_task(..., id)` for notification
+  recipients; `records.WorksBy` in Go (`mayUpdate`, the offered moves, attaching files, `can_update` on the record);
+  a work share makes someone assignable to that record (`assignableTo`). Live updates reach share members
+  (`Audience.Shared`), and the query views see what the API does (`query.records`).
+- **Speed**: `app_begin` records which of the person's groups have any shares (`app.share_groups`); for nearly everyone
+  that is none and the read policy never looks at shares. People who read no record type (end users, customer
+  managers) list their own and shared records by index (`ticketFilter.OwnOrShared`). At 500,000 incidents an end
+  user's list takes 18 ms, a manager's with 2,000 shared 22 ms (`TestTheQueueAtScale`); agents are unchanged.
+- **API**: single records carry `can_update` and `shares`; `GET /tickets/{id}/shares`, `PUT|DELETE
+  /tickets/{id}/shares/{groupId}` (`{"access": "read"|"work"}`); MCP `share_record`, `unshare_record`. Changing and
+  moving a record have no route-level permission any more: `records.Service` checks each record (a hidden record is a
+  404, one seen but not workable a 403 naming the permission). Web: "Shared with" in the record's side panel
+  (`RecordShares.svelte`); a work share edits fields and moves, and may "Assign to me".
+- Not yet: a rule or workflow action that shares (phase E adds one for the customers app); sharing other things
+  than records.
+- Tests: `internal/api/shares_test.go`, `TestRealtimeTellsThoseARecordIsSharedWith`, e2e `shares.spec.ts`.
+
 ### 9.6 App sections in the navigation (built 2026-11-29)
 
 Decided with the user on 2026-11-17 from three mockups (accordion, icon rail with a panel, app switcher): **the
