@@ -30,7 +30,7 @@
 		for (const n of names) {
 			const f = byName.get(n);
 			if (!f || states[n]?.hidden) continue;
-			if (!canEdit && display(f, valueOf(ticket, f)) === '') continue;
+			if (!canEdit && display(f, valueOf(ticket, f), ticket.ref_labels) === '') continue;
 			out.push(f);
 		}
 		return out;
@@ -58,13 +58,14 @@
 								fieldState={st}
 								id="field-{f.name}"
 								disabled={!!st.read_only}
+								labels={ticket.ref_labels}
 								onchange={(v) => save(f, v)}
 							/>
 						</div>
 					{:else}
 						<div class="read">
 							<h3>{f.label}</h3>
-							<p>{display(f, valueOf(ticket, f))}</p>
+							<p>{display(f, valueOf(ticket, f), ticket.ref_labels)}</p>
 						</div>
 					{/if}
 				{/snippet}

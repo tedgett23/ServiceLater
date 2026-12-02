@@ -50,3 +50,27 @@ fields:
 		}
 	}
 }
+
+// A reference field's to: survives writing a table and a form back.
+func TestReferenceFieldsWriteBack(t *testing.T) {
+	tab := &Table{Name: "sites", Label: "Site", Plural: "Sites", Display: "name", Fields: []FormField{
+		{Name: "name", Type: FieldText, Label: "Name", Required: true},
+		{Name: "company", Type: FieldReference, To: "table:companies", Label: "Company"},
+		{Name: "contact", Type: FieldReference, To: RefPerson, Label: "Contact"},
+	}}
+	out, err := TableYAML(tab)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p Problems
+	back := parseTable("tables/sites.yaml", out, &p)
+	if len(p) > 0 || back == nil {
+		t.Fatalf("%v\n%s", p, out)
+	}
+	if f, _ := back.Field("company"); f.To != "table:companies" {
+		t.Errorf("to lost: %s", out)
+	}
+	if f, _ := back.Field("contact"); f.To != RefPerson {
+		t.Errorf("to lost: %s", out)
+	}
+}

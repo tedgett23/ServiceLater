@@ -18,6 +18,8 @@ export interface DefField {
 	label?: string;
 	help?: string;
 	options?: { value: string; label: string; when?: string }[];
+	/** What a reference points at: person, group or table:<name>. */
+	to?: string;
 	required?: boolean;
 	required_when?: string;
 	visible_when?: string;
@@ -89,7 +91,8 @@ export const questionTypes: { type: Exclude<FieldType, 'priority'>; label: strin
 	{ type: 'boolean', label: 'Yes or no' },
 	{ type: 'number', label: 'Number' },
 	{ type: 'date', label: 'Date' },
-	{ type: 'datetime', label: 'Date and time' }
+	{ type: 'datetime', label: 'Date and time' },
+	{ type: 'reference', label: 'Reference' }
 ];
 
 /** The request's own description, which an item may ask for as "anything else". */

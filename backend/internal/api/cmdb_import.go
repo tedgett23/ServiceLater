@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -130,15 +131,23 @@ func (h *handlers) exportCIs(w http.ResponseWriter, r *http.Request) {
 		if len(items) > maxExportRows {
 			return invalid(fmt.Sprintf("there are more than %d %s items to export", maxExportRows, class.Label))
 		}
-		for _, c := range items {
-			values := records.DecodeFields(c.Fields)
+		all := make([]map[string]any, len(items))
+		for i, c := range items {
+			all[i] = records.DecodeFields(c.Fields)
+		}
+		keys, err := records.ReferenceKeys(r.Context(), q, fields, all...)
+		if err != nil {
+			return err
+		}
+		for n, c := range items {
+			values := all[n]
 			row := []string{c.Name}
 			if len(family) > 1 {
 				row = append(row, c.Class)
 			}
 			row = append(row, c.Status, c.Description, c.OwnerGroup.String, c.SupportGroup.String)
 			for _, f := range fields {
-				row = append(row, cmdb.FieldText(values[f.Name]))
+				row = append(row, cellText(f, values[f.Name], keys))
 			}
 			out = append(out, row)
 		}
@@ -209,7 +218,7 @@ func (h *handlers) importCIs(w http.ResponseWriter, r *http.Request) {
 		var writes []write
 		seen := map[string]int{}
 		for _, row := range rows {
-			out, params := h.importCIRow(family, layout, row, groups, existing, seen)
+			out, params := h.importCIRow(r.Context(), q, family, layout, row, groups, existing, seen)
 			if out.Action == "create" || out.Action == "update" {
 				id := uuid.Nil
 				if out.ID != nil {
@@ -255,7 +264,7 @@ func (h *handlers) importCIs(w http.ResponseWriter, r *http.Request) {
 }
 
 // importCIRow works out what one row of an items file does, and the item it would write.
-func (h *handlers) importCIRow(family []*apps.Class, layout cmdb.ItemLayout, row cmdb.Row, groups map[string]uuid.UUID,
+func (h *handlers) importCIRow(ctx context.Context, q *dbgen.Queries, family []*apps.Class, layout cmdb.ItemLayout, row cmdb.Row, groups map[string]uuid.UUID,
 	existing map[string][]dbgen.FindCIsByNameRow, seen map[string]int) (importRowDTO, dbgen.UpdateCIParams) {
 	name := row.Cell(layout.Core[cmdb.ColName])
 	out := importRowDTO{Row: row.Line, Name: name, Action: "error"}
@@ -339,8 +348,17 @@ func (h *handlers) importCIRow(family []*apps.Class, layout cmdb.ItemLayout, row
 		if !has {
 			return fail(fmt.Sprintf("%s items have no %s", class.Label, f.Label))
 		}
-		v, msg := cmdb.FieldCell(fd, row.Cell(i))
-		if msg != "" {
+		var v any
+		var msg string
+		if fd.Type == apps.FieldReference {
+			var err error
+			if v, msg, err = referenceCell(ctx, q, fd, row.Cell(i)); err != nil {
+				return fail(err.Error())
+			}
+			if msg != "" {
+				return fail(fd.Label + ": " + msg)
+			}
+		} else if v, msg = cmdb.FieldCell(fd, row.Cell(i)); msg != "" {
 			return fail(fd.Label + " " + msg)
 		}
 		if req.Fields == nil {
@@ -355,7 +373,7 @@ func (h *handlers) importCIRow(family []*apps.Class, layout cmdb.ItemLayout, row
 		id := match.ID
 		out.ID = &id
 	}
-	next, err := h.applyCI(req, cur, creating)
+	next, err := h.applyCI(ctx, q, req, cur, creating)
 	if err != nil {
 		var ae *apiError
 		if errors.As(err, &ae) {

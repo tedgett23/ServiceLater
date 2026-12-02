@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { priorityLabel } from '$lib/format';
+	import ReferencePicker from './ReferencePicker.svelte';
 	import type { FieldState, FieldValue, FormField } from '$lib/types';
 
 	/**
@@ -15,6 +16,7 @@
 		disabled = false,
 		live = false,
 		autofocus = false,
+		labels = {},
 		onchange
 	}: {
 		field: FormField;
@@ -24,6 +26,8 @@
 		disabled?: boolean;
 		live?: boolean;
 		autofocus?: boolean;
+		/** Names for reference values, by id (a response's ref_labels). */
+		labels?: Record<string, string>;
 		onchange: (v: FieldValue | null) => void;
 	} = $props();
 
@@ -72,7 +76,19 @@
 	const describedBy = $derived(field.help ? `${id}-help` : undefined);
 </script>
 
-{#if field.type === 'textarea'}
+{#if field.type === 'reference'}
+	<ReferencePicker
+		{id}
+		to={field.to ?? ''}
+		label={field.label}
+		value={value === null || value === '' ? null : String(value)}
+		name={value === null ? undefined : labels[String(value)]}
+		{required}
+		{disabled}
+		{describedBy}
+		onchange={(v) => onchange(v)}
+	/>
+{:else if field.type === 'textarea'}
 	<!-- svelte-ignore a11y_autofocus -->
 	<textarea
 		{id}

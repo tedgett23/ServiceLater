@@ -1642,6 +1642,28 @@ Not built yet: forms on `task` (inherited by every type), user and group pickers
 app's fields, per-field read permissions (a hidden field is not a secret: anyone who can read the record can read
 its fields through the API), extra fields in list views and lookups, and a visual condition builder.
 
+#### Reference fields (built 2026-12-02)
+
+Phase B of companies as an app (§8.5): a field of a form, an added-fields set, a catalog item, a table or a CMDB class
+may be `type: reference` with `to:` naming what it points at: `person`, `group`, or `table:<name>` (an app's table).
+
+- **Stored as the id** (text in `fields`), so a rename shows everywhere and rules and workflows compare ids
+  (`record.fields.company == "<id>"`; lookups and finds filter it like text: eq, ne, in). No default, no options.
+- **Checked on every save** (`records.CheckReferences`, for records, rows and items alike): a changed value must point
+  at an active person, a group, or a row of that table (`app_reference_exists`, `00028_references`, SECURITY
+  DEFINER, so whoever may save the record may set it without reading the table). Unchanged values are left alone, so
+  deleting a row (or deactivating a person) never blocks other saves of what points at it.
+- **Names come from the server** (the API is the display source): single records, rows and items carry `ref_labels`
+  (id → name), as do ticket and row lists for their page; history reads the names (`old_text`/`new_text` on records,
+  `ref_labels` on a row's history). `app_reference_labels` gives names by id only (nothing is listed this way). A
+  reference to something since removed has no name; pages show "Removed".
+- **Picking**: `GET /api/v1/references?to=&q=` (at most 20; people by name or email and groups for everyone signed
+  in, as the directory already is; a table's rows with `data:read:<table>`), MCP `find_reference`. Web
+  `ReferencePicker.svelte` inside `FieldInput`; the field editors offer the type with "Points at".
+- **CSV**: exports write a person's email and a group's or row's name; imports read them back (any case), or an id.
+- Not yet: references in the condition builder's simple mode (use an expression), several values in one field.
+- Tests: `internal/api/references_test.go`, `internal/apps/table_test.go`, e2e `tables.spec.ts`.
+
 ### 8.2 CMDB (built)
 
 Configuration items are **core data people edit** (`cis`, `00010_cmdb`), like freezes: an item has a `class`, a

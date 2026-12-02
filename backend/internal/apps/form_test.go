@@ -112,7 +112,7 @@ func TestFormsAreCheckedAtInstall(t *testing.T) {
 	with := func(old, new string) string { return strings.Replace(goodForm, old, new, 1) }
 	for name, tc := range map[string]struct{ src, want string }{
 		"task form":       {with("record_type: incident", "record_type: task"), "forms for task are not supported yet"},
-		"bad type":        {with("type: text", "type: colour"), `type must be one of text, textarea, number, boolean, date, datetime, choice, got "colour"`},
+		"bad type":        {with("type: text", "type: colour"), `type must be one of text, textarea, number, boolean, date, datetime, choice, reference, got "colour"`},
 		"no type":         {with("    type: text\n", ""), "an extra field needs a type"},
 		"bad name":        {with("  site:\n", "  Site:\n"), "a field name is 1-40 characters"},
 		"core name":       {with("  site:\n", "  status:\n"), "have a field of their own called status"},

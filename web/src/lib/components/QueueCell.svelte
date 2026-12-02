@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { queue } from '$lib/queue.svelte';
 	import Avatar from './Avatar.svelte';
 	import Signal from './Signal.svelte';
 	import Status from './Status.svelte';
@@ -53,7 +54,7 @@
 	{@const at = c.id === 'created' ? t.created_at : t.updated_at}
 	<time class="text" datetime={at} title={when(at)}><span class="sr-only">{c.label} </span>{shortDate(at)}</time>
 {:else if c.field}
-	{@const v = fieldText(t, c)}
+	{@const v = fieldText(t, c, queue.refLabels)}
 	{#if v}<span class="text">{#if compact}<span class="sr-only">{c.label} </span>{/if}{v}</span>{/if}
 {/if}
 

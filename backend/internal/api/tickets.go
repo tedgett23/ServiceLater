@@ -76,6 +76,9 @@ type ticketDTO struct {
 	FieldStates map[string]apps.FieldState `json:"field_states,omitempty"`
 	// CIs are the configuration items linked to it (single-ticket responses, for those who may read the CMDB).
 	CIs []ciSummaryDTO `json:"cis,omitempty"`
+	// RefLabels are the names to show for its reference fields' values, by id: a person's, a group's, a table row's.
+	// One that no longer exists is missing.
+	RefLabels map[string]string `json:"ref_labels,omitempty"`
 	// RoutedAway is set on the response to a save that took the record out of the caller's sight: it now belongs to
 	// a restricted group they are not in. This response is the last they see of it.
 	RoutedAway bool `json:"routed_away,omitempty"`
@@ -159,6 +162,9 @@ func (h *handlers) detail(ctx context.Context, q *dbgen.Queries, p auth.Principa
 	out.Moves = h.movesFor(ctx, q, p, *out)
 	out.FieldStates = h.svc.FieldStates(ctx, q, actorOf(p), out.Ticket)
 	var err error
+	if out.RefLabels, err = records.ReferenceLabels(ctx, q, h.apps.FormOf(out.Type, out.CatalogItem).Fields, out.Fields); err != nil {
+		return err
+	}
 	out.CIs = h.ticketCIs(p, out.Ticket)
 	if out.Articles, err = articlesOf(ctx, q, out.ID); err != nil {
 		return err
@@ -428,9 +434,13 @@ func (h *handlers) listTickets(w http.ResponseWriter, r *http.Request) {
 	limit := args.Limit
 	args.Limit++ // fetch one extra row to learn whether there is another page
 	var rows []dbgen.ListTicketsByIDsRow
+	labels := map[string]string{}
 	if err := db.WithUser(r.Context(), h.pool, p.UserID, func(tx pgx.Tx) error {
 		var err error
-		rows, err = listTicketRows(r.Context(), tx, args)
+		if rows, err = listTicketRows(r.Context(), tx, args); err != nil {
+			return err
+		}
+		labels, err = h.listRefLabels(r.Context(), dbgen.New(tx), rows)
 		return err
 	}); err != nil {
 		writeDBError(w, err)
@@ -450,7 +460,29 @@ func (h *handlers) listTickets(w http.ResponseWriter, r *http.Request) {
 		items[i].SLABreached = t.SlaBreached
 		items[i].OpenIncidents, items[i].LinkedChanges = t.OpenIncidents, t.LinkedChanges
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items, "limit": limit, "offset": args.Offset, "has_more": more})
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "limit": limit, "offset": args.Offset, "has_more": more, "ref_labels": labels})
+}
+
+// listRefLabels are the names for the reference fields of a page of records, by id (one map for the page).
+func (h *handlers) listRefLabels(ctx context.Context, q *dbgen.Queries, rows []dbgen.ListTicketsByIDsRow) (map[string]string, error) {
+	byType := map[string][]map[string]any{}
+	for _, t := range rows {
+		var fields map[string]any
+		if json.Unmarshal(t.Task.Fields, &fields) == nil && len(fields) > 0 {
+			byType[t.Task.Type] = append(byType[t.Task.Type], fields)
+		}
+	}
+	out := map[string]string{}
+	for typ, values := range byType {
+		labels, err := records.ReferenceLabels(ctx, q, h.apps.FormOf(typ, "").Fields, values...)
+		if err != nil {
+			return nil, err
+		}
+		for k, v := range labels {
+			out[k] = v
+		}
+	}
+	return out, nil
 }
 
 var stateCategories = []string{"open", "waiting", "done", "closed"}

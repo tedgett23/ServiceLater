@@ -102,6 +102,9 @@ func (s *Service) checkForm(ctx context.Context, q *dbgen.Queries, a Actor, even
 	if cur != nil {
 		before = cur.Fields
 	}
+	if err := CheckReferences(ctx, q, form.Fields, before, next.Fields); err != nil {
+		return next, err
+	}
 	in, err := s.ruleInput(ctx, q, a, event, cur, next)
 	if err != nil {
 		return next, err

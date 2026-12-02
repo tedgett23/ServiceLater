@@ -2,6 +2,7 @@
 	import ConditionInput from '$lib/components/ConditionInput.svelte';
 	import { nameFrom, parseValue, questionTypes, valueText, type DefField } from '$lib/catalogEditor';
 	import type { SimpleField } from '$lib/conditions';
+	import { readableTables, type TableDef } from '$lib/tables';
 
 	/**
 	 * Everything about one field of a form or one catalog question: what it is called and asks for, its choices, when it
@@ -62,6 +63,11 @@
 		if (from !== to) onrename?.(from, to);
 	}
 
+	let tables = $state<TableDef[]>([]);
+	$effect(() => {
+		if (field.type === 'reference' && !tables.length) void readableTables().then((t) => (tables = t));
+	});
+
 	const text = ['text', 'textarea'];
 	const types = $derived(
 		values > 0 && field.type ? questionTypes.filter((t) => t.type === field.type || (text.includes(field.type!) && text.includes(t.type))) : questionTypes
@@ -76,6 +82,10 @@
 
 	function setType(t: DefField['type']) {
 		field.type = t;
+		if (t === 'reference') {
+			field.to ??= 'person';
+			delete field.default;
+		} else delete field.to;
 		if (t === 'choice' && !field.options?.length) field.options = [{ value: '', label: '' }];
 		if (t !== 'choice') delete field.options;
 		if (t !== 'text' && t !== 'textarea') delete field.max_length;
@@ -113,6 +123,20 @@
 			</label>
 		{/if}
 	</div>
+	{#if field.type === 'reference' && !core && !plain}
+		<label class="field">
+			<span>Points at</span>
+			<select value={field.to ?? 'person'} disabled={values > 0} onchange={(e) => (field.to = e.currentTarget.value)}>
+				<option value="person">A person</option>
+				<option value="group">A group</option>
+				{#each tables as t (t.name)}<option value="table:{t.name}">{t.label} ({t.plural.toLowerCase()} table)</option>{/each}
+				{#if field.to?.startsWith('table:') && !tables.some((t) => `table:${t.name}` === field.to)}
+					<option value={field.to}>{field.to.slice(6)} (table)</option>
+				{/if}
+			</select>
+			<small class="help">It holds the id; pages show the name, which follows renames.</small>
+		</label>
+	{/if}
 	{#if !core && !plain}
 		<label class="field">
 			<span>Name</span>
@@ -173,10 +197,12 @@
 
 	{#if !core && !plain}
 		<div class="two">
-			<label class="field">
-				<span>Starts as</span>
-				<input value={valueText(field.default)} oninput={(e) => (field.default = parseValue(e.currentTarget.value, field.type))} placeholder={field.type === 'boolean' ? 'true or false' : 'Empty'} />
-			</label>
+			{#if field.type !== 'reference'}
+				<label class="field">
+					<span>Starts as</span>
+					<input value={valueText(field.default)} oninput={(e) => (field.default = parseValue(e.currentTarget.value, field.type))} placeholder={field.type === 'boolean' ? 'true or false' : 'Empty'} />
+				</label>
+			{/if}
 			{#if field.type === 'text' || field.type === 'textarea'}
 				<label class="field">
 					<span>Longest answer</span>

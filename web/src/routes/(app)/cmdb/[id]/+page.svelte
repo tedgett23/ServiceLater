@@ -105,7 +105,7 @@
 
 	function said(f: FormField, v: FieldValue | null) {
 		if (v === null || v === '') return `${f.label} cleared`;
-		return f.type === 'text' || f.type === 'textarea' ? `${f.label} saved` : `${f.label} set to ${display(f, v)}`;
+		return f.type === 'text' || f.type === 'textarea' || f.type === 'reference' ? `${f.label} saved` : `${f.label} set to ${display(f, v)}`;
 	}
 
 	// Adding a relationship: which way round, then the other item.
@@ -155,7 +155,7 @@
 		}
 	}
 
-	const shownFields = $derived((klass?.fields ?? []).filter((f) => canManage || display(f, ci?.fields[f.name] ?? null) !== ''));
+	const shownFields = $derived((klass?.fields ?? []).filter((f) => canManage || display(f, ci?.fields[f.name] ?? null, ci?.ref_labels) !== ''));
 </script>
 
 <svelte:head><title>{ci ? ci.name : 'Item'} – ServiceLater</title></svelte:head>
@@ -236,6 +236,7 @@
 								value={ci.fields[f.name] ?? null}
 								id="ci-f-{f.name}"
 								disabled={busy}
+								labels={ci.ref_labels}
 								onchange={(v) => patch({ fields: { [f.name]: v === '' ? null : v } }, said(f, v))}
 							/>
 						</div>
@@ -247,7 +248,7 @@
 					{#if ci.owner_group_name}<div class="read"><h3>Owned by</h3><p>{ci.owner_group_name}</p></div>{/if}
 					{#if ci.description}<div class="read wide"><h3>Description</h3><p>{ci.description}</p></div>{/if}
 					{#each shownFields as f (f.name)}
-						<div class="read" class:wide={f.type === 'textarea'}><h3>{f.label}</h3><p>{display(f, ci.fields[f.name] ?? null)}</p></div>
+						<div class="read" class:wide={f.type === 'textarea'}><h3>{f.label}</h3><p>{display(f, ci.fields[f.name] ?? null, ci.ref_labels)}</p></div>
 					{/each}
 				</div>
 			{/if}

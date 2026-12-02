@@ -4,6 +4,7 @@
 	import { page } from '$app/state';
 	import { api } from '$lib/api';
 	import FieldInput from '$lib/components/FieldInput.svelte';
+	import { display } from '$lib/fields';
 	import { when } from '$lib/format';
 	import { fieldsOf, getTable, rowsPath, type RowChange, type TableDef, type TableRow } from '$lib/tables';
 	import type { FieldValue } from '$lib/types';
@@ -18,12 +19,19 @@
 	let row = $state<TableRow | null>(null);
 	let values = $state<Record<string, FieldValue | null>>({});
 	let history = $state<RowChange[]>([]);
+	let historyLabels = $state<Record<string, string>>({});
 	let error = $state('');
 	let saving = $state(false);
 	let confirming = $state(false);
 
 	const fields = $derived(table ? fieldsOf(table) : []);
 	const dirty = $derived(fields.some((f) => (values[f.name] ?? null) !== (row?.fields[f.name] ?? null)));
+
+	async function loadHistory(rowId: string) {
+		const h = await api<{ items: RowChange[]; ref_labels?: Record<string, string> }>(`${rowsPath(name)}/${rowId}/history`);
+		history = h.items;
+		historyLabels = h.ref_labels ?? {};
+	}
 
 	async function load() {
 		table = await getTable(name);
@@ -33,7 +41,7 @@
 		}
 		row = await api<TableRow>(`${rowsPath(name)}/${id}`);
 		values = { ...row.fields };
-		history = (await api<{ items: RowChange[] }>(`${rowsPath(name)}/${id}/history`)).items;
+		await loadHistory(id);
 	}
 	onMount(() => {
 		load().catch((e) => (error = e instanceof Error ? e.message : 'Could not load it'));
@@ -50,14 +58,14 @@
 				await goto(`/data/${name}/${made.id}`, { replaceState: true });
 				row = made;
 				values = { ...made.fields };
-				history = (await api<{ items: RowChange[] }>(`${rowsPath(name)}/${made.id}/history`)).items;
+				await loadHistory(made.id);
 				return;
 			}
 			const changes: Record<string, FieldValue | null> = {};
 			for (const f of fields) if ((values[f.name] ?? null) !== (row?.fields[f.name] ?? null)) changes[f.name] = values[f.name] ?? null;
 			row = await api<TableRow>(`${rowsPath(name)}/${id}`, { method: 'PATCH', body: { fields: changes } });
 			values = { ...row.fields };
-			history = (await api<{ items: RowChange[] }>(`${rowsPath(name)}/${id}/history`)).items;
+			await loadHistory(id);
 			ui.announce = `${row.display} saved`;
 		} catch (err) {
 			error = err instanceof Error ? err.message : 'It did not save';
@@ -80,7 +88,11 @@
 		const n = (field ?? '').replace(/^fields\./, '');
 		return fields.find((f) => f.name === n)?.label ?? (n === 'display' ? 'Name' : n);
 	};
-	const text = (v: unknown) => (v === null || v === undefined || v === '' ? 'nothing' : String(v));
+	const text = (field: string | undefined, v: unknown) => {
+		if (v === null || v === undefined || v === '') return 'nothing';
+		const f = fields.find((x) => x.name === (field ?? '').replace(/^fields\./, ''));
+		return f ? display(f, v as FieldValue, historyLabels) || String(v) : String(v);
+	};
 </script>
 
 <svelte:head><title>{row?.display ?? (isNew ? `New ${table?.label.toLowerCase() ?? ''}` : '')} – ServiceLater</title></svelte:head>
@@ -102,7 +114,7 @@
 				{#each fields as f (f.name)}
 					<div class="field">
 						<label for="row-{f.name}">{f.label}{#if f.required}<span class="req" aria-hidden="true"> *</span>{/if}</label>
-						<FieldInput field={f} value={values[f.name] ?? null} id="row-{f.name}" live onchange={(v) => (values[f.name] = v)} />
+						<FieldInput field={f} value={values[f.name] ?? null} id="row-{f.name}" live labels={row?.ref_labels} onchange={(v) => (values[f.name] = v)} />
 						{#if f.help}<small class="help">{f.help}</small>{/if}
 					</div>
 				{/each}
@@ -129,7 +141,7 @@
 					{#each [...history].reverse() as h, i (i)}
 						<li>
 							<span class="who">{h.actor || 'The system'}</span>
-							{#if h.action === 'created'}added it{:else if h.action === 'deleted'}deleted it{:else}changed {labelOf(h.field)} from {text(h.old)} to {text(h.new)}{/if}
+							{#if h.action === 'created'}added it{:else if h.action === 'deleted'}deleted it{:else}changed {labelOf(h.field)} from {text(h.field, h.old)} to {text(h.field, h.new)}{/if}
 							<time datetime={h.at}>{when(h.at)}</time>
 						</li>
 					{/each}

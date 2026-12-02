@@ -50,6 +50,8 @@ export interface Ticket {
 	sla_breached?: boolean;
 	/** Extra fields, the ones the type's form declares, by name. A field that is not set is absent. */
 	fields?: Record<string, FieldValue>;
+	/** Names for its reference fields' values, by id (single-ticket responses). */
+	ref_labels?: Record<string, string>;
 	/** Single-ticket responses: each form field's state now. A field with no entry is shown, optional and writable. */
 	field_states?: Record<string, FieldState>;
 	/** Single-ticket responses, for those who read the CMDB: the configuration items linked to it. */
@@ -154,7 +156,7 @@ export interface FieldState {
 	options?: string[];
 }
 
-export type FieldType = 'text' | 'textarea' | 'number' | 'boolean' | 'date' | 'datetime' | 'choice' | 'priority';
+export type FieldType = 'text' | 'textarea' | 'number' | 'boolean' | 'date' | 'datetime' | 'choice' | 'priority' | 'reference';
 
 /** One field of a form: the record's own (core) or an extra field. */
 export interface FormField {
@@ -164,6 +166,8 @@ export interface FormField {
 	help?: string;
 	core: boolean;
 	options?: { value: string; label: string }[];
+	/** What a reference points at: person, group or table:<name>. */
+	to?: string;
 	required?: boolean;
 	default?: FieldValue;
 	max_length?: number;
@@ -299,6 +303,8 @@ export interface TicketPage {
 	limit: number;
 	offset: number;
 	has_more: boolean;
+	/** Names for the page's reference field values, by id. */
+	ref_labels?: Record<string, string>;
 }
 
 export interface Comment {
@@ -657,6 +663,8 @@ export interface CISummary {
 
 /** One configuration item, from GET /cis/{id}. */
 export interface CIDetail extends CISummary {
+	/** Names for its reference fields' values, by id. */
+	ref_labels?: Record<string, string>;
 	description: string;
 	owner_group_id: string | null;
 	owner_group_name: string | null;

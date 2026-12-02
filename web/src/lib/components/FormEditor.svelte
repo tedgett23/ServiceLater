@@ -238,6 +238,7 @@
 		return {
 			name,
 			type: (f?.type ?? c?.type ?? 'text') as FormField['type'],
+			to: f?.to,
 			label: labelOf(name),
 			help: f?.help,
 			core: !!c,

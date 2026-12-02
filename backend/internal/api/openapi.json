@@ -2444,6 +2444,13 @@
               "null"
             ]
           },
+          "ref_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The names to show for its reference fields' values, by id (GET /cis/{id}).",
+            "type": "object"
+          },
           "relationships": {
             "description": "Every relationship it is in, either way round (GET /cis/{id}, at most 500; null in the answer to a change).",
             "items": {
@@ -4322,6 +4329,9 @@
             "type": "boolean"
           },
           "required_when": {
+            "type": "string"
+          },
+          "to": {
             "type": "string"
           },
           "type": {
@@ -6880,6 +6890,27 @@
         ],
         "type": "object"
       },
+      "ReferenceOption": {
+        "description": "One thing a reference field may point at.",
+        "properties": {
+          "detail": {
+            "description": "Tells apart two of the same name: a person's email.",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ],
+        "type": "object"
+      },
       "RelationRequest": {
         "description": "Relates an item to another: {\"type\", \"to\"} reads \"this \u003ctype\u003e to\", {\"type\", \"from\"} reads \"from \u003ctype\u003e this\". Give exactly one of to and from.",
         "properties": {
@@ -7223,6 +7254,13 @@
           "id": {
             "format": "uuid",
             "type": "string"
+          },
+          "ref_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The names to show for its reference fields' values, by id (single rows).",
+            "type": "object"
           },
           "table": {
             "type": "string"
@@ -10312,6 +10350,13 @@
           },
           "problem_title": {
             "type": "string"
+          },
+          "ref_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The names to show for its reference fields' values, by id: a person's, a group's, a table row's. One that no longer exists is missing.",
+            "type": "object"
           },
           "reference": {
             "type": "string"
@@ -27837,6 +27882,128 @@
         ]
       }
     },
+    "/api/v1/references": {
+      "get": {
+        "description": "(signed in): what a reference field pointing at to (person, group or table:\u003cname\u003e) may be set to, whose name contains q (people by name or email), at most 20, as the reader may see them: everyone signed in reads the directory and groups; a table's rows take data:read:\u003ctable\u003e.",
+        "operationId": "listReferenceOptions",
+        "parameters": [
+          {
+            "description": "What the reference field points at: person, group, or table:\u003cname\u003e (an app's table).",
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Text the name contains (a person's name or email); empty lists the first 20.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReferenceOption"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List reference options",
+        "tags": [
+          "references"
+        ]
+      }
+    },
     "/api/v1/reports/slas": {
       "get": {
         "description": "(reports:read) with ?period=7d|30d|90d|12m (default 30d), type, sla (app/name), group (an id or none) and priority: how clocks that ended in the period met their SLAs (overall, against the period before, per SLA, over time, by assignment group, priority and type), the running clocks most at risk now and the latest breaches. Working time is each clock's own business hours. Only records the reader may see count.\n\nRequires the `reports:read` permission.",
@@ -34983,6 +35150,12 @@
                       },
                       "type": "array"
                     },
+                    "ref_labels": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
                     "total": {
                       "format": "int64",
                       "type": "integer"
@@ -34991,6 +35164,7 @@
                   "required": [
                     "has_more",
                     "items",
+                    "ref_labels",
                     "total"
                   ],
                   "type": "object"
@@ -35597,10 +35771,17 @@
                         "$ref": "#/components/schemas/RowHistory"
                       },
                       "type": "array"
+                    },
+                    "ref_labels": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "type": "object"
                     }
                   },
                   "required": [
-                    "items"
+                    "items",
+                    "ref_labels"
                   ],
                   "type": "object"
                 }
@@ -35881,13 +36062,20 @@
                     "offset": {
                       "format": "int32",
                       "type": "integer"
+                    },
+                    "ref_labels": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "type": "object"
                     }
                   },
                   "required": [
                     "has_more",
                     "items",
                     "limit",
-                    "offset"
+                    "offset",
+                    "ref_labels"
                   ],
                   "type": "object"
                 }
@@ -42870,6 +43058,9 @@
     },
     {
       "name": "record-types"
+    },
+    {
+      "name": "references"
     },
     {
       "name": "reports"

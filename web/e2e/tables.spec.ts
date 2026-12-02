@@ -49,3 +49,49 @@ test('an admin keeps an app table’s rows; an agent reads them', async ({ brows
 		await context.request.delete(`/api/v1/apps/${app}?confirm=${app}`);
 	}
 });
+
+// Reference fields: a sites table points at a companies table; the picker finds a company by name, the row shows its
+// name (not its id), the list does too, and renaming the company renames it there.
+test('a reference field picks a row of another table and shows its name', async ({ browser }) => {
+	const { context, page } = await as(browser, 'admin');
+	const app = `e2e-${uid()}`;
+	const suffix = uid().replace(/[^a-z0-9]/g, '');
+	const companies = `co_${suffix}`;
+	const sites = `site_${suffix}`;
+	try {
+		expect((await context.request.post('/api/v1/apps', { data: { name: app, description: 'References test' } })).status()).toBe(201);
+		const put = (name: string, definition: unknown) => context.request.put(`/api/v1/definitions/table/${app}/${name}`, { data: { definition } });
+		expect((await put(companies, { label: 'Company', plural: 'Companies', display: 'name', fields: [{ name: 'name', type: 'text', label: 'Name' }] })).status()).toBe(200);
+		expect(
+			(
+				await put(sites, {
+					label: 'Site',
+					plural: 'Sites',
+					display: 'name',
+					fields: [
+						{ name: 'name', type: 'text', label: 'Name' },
+						{ name: 'company', type: 'reference', to: `table:${companies}`, label: 'Company' }
+					]
+				})
+			).status()
+		).toBe(200);
+		const acme = await (await context.request.post(`/api/v1/tables/${companies}/rows`, { data: { fields: { name: `Acme ${suffix}` } } })).json();
+
+		await page.goto(`/data/${sites}/new`);
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('New site');
+		await page.getByLabel('Name').fill('Head office');
+		await page.getByLabel('Company').fill('acme');
+		await page.getByRole('list', { name: 'Company: choices' }).getByRole('button', { name: `Acme ${suffix}` }).click();
+		await expect(page.getByRole('button', { name: `Company: Acme ${suffix}` })).toBeVisible();
+		await page.getByRole('button', { name: 'Add' }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Head office');
+		await expect(page.getByRole('button', { name: `Company: Acme ${suffix}` })).toBeVisible();
+
+		expect((await context.request.patch(`/api/v1/tables/${companies}/rows/${acme.id}`, { data: { fields: { name: `Acme Inc ${suffix}` } } })).status()).toBe(200);
+		await page.goto(`/data/${sites}`);
+		await expect(page.getByRole('table', { name: 'Sites' })).toContainText(`Acme Inc ${suffix}`);
+		await expect(page.getByRole('table', { name: 'Sites' })).not.toContainText(acme.id);
+	} finally {
+		await context.request.delete(`/api/v1/apps/${app}?confirm=${app}`);
+	}
+});

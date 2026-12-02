@@ -41,3 +41,9 @@ SELECT h.id, h.at, h.recorded_at, h.action, h.field, h.old, h.new, coalesce(u.na
 FROM record_history h LEFT JOIN users u ON u.id = h.actor_id
 WHERE h.subject = 'row' AND h.subject_id = sqlc.arg('id')
 ORDER BY h.at, h.id;
+
+-- name: ReferenceExists :one
+SELECT app_reference_exists(sqlc.arg('target')::text, sqlc.arg('id')::uuid)::bool;
+
+-- name: ReferenceLabels :many
+SELECT id::uuid AS id, label::text AS label, key::text AS key FROM app_reference_labels(sqlc.arg('people')::uuid[], sqlc.arg('groups')::uuid[], sqlc.arg('rows')::uuid[]);

@@ -108,7 +108,7 @@
 		const done =
 			v === null || v === ''
 				? `${f.label} cleared`
-				: f.type === 'text' || f.type === 'textarea'
+				: f.type === 'text' || f.type === 'textarea' || f.type === 'reference'
 					? `${f.label} saved`
 					: `${f.label} set to ${display(f, v)}`;
 		void change(optimistic, () => api<Ticket>(path, { method: 'PATCH', body }), done);

@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,6 +24,7 @@ import (
 	"github.com/servicelater/servicelater/backend/internal/cmdb"
 	"github.com/servicelater/servicelater/backend/internal/db"
 	"github.com/servicelater/servicelater/backend/internal/db/dbgen"
+	"github.com/servicelater/servicelater/backend/internal/records"
 )
 
 // Apps' tables (docs/apps-platform.md §8.5): reference data an app defines, such as the customers app's companies.
@@ -49,10 +51,12 @@ type rowDTO struct {
 	ID    uuid.UUID `json:"id"`
 	Table string    `json:"table"`
 	// Display is the row's name: its display field's value.
-	Display   string         `json:"display"`
-	Fields    map[string]any `json:"fields"`
-	CreatedAt time.Time      `json:"created_at"`
-	UpdatedAt time.Time      `json:"updated_at"`
+	Display string         `json:"display"`
+	Fields  map[string]any `json:"fields"`
+	// RefLabels are the names to show for its reference fields' values, by id (single rows).
+	RefLabels map[string]string `json:"ref_labels,omitempty"`
+	CreatedAt time.Time         `json:"created_at"`
+	UpdatedAt time.Time         `json:"updated_at"`
 }
 
 func toTableDTO(t *apps.Table, p auth.Principal) tableDTO {
@@ -122,6 +126,7 @@ func (h *handlers) listRows(w http.ResponseWriter, r *http.Request) {
 	}
 	out := []rowDTO{}
 	var total int64
+	labels := map[string]string{}
 	if !h.tx(w, r, func(q *dbgen.Queries, _ auth.Principal) error {
 		rows, err := q.ListRows(r.Context(), dbgen.ListRowsParams{TableName: t.Name, Q: search, Lim: int32(limit), Off: int32(offset)}) //nolint:gosec // bounded above
 		if err != nil {
@@ -130,12 +135,19 @@ func (h *handlers) listRows(w http.ResponseWriter, r *http.Request) {
 		for _, x := range rows {
 			out = append(out, toRowDTO(x))
 		}
-		total, err = q.CountRows(r.Context(), dbgen.CountRowsParams{TableName: t.Name, Q: search})
+		if total, err = q.CountRows(r.Context(), dbgen.CountRowsParams{TableName: t.Name, Q: search}); err != nil {
+			return err
+		}
+		values := make([]map[string]any, len(out))
+		for i := range out {
+			values[i] = out[i].Fields
+		}
+		labels, err = records.ReferenceLabels(r.Context(), q, t.Fields, values...)
 		return err
 	}) {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": out, "total": total, "has_more": int64(offset+len(out)) < total})
+	writeJSON(w, http.StatusOK, map[string]any{"items": out, "total": total, "has_more": int64(offset+len(out)) < total, "ref_labels": labels})
 }
 
 // rowRequest is a row's fields as sent: on a change, only the fields that change (null or "" clears one).
@@ -191,10 +203,17 @@ func (h *handlers) createRow(w http.ResponseWriter, r *http.Request) {
 	}
 	var out rowDTO
 	if !h.tx(w, r, func(q *dbgen.Queries, _ auth.Principal) error {
+		if err := records.CheckReferences(r.Context(), q, t.Fields, nil, fields); err != nil {
+			return err
+		}
 		raw, _ := json.Marshal(fields)
 		row, err := q.CreateRow(r.Context(), dbgen.CreateRowParams{TableName: t.Name, Display: display, Fields: raw})
+		if err != nil {
+			return rowError(t, err)
+		}
 		out = toRowDTO(row)
-		return rowError(t, err)
+		out.RefLabels, err = records.ReferenceLabels(r.Context(), q, t.Fields, out.Fields)
+		return err
 	}) {
 		return
 	}
@@ -225,7 +244,11 @@ func (h *handlers) getRow(w http.ResponseWriter, r *http.Request) {
 	var out rowDTO
 	if !h.tx(w, r, func(q *dbgen.Queries, _ auth.Principal) error {
 		row, err := q.GetRow(r.Context(), dbgen.GetRowParams{TableName: t.Name, ID: id})
+		if err != nil {
+			return err
+		}
 		out = toRowDTO(row)
+		out.RefLabels, err = records.ReferenceLabels(r.Context(), q, t.Fields, out.Fields)
 		return err
 	}) {
 		return
@@ -254,14 +277,22 @@ func (h *handlers) updateRow(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		fields, display, err := checkRow(t, toRowDTO(row).Fields, req.Fields)
+		stored := toRowDTO(row).Fields
+		fields, display, err := checkRow(t, stored, req.Fields)
 		if err != nil {
+			return err
+		}
+		if err := records.CheckReferences(r.Context(), q, t.Fields, stored, fields); err != nil {
 			return err
 		}
 		raw, _ := json.Marshal(fields)
 		row, err = q.UpdateRow(r.Context(), dbgen.UpdateRowParams{TableName: t.Name, ID: id, Display: display, Fields: raw})
+		if err != nil {
+			return rowError(t, err)
+		}
 		out = toRowDTO(row)
-		return rowError(t, err)
+		out.RefLabels, err = records.ReferenceLabels(r.Context(), q, t.Fields, out.Fields)
+		return err
 	}) {
 		return
 	}
@@ -314,22 +345,30 @@ func (h *handlers) rowHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := []rowHistoryDTO{}
+	labels := map[string]string{}
 	if !h.tx(w, r, func(q *dbgen.Queries, _ auth.Principal) error {
 		if _, err := q.GetRow(r.Context(), dbgen.GetRowParams{TableName: t.Name, ID: id}); err != nil {
 			return err
 		}
 		rows, err := q.ListRowHistory(r.Context(), id)
+		if err != nil {
+			return err
+		}
+		var values []map[string]any
 		for _, x := range rows {
 			e := rowHistoryDTO{At: x.At.Time, Action: x.Action, Field: x.Field, Actor: x.ActorName}
 			_ = json.Unmarshal(x.Old, &e.Old)
 			_ = json.Unmarshal(x.New, &e.New)
 			out = append(out, e)
+			name := strings.TrimPrefix(x.Field, "fields.")
+			values = append(values, map[string]any{name: e.Old}, map[string]any{name: e.New})
 		}
+		labels, err = records.ReferenceLabels(r.Context(), q, t.Fields, values...)
 		return err
 	}) {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": out})
+	writeJSON(w, http.StatusOK, map[string]any{"items": out, "ref_labels": labels})
 }
 
 // The CSV of a table: a column per field (named by the field's name or label), the display field first. Exported with
@@ -367,11 +406,18 @@ func (h *handlers) exportRows(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("template") != "true" {
 		if !h.tx(w, r, func(q *dbgen.Queries, _ auth.Principal) error {
 			rows, err := q.ListRows(r.Context(), dbgen.ListRowsParams{TableName: t.Name, Lim: maxRowImport, Off: 0})
-			for _, x := range rows {
-				fields := toRowDTO(x).Fields
+			if err != nil {
+				return err
+			}
+			values := make([]map[string]any, len(rows))
+			for i, x := range rows {
+				values[i] = toRowDTO(x).Fields
+			}
+			keys, err := records.ReferenceKeys(r.Context(), q, t.Fields, values...)
+			for _, fields := range values {
 				line := make([]string, len(cols))
 				for i, fd := range cols {
-					line[i] = cmdb.FieldText(fields[fd.Name])
+					line[i] = cellText(fd, fields[fd.Name], keys)
 				}
 				lines = append(lines, line)
 			}
@@ -470,7 +516,16 @@ func (h *handlers) importRows(w http.ResponseWriter, r *http.Request) {
 				if cell == "" {
 					continue
 				}
-				v, msg := cmdb.FieldCell(fd, cell)
+				var v any
+				var msg string
+				if fd.Type == apps.FieldReference {
+					v, msg, err = referenceCell(r.Context(), q, fd, cell)
+					if err != nil {
+						return err
+					}
+				} else {
+					v, msg = cmdb.FieldCell(fd, cell)
+				}
 				if msg != "" {
 					problem(fmt.Sprintf("%s: %s", fd.Label, msg))
 					bad = true
@@ -560,4 +615,102 @@ func (h *handlers) withTx(r *http.Request, fn func(q *dbgen.Queries) error) erro
 		return nil
 	}
 	return err
+}
+
+// referenceCell is the id a CSV cell names for a reference field: a person by email, a group or a table's row by
+// name (any case), or an id as it is. The message says when it names nothing (or someone ambiguous).
+func referenceCell(ctx context.Context, q *dbgen.Queries, fd *apps.FormField, cell string) (any, string, error) {
+	if id, err := uuid.Parse(cell); err == nil {
+		return id.String(), "", nil
+	}
+	switch fd.To {
+	case apps.RefPerson:
+		people, err := q.FindPersonByEmail(ctx, cell)
+		if err != nil || len(people) != 1 {
+			return nil, fmt.Sprintf("no one active has the address %q", cell), err
+		}
+		return people[0].ID.String(), "", nil
+	case apps.RefGroup:
+		g, err := q.GetGroupByName(ctx, cell)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, fmt.Sprintf("there is no group %q", cell), nil
+		}
+		return g.ID.String(), "", err
+	}
+	row, err := q.GetRowByDisplay(ctx, dbgen.GetRowByDisplayParams{TableName: apps.RefTable(fd.To), Display: cell})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Sprintf("%q is not in %s", cell, apps.RefTable(fd.To)), nil
+	}
+	return row.ID.String(), "", err
+}
+
+// cellText is a stored field value as a CSV cell: a reference as what an import reads back (a person's email, a
+// group's or row's name; its id when it points at nothing any more).
+func cellText(fd apps.FormField, v any, keys map[string]string) string {
+	if s, ok := v.(string); ok && fd.Type == apps.FieldReference {
+		if k, ok := keys[s]; ok {
+			return k
+		}
+	}
+	return cmdb.FieldText(v)
+}
+
+// referenceOptionDTO is one thing a reference field may point at.
+type referenceOptionDTO struct {
+	ID    uuid.UUID `json:"id"`
+	Label string    `json:"label"`
+	// Detail tells apart two of the same name: a person's email.
+	Detail string `json:"detail,omitempty"`
+}
+
+// GET /references?to=&q= (signed in): what a reference field pointing at to (person, group or table:<name>) may be
+// set to, whose name contains q (people by name or email), at most 20, as the reader may see them: everyone signed in
+// reads the directory and groups; a table's rows take data:read:<table>.
+func (h *handlers) listReferenceOptions(w http.ResponseWriter, r *http.Request) {
+	to, search := r.URL.Query().Get("to"), strings.TrimSpace(r.URL.Query().Get("q"))
+	const most = 20
+	table := ""
+	switch {
+	case to == apps.RefPerson, to == apps.RefGroup:
+	case strings.HasPrefix(to, apps.RefTablePrefix):
+		table = apps.RefTable(to)
+		if p, _ := auth.PrincipalFrom(r.Context()); h.apps.Table(table) == nil || !p.Perms.CanData(authz.DataRead, table) {
+			writeError(w, http.StatusNotFound, "there is no such table: see GET /tables")
+			return
+		}
+	default:
+		writeError(w, http.StatusBadRequest, "to must be person, group or table:<name>")
+		return
+	}
+	out := []referenceOptionDTO{}
+	if !h.tx(w, r, func(q *dbgen.Queries, _ auth.Principal) error {
+		switch to {
+		case apps.RefPerson:
+			args := dbgen.ListUsersParams{Limit: most}
+			if search != "" {
+				args.Q = pgtype.Text{String: likeEscape(search), Valid: true}
+			}
+			people, err := q.ListUsers(r.Context(), args)
+			for _, u := range people {
+				out = append(out, referenceOptionDTO{ID: u.ID, Label: u.Name, Detail: u.Email})
+			}
+			return err
+		case apps.RefGroup:
+			groups, err := q.ListGroups(r.Context())
+			for _, g := range groups {
+				if len(out) < most && strings.Contains(strings.ToLower(g.Name), strings.ToLower(search)) {
+					out = append(out, referenceOptionDTO{ID: g.ID, Label: g.Name})
+				}
+			}
+			return err
+		}
+		rows, err := q.ListRows(r.Context(), dbgen.ListRowsParams{TableName: table, Q: pgtype.Text{String: search, Valid: search != ""}, Lim: most, Off: 0})
+		for _, x := range rows {
+			out = append(out, referenceOptionDTO{ID: x.ID, Label: x.Display})
+		}
+		return err
+	}) {
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
 }

@@ -294,6 +294,7 @@ class Queue {
 			if (gen !== this.generation) return; // a newer request superseded this one
 			this.items = page.items;
 			this.hasMore = page.has_more;
+			this.addLabels(page.ref_labels);
 		} catch (e) {
 			if (gen === this.generation) this.error = e instanceof Error ? e.message : 'Could not load tickets';
 		} finally {
@@ -311,11 +312,19 @@ class Queue {
 			const seen = new Set(this.items.map((t) => t.id));
 			this.items = [...this.items, ...page.items.filter((t) => !seen.has(t.id))];
 			this.hasMore = page.has_more;
+			this.addLabels(page.ref_labels);
 		} catch (e) {
 			this.error = e instanceof Error ? e.message : 'Could not load more tickets';
 		} finally {
 			if (gen === this.generation) this.loading = false;
 		}
+	}
+
+	/** Names for the listed records' reference fields, by id (each page's ref_labels, and single records'). */
+	refLabels = $state<Record<string, string>>({});
+
+	addLabels(labels: Record<string, string> | undefined) {
+		if (labels && Object.keys(labels).length) this.refLabels = { ...this.refLabels, ...labels };
 	}
 
 	private refreshTimer: ReturnType<typeof setTimeout> | undefined;
@@ -342,6 +351,7 @@ class Queue {
 			if (gen !== this.generation) return; // the filter changed meanwhile
 			this.items = page.items;
 			this.hasMore = page.has_more;
+			this.addLabels(page.ref_labels);
 		} catch {
 			/* a failed background refresh is not worth interrupting anyone for */
 		}
@@ -349,6 +359,7 @@ class Queue {
 
 	/** Replace a ticket in place if listed. */
 	upsert(t: Ticket) {
+		this.addLabels(t.ref_labels);
 		const i = this.items.findIndex((x) => x.id === t.id);
 		if (i >= 0) this.items[i] = withSlaSummary(t, this.items[i]);
 	}

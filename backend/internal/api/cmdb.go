@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -80,10 +81,12 @@ type ciDTO struct {
 	// SupportGroupID is the group that fixes it when it breaks.
 	SupportGroupID *uuid.UUID `json:"support_group_id"`
 	// Fields are its class's fields that have a value, by name.
-	Fields        map[string]any `json:"fields"`
-	CreatedByName *string        `json:"created_by_name"`
-	CreatedAt     time.Time      `json:"created_at"`
-	UpdatedAt     time.Time      `json:"updated_at"`
+	Fields map[string]any `json:"fields"`
+	// RefLabels are the names to show for its reference fields' values, by id (GET /cis/{id}).
+	RefLabels     map[string]string `json:"ref_labels,omitempty"`
+	CreatedByName *string           `json:"created_by_name"`
+	CreatedAt     time.Time         `json:"created_at"`
+	UpdatedAt     time.Time         `json:"updated_at"`
 	// Relationships are every relationship it is in, either way round (GET /cis/{id}, at most 500; null in the
 	// answer to a change).
 	Relationships []ciRelationDTO `json:"relationships"`
@@ -266,7 +269,7 @@ type ciRequest struct {
 }
 
 // apply checks the request against the item as it is (zero on create) and returns the result.
-func (h *handlers) applyCI(req ciRequest, cur dbgen.UpdateCIParams, creating bool) (dbgen.UpdateCIParams, error) {
+func (h *handlers) applyCI(ctx context.Context, q *dbgen.Queries, req ciRequest, cur dbgen.UpdateCIParams, creating bool) (dbgen.UpdateCIParams, error) {
 	if req.Class != nil {
 		cur.Class = *req.Class
 	}
@@ -319,6 +322,9 @@ func (h *handlers) applyCI(req ciRequest, cur dbgen.UpdateCIParams, creating boo
 	if msg != "" {
 		return cur, invalid(msg)
 	}
+	if err := records.CheckReferences(ctx, q, class.All, stored, fields); err != nil {
+		return cur, err
+	}
 	cur.Fields = records.EncodeFields(fields)
 	return cur, nil
 }
@@ -341,7 +347,7 @@ func (h *handlers) createCI(w http.ResponseWriter, r *http.Request) {
 	}
 	var out ciDTO
 	if !h.tx(w, r, func(q *dbgen.Queries, _ auth.Principal) error {
-		c, err := h.applyCI(req, dbgen.UpdateCIParams{Status: "active", Fields: []byte("{}")}, true)
+		c, err := h.applyCI(r.Context(), q, req, dbgen.UpdateCIParams{Status: "active", Fields: []byte("{}")}, true)
 		if err != nil {
 			return err
 		}
@@ -373,6 +379,11 @@ func (h *handlers) getCI(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		out = h.toCI(got)
+		if class := h.apps.Class(got.Class); class != nil {
+			if out.RefLabels, err = records.ReferenceLabels(r.Context(), q, class.All, out.Fields); err != nil {
+				return err
+			}
+		}
 		rels, err := q.ListCIRelationships(r.Context(), id)
 		if err != nil {
 			return err
@@ -419,7 +430,7 @@ func (h *handlers) updateCI(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		c, err := h.applyCI(req, dbgen.UpdateCIParams{ID: id, Class: cur.Class, Name: cur.Name, Status: cur.Status, Description: cur.Description,
+		c, err := h.applyCI(r.Context(), q, req, dbgen.UpdateCIParams{ID: id, Class: cur.Class, Name: cur.Name, Status: cur.Status, Description: cur.Description,
 			OwnerGroupID: cur.OwnerGroupID, SupportGroupID: cur.SupportGroupID, Fields: cur.Fields}, false)
 		if err != nil {
 			return err

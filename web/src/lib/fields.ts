@@ -34,10 +34,13 @@ export function patchFor(t: Ticket, f: FormField, v: FieldValue | null): { body:
 	return { body: { [f.name]: v }, optimistic: { [f.name]: v } as Partial<Ticket> };
 }
 
-/** A value as text to read, or '' when there is none to show. */
-export function display(f: FormField, v: FieldValue | null): string {
+/** A value as text to read, or '' when there is none to show. A reference reads as its name from `labels` (a response's
+ * ref_labels); one with no name points at something since removed. */
+export function display(f: FormField, v: FieldValue | null, labels?: Record<string, string>): string {
 	if (v === null || v === '') return f.options?.find((o) => o.value === '')?.label ?? '';
 	switch (f.type) {
+		case 'reference':
+			return labels?.[String(v)] ?? 'Removed';
 		case 'priority':
 			return priorityLabel[v as 1 | 2 | 3 | 4] ?? String(v);
 		case 'choice':

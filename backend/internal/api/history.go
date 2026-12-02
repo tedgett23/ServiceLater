@@ -51,6 +51,8 @@ type historyEntryDTO struct {
 // historyNames resolves the ids in a history to what the reader may see of them.
 type historyNames struct {
 	users, groups, cis, articles, tasks map[uuid.UUID]string
+	// refs are the names of what reference fields pointed at, by id.
+	refs map[string]string
 }
 
 func idsIn(raw []byte, key string) []uuid.UUID {
@@ -80,8 +82,8 @@ func idsIn(raw []byte, key string) []uuid.UUID {
 
 func (h *handlers) resolveHistory(ctx context.Context, q *dbgen.Queries, rows []dbgen.ListHistoryRow) (historyNames, error) {
 	n := historyNames{users: map[uuid.UUID]string{}, groups: map[uuid.UUID]string{}, cis: map[uuid.UUID]string{},
-		articles: map[uuid.UUID]string{}, tasks: map[uuid.UUID]string{}}
-	var users, groups, cis, articles, tasks []uuid.UUID
+		articles: map[uuid.UUID]string{}, tasks: map[uuid.UUID]string{}, refs: map[string]string{}}
+	var users, groups, cis, articles, tasks, refs []uuid.UUID
 	for _, r := range rows {
 		both := func(key string) []uuid.UUID { return append(idsIn(r.Old, key), idsIn(r.New, key)...) }
 		switch r.Field {
@@ -103,6 +105,20 @@ func (h *handlers) resolveHistory(ctx context.Context, q *dbgen.Queries, rows []
 			if r.Action == "created" {
 				users = append(users, idsIn(r.New, "requester_id")...)
 			}
+		default:
+			if strings.HasPrefix(r.Field, "fields.") {
+				refs = append(refs, both("")...)
+			}
+		}
+	}
+	if len(refs) > 0 {
+		// Any field's value that is an id may be a reference; what it is decides which name applies.
+		rows, err := q.ReferenceLabels(ctx, dbgen.ReferenceLabelsParams{People: refs, Groups: refs, Rows: refs})
+		if err != nil {
+			return n, err
+		}
+		for _, x := range rows {
+			n.refs[x.ID.String()] = x.Label
 		}
 	}
 	if len(users) > 0 {
@@ -210,8 +226,9 @@ func idText(names map[uuid.UUID]string, hidden string) historyText {
 	}
 }
 
-// fieldText describes a form field's values: option labels for a choice, Yes/No, times for the reader.
-func fieldText(fd apps.FormField) (historyText, string) {
+// fieldText describes a form field's values: option labels for a choice, Yes/No, times for the reader, the name of
+// what a reference pointed at (from refs).
+func fieldText(fd apps.FormField, refs map[string]string) (historyText, string) {
 	kind := "text"
 	switch fd.Type {
 	case apps.FieldTextarea:
@@ -220,6 +237,15 @@ func fieldText(fd apps.FormField) (historyText, string) {
 		kind = "time"
 	}
 	return func(v any) string {
+		if fd.Type == apps.FieldReference {
+			if s, _ := v.(string); s != "" {
+				if name, ok := refs[s]; ok {
+					return name
+				}
+				return "something since removed"
+			}
+			return ""
+		}
 		if fd.Type == apps.FieldChoice || fd.Type == apps.FieldPriority {
 			s := plainText(v)
 			for _, o := range fd.Options {
@@ -324,7 +350,7 @@ func (h *handlers) getTicketHistory(w http.ResponseWriter, r *http.Request) {
 			}
 			name := strings.TrimPrefix(row.Field, "fields.")
 			if fd, ok := form.Field(name); ok {
-				text, kind := fieldText(fd)
+				text, kind := fieldText(fd, names.refs)
 				return fd.Label, text, kind
 			}
 			if apps.CoreFieldKind(name) == apps.FieldTextarea {
@@ -413,7 +439,7 @@ func (h *handlers) getCIHistory(w http.ResponseWriter, r *http.Request) {
 			name := strings.TrimPrefix(row.Field, "fields.")
 			if class != nil {
 				if fd, ok := class.Field(name); ok {
-					text, kind := fieldText(*fd)
+					text, kind := fieldText(*fd, names.refs)
 					return fd.Label, text, kind
 				}
 			}

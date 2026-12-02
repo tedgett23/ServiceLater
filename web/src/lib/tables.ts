@@ -22,6 +22,8 @@ export interface TableRow {
 	table: string;
 	display: string;
 	fields: Record<string, FieldValue>;
+	/** Names for its reference fields' values, by id (single rows). */
+	ref_labels?: Record<string, string>;
 	created_at: string;
 	updated_at: string;
 }
@@ -40,3 +42,23 @@ export const fieldsOf = (t: TableDef): FormField[] => t.fields.map((f) => ({ ...
 
 export const getTable = (name: string) => api<TableDef>(`/api/v1/tables/${encodeURIComponent(name)}`);
 export const rowsPath = (name: string) => `/api/v1/tables/${encodeURIComponent(name)}/rows`;
+
+let tablesOnce: Promise<TableDef[]> | null = null;
+/** The tables the reader may read, fetched once per page load (what a reference field may point at). */
+export function readableTables(): Promise<TableDef[]> {
+	tablesOnce ??= api<{ items: TableDef[] }>('/api/v1/tables')
+		.then((r) => r.items)
+		.catch(() => {
+			tablesOnce = null;
+			return [];
+		});
+	return tablesOnce;
+}
+
+/** What a reference field's to: says, in words. */
+export function targetLabel(to: string | undefined, tables: TableDef[]): string {
+	if (to === 'person') return 'A person';
+	if (to === 'group') return 'A group';
+	const name = (to ?? '').replace(/^table:/, '');
+	return tables.find((t) => t.name === name)?.label ?? name;
+}

@@ -179,7 +179,7 @@ func stringList(vals []string) *yaml.Node {
 // fieldNode writes one question with only what it sets.
 func fieldNode(fd FormField) (*yaml.Node, error) {
 	m := &yaml.Node{Kind: yaml.MappingNode}
-	for _, f := range []struct{ key, val string }{{"type", fd.Type}, {"label", fd.Label}, {"help", fd.Help}} {
+	for _, f := range []struct{ key, val string }{{"type", fd.Type}, {"to", fd.To}, {"label", fd.Label}, {"help", fd.Help}} {
 		if f.val != "" {
 			addScalar(m, f.key, f.val)
 		}

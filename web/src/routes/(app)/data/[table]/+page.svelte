@@ -14,6 +14,7 @@
 	let search = $state('');
 	let loading = $state(true);
 	let error = $state('');
+	let labels = $state<Record<string, string>>({});
 	const pageSize = 50;
 	let timer: ReturnType<typeof setTimeout>;
 
@@ -23,8 +24,9 @@
 		try {
 			const q = new URLSearchParams({ limit: String(pageSize), offset: String(append ? rows.length : 0) });
 			if (search.trim()) q.set('q', search.trim());
-			const r = await api<{ items: TableRow[]; total: number; has_more: boolean }>(`${rowsPath(name)}?${q}`);
+			const r = await api<{ items: TableRow[]; total: number; has_more: boolean; ref_labels?: Record<string, string> }>(`${rowsPath(name)}?${q}`);
 			rows = append ? [...rows, ...r.items] : r.items;
+			labels = append ? { ...labels, ...r.ref_labels } : (r.ref_labels ?? {});
 			total = r.total;
 			more = r.has_more;
 			error = '';
@@ -98,7 +100,7 @@
 				{#each rows as r (r.id)}
 					<tr>
 						<td><a href="/data/{name}/{r.id}">{r.display}</a></td>
-						{#each columns as c (c.name)}<td>{display(c, r.fields[c.name] ?? null)}</td>{/each}
+						{#each columns as c (c.name)}<td>{display(c, r.fields[c.name] ?? null, labels)}</td>{/each}
 					</tr>
 				{/each}
 			</tbody>

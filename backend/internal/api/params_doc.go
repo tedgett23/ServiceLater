@@ -40,6 +40,8 @@ var paramDocs = map[string]string{
 	"roles/name":            "The role's name, such as change-manager.",
 	"definitions/kind":      "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields, sla or table.",
 	"tables/table":          "The table's name (GET /tables lists them).",
+	"references/to":         "What the reference field points at: person, group, or table:<name> (an app's table).",
+	"references/q":          "Text the name contains (a person's name or email); empty lists the first 20.",
 	"tables/id":             "The row's id.",
 	"definitions/app":       "The app the definition belongs to (a new one is made in it).",
 	"definitions/name":      "The definition's name; for a lifecycle or added fields, the record type it is for.",

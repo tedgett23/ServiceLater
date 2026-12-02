@@ -302,6 +302,7 @@ func NewRouter(d Deps) http.Handler {
 			// The definition editor: any kind in defKinds, read and changed with that kind's permissions (checked in the
 			// handlers, since they differ by kind).
 			// Apps' tables and their rows (docs/apps-platform.md §8.5): data:read:<table> and data:write:<table>.
+			r.Get("/references", h.listReferenceOptions)
 			r.Route("/tables", func(r chi.Router) {
 				r.Get("/", h.listTables)
 				r.Get("/{table}", h.getTable)

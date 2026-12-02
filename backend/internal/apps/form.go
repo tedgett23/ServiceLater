@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
 	"gopkg.in/yaml.v3"
 
 	"github.com/servicelater/servicelater/backend/internal/expr"
@@ -24,10 +25,31 @@ const (
 	FieldDateTime = "datetime"
 	FieldChoice   = "choice"
 	FieldPriority = "priority"
+	// FieldReference points at a person, a group or a row of an app's table (To); it holds that one's id.
+	FieldReference = "reference"
 )
 
 // FormFieldTypes are the kinds of extra field a form can declare.
-var FormFieldTypes = []string{FieldText, FieldTextarea, FieldNumber, FieldBoolean, FieldDate, FieldDateTime, FieldChoice}
+var FormFieldTypes = []string{FieldText, FieldTextarea, FieldNumber, FieldBoolean, FieldDate, FieldDateTime, FieldChoice, FieldReference}
+
+// Reference targets: what a reference field's to: names.
+const (
+	RefPerson      = "person"
+	RefGroup       = "group"
+	RefTablePrefix = "table:"
+)
+
+// validTarget says to: names something a reference may point at (a table's name is checked at install).
+func validTarget(to string) bool {
+	switch to {
+	case RefPerson, RefGroup:
+		return true
+	}
+	return strings.HasPrefix(to, RefTablePrefix) && cmdbNameRE.MatchString(RefTable(to))
+}
+
+// RefTable is the table a reference field points at ("" when it points at a person or a group).
+func RefTable(to string) string { return strings.TrimPrefix(to, RefTablePrefix) }
 
 const (
 	maxFormFields    = 100
@@ -82,6 +104,8 @@ type FormField struct {
 	Label   string   `json:"label,omitempty"`
 	Help    string   `json:"help,omitempty"`
 	Options []Option `json:"options,omitempty"`
+	// To is what a reference field points at: person, group, or table:<name> (an app's table).
+	To string `json:"to,omitempty"`
 	// Required always, or RequiredWhen this holds. A field that is hidden is never required.
 	Required     bool   `json:"required,omitempty"`
 	RequiredWhen string `json:"required_when,omitempty"`
@@ -305,6 +329,7 @@ func checkSections(file, where string, ss []Section, p *Problems) {
 
 type formFieldFile struct {
 	Type         string   `yaml:"type"`
+	To           string   `yaml:"to"`
 	Label        string   `yaml:"label"`
 	Help         string   `yaml:"help"`
 	Options      []Option `yaml:"options"`
@@ -333,7 +358,7 @@ func (o *orderedFields) UnmarshalYAML(n *yaml.Node) error {
 		if err := decodeNodeStrict(val, &f); err != nil {
 			return fmt.Errorf("field %q: %w", key.Value, err)
 		}
-		*o = append(*o, FormField{Name: key.Value, Type: f.Type, Label: f.Label, Help: f.Help, Options: f.Options,
+		*o = append(*o, FormField{Name: key.Value, Type: f.Type, To: f.To, Label: f.Label, Help: f.Help, Options: f.Options,
 			Required: f.Required, RequiredWhen: f.RequiredWhen, VisibleWhen: f.VisibleWhen, ReadOnlyWhen: f.ReadOnlyWhen,
 			Default: f.Default, MaxLength: f.MaxLength, Min: f.Min, Max: f.Max, History: f.History, Mask: f.Mask})
 	}
@@ -563,6 +588,12 @@ func (fd *FormField) validateExtra(owner string, reserved func(string) bool, at,
 	}
 	if fd.Label == "" {
 		p.add(file, "%s: needs a label", at)
+	}
+	switch {
+	case fd.Type == FieldReference && !validTarget(fd.To):
+		p.add(file, "%s: a reference needs to: person, group or table:<name> (an app's table), got %q", at, fd.To)
+	case fd.Type != FieldReference && fd.To != "":
+		p.add(file, "%s: only a reference has to:", at)
 	}
 	if fd.Type == FieldChoice {
 		switch n := len(fd.Options); {
@@ -863,6 +894,14 @@ func (fd *FormField) Check(v any) (any, string) {
 			}
 		}
 		return nil, "takes a date and time, as RFC 3339 (2026-10-07T09:30:00Z)"
+	case FieldReference:
+		// The id of the one it points at; that it exists is checked where the value is saved.
+		if s, ok := v.(string); ok {
+			if id, err := uuid.Parse(strings.TrimSpace(s)); err == nil {
+				return id.String(), ""
+			}
+		}
+		return nil, "takes the id of the " + map[bool]string{true: "person", false: "one it points at"}[fd.To == RefPerson]
 	}
 	return nil, "cannot be set"
 }

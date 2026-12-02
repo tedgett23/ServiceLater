@@ -253,6 +253,58 @@ func (q *Queries) ListRowsByIDs(ctx context.Context, ids []uuid.UUID) ([]AppRow,
 	return items, nil
 }
 
+const referenceExists = `-- name: ReferenceExists :one
+SELECT app_reference_exists($1::text, $2::uuid)::bool
+`
+
+type ReferenceExistsParams struct {
+	Target string    `json:"target"`
+	ID     uuid.UUID `json:"id"`
+}
+
+func (q *Queries) ReferenceExists(ctx context.Context, arg ReferenceExistsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, referenceExists, arg.Target, arg.ID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const referenceLabels = `-- name: ReferenceLabels :many
+SELECT id::uuid AS id, label::text AS label, key::text AS key FROM app_reference_labels($1::uuid[], $2::uuid[], $3::uuid[])
+`
+
+type ReferenceLabelsParams struct {
+	People []uuid.UUID `json:"people"`
+	Groups []uuid.UUID `json:"groups"`
+	Rows   []uuid.UUID `json:"rows"`
+}
+
+type ReferenceLabelsRow struct {
+	ID    uuid.UUID `json:"id"`
+	Label string    `json:"label"`
+	Key   string    `json:"key"`
+}
+
+func (q *Queries) ReferenceLabels(ctx context.Context, arg ReferenceLabelsParams) ([]ReferenceLabelsRow, error) {
+	rows, err := q.db.Query(ctx, referenceLabels, arg.People, arg.Groups, arg.Rows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReferenceLabelsRow
+	for rows.Next() {
+		var i ReferenceLabelsRow
+		if err := rows.Scan(&i.ID, &i.Label, &i.Key); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateRow = `-- name: UpdateRow :one
 UPDATE app_rows SET display = $1, fields = $2
 WHERE table_name = $3 AND id = $4

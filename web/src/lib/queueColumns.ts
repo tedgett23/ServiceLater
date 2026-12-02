@@ -59,10 +59,10 @@ export function columnsFor(types: string[]): Column[] {
 }
 
 /** An extra field's value on a ticket as text, by the ticket's own form when it has the field. */
-export function fieldText(t: Ticket, c: Column): string {
+export function fieldText(t: Ticket, c: Column, labels?: Record<string, string>): string {
 	const name = c.field!.name;
 	const v = t.fields?.[name];
 	if (v === undefined || v === null || v === '') return '';
 	const f = forms.of(t.type)?.fields.find((x) => x.name === name) ?? c.field!;
-	return display(f, v);
+	return display(f, v, labels);
 }
