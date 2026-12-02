@@ -74,6 +74,8 @@ var defKinds = map[string]defKind{
 		Label: func(d *apps.Definition) string { return d.FieldSet.Section }},
 	"table": {Folder: "tables", Edit: authz.AppsManage,
 		Label: func(d *apps.Definition) string { return d.Table.Plural }},
+	"person_fields": {Folder: "people", Edit: authz.AppsManage,
+		Label: func(d *apps.Definition) string { return d.PersonFields.Section }},
 	"sla": {Folder: "slas", Edit: authz.SLAsManage, Read: []string{authz.ReportsRead},
 		Label: func(d *apps.Definition) string { return d.SLA.Label },
 		Options: slaOptions{Actions: apps.SLAActions, DefaultStart: apps.DefaultSLAStart, DefaultPause: apps.DefaultSLAPause,

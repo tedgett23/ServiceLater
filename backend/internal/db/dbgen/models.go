@@ -412,6 +412,12 @@ type Notification struct {
 	CommentID  uuid.NullUUID      `json:"comment_id"`
 }
 
+type PersonField struct {
+	UserID    uuid.UUID          `json:"user_id"`
+	Fields    []byte             `json:"fields"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
 // Knowledge articles you can read: published ones for their audience, drafts and retired ones if you write or publish articles.
 type QueryArticle struct {
 	// The article's id.

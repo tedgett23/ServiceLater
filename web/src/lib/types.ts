@@ -577,6 +577,18 @@ export interface PersonDetail extends Person {
 	permissions: string[];
 	/** What a service account is for. */
 	description?: string;
+	/** The fields apps add to people, by name. */
+	fields?: Record<string, FieldValue>;
+	/** Names for its reference fields' values, by id. */
+	ref_labels?: Record<string, string>;
+}
+
+/** A set of fields an app adds to people (GET /people/fields). */
+export interface PersonFieldSet {
+	app: string;
+	name: string;
+	section: string;
+	fields: FormField[];
 }
 
 /** An API key of a service account, as listed: never the key itself. */

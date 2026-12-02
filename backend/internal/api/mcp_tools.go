@@ -607,6 +607,8 @@ var mcpTools = []mcpTool{
 		Description: "A table's rows by name, those whose name contains q when given (needs data:read:<table>).",
 		Args:        map[string]any{"table": str("The table's name (list_tables)."), "q": str("Text the name contains."), "limit": integer("At most this many (1-100)."), "offset": integer("Skip this many.")},
 		Required:    []string{"table"}},
+	{Name: "list_person_fields", Title: "Fields apps add to people", ReadOnly: true, Method: http.MethodGet, Path: "/people/fields",
+		Description: "The fields installed apps add to people (a person's company, say), set by set: rules read the requester's as record.requester_fields.<name>."},
 	{Name: "find_reference", Title: "What a reference field may point at", ReadOnly: true, Method: http.MethodGet, Path: "/references", Query: []string{"to", "q"},
 		Description: "The ids a reference field may be set to: people (by name or email), groups, or a table's rows (by name), at most 20. A reference field holds the id; responses carry the names in ref_labels.",
 		Args:        map[string]any{"to": str("What the field points at, as its form says: person, group, or table:<name>."), "q": str("Text the name (or a person's email) contains.")},

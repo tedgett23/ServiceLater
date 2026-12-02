@@ -6427,6 +6427,56 @@
         ],
         "type": "object"
       },
+      "PersonChange": {
+        "description": "One change to a person's added fields.",
+        "properties": {
+          "actor": {
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "new": {},
+          "old": {}
+        },
+        "required": [
+          "actor",
+          "at",
+          "field"
+        ],
+        "type": "object"
+      },
+      "PersonFields": {
+        "description": "A set of fields an app adds to people.",
+        "properties": {
+          "app": {
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/FormField"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "section": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "app",
+          "fields",
+          "name",
+          "section"
+        ],
+        "type": "object"
+      },
       "Point": {
         "properties": {
           "x": {
@@ -10550,6 +10600,11 @@
           "email": {
             "type": "string"
           },
+          "fields": {
+            "additionalProperties": {},
+            "description": "The values of the fields apps add to people (GET /people/fields), by name.",
+            "type": "object"
+          },
           "groups": {
             "items": {
               "$ref": "#/components/schemas/GroupRef"
@@ -10585,6 +10640,13 @@
             },
             "type": "array"
           },
+          "ref_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The names to show for its reference fields' values, by id.",
+            "type": "object"
+          },
           "role": {
             "description": "Admin, agent or end_user.",
             "enum": [
@@ -10609,6 +10671,7 @@
           "created_at",
           "deactivated_at",
           "email",
+          "fields",
           "groups",
           "id",
           "manager_id",
@@ -21568,7 +21631,7 @@
         "operationId": "listDefinitions",
         "parameters": [
           {
-            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields, sla or table.",
+            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields, sla, table or person_fields.",
             "in": "path",
             "name": "kind",
             "required": true,
@@ -21582,7 +21645,8 @@
                 "class",
                 "fields",
                 "sla",
-                "table"
+                "table",
+                "person_fields"
               ],
               "type": "string"
             }
@@ -21690,7 +21754,7 @@
         "operationId": "convertDefinition",
         "parameters": [
           {
-            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields, sla or table.",
+            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields, sla, table or person_fields.",
             "in": "path",
             "name": "kind",
             "required": true,
@@ -21704,7 +21768,8 @@
                 "class",
                 "fields",
                 "sla",
-                "table"
+                "table",
+                "person_fields"
               ],
               "type": "string"
             }
@@ -21830,7 +21895,7 @@
         "operationId": "getDefinition",
         "parameters": [
           {
-            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields, sla or table.",
+            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields, sla, table or person_fields.",
             "in": "path",
             "name": "kind",
             "required": true,
@@ -21844,7 +21909,8 @@
                 "class",
                 "fields",
                 "sla",
-                "table"
+                "table",
+                "person_fields"
               ],
               "type": "string"
             }
@@ -21968,7 +22034,7 @@
         "operationId": "putDefinition",
         "parameters": [
           {
-            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields, sla or table.",
+            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields, sla, table or person_fields.",
             "in": "path",
             "name": "kind",
             "required": true,
@@ -21982,7 +22048,8 @@
                 "class",
                 "fields",
                 "sla",
-                "table"
+                "table",
+                "person_fields"
               ],
               "type": "string"
             }
@@ -22118,7 +22185,7 @@
         "operationId": "checkDefinition",
         "parameters": [
           {
-            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields, sla or table.",
+            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields, sla, table or person_fields.",
             "in": "path",
             "name": "kind",
             "required": true,
@@ -22132,7 +22199,8 @@
                 "class",
                 "fields",
                 "sla",
-                "table"
+                "table",
+                "person_fields"
               ],
               "type": "string"
             }
@@ -22268,7 +22336,7 @@
         "operationId": "resetDefinition",
         "parameters": [
           {
-            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields, sla or table.",
+            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields, sla, table or person_fields.",
             "in": "path",
             "name": "kind",
             "required": true,
@@ -22282,7 +22350,8 @@
                 "class",
                 "fields",
                 "sla",
-                "table"
+                "table",
+                "person_fields"
               ],
               "type": "string"
             }
@@ -26998,6 +27067,49 @@
         "summary": "Get open API",
         "tags": [
           "openapi"
+        ]
+      }
+    },
+    "/api/v1/people/fields": {
+      "get": {
+        "description": "(signed in): the fields installed apps add to people, set by set, in order.",
+        "operationId": "listPersonFields",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PersonFields"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List person fields",
+        "tags": [
+          "people"
         ]
       }
     },
@@ -39763,7 +39875,7 @@
         ]
       },
       "patch": {
-        "description": "With {\"email\"?, \"name\"?, \"role\"?, \"deactivated\"?, \"manager_id\"?} (null: no manager). Deactivating signs them out everywhere and stops them signing in; their tickets and comments keep their name. Admins cannot demote or deactivate themselves, and there is always at least one active admin.\n\nRequires the `users:manage` permission.",
+        "description": "With {\"email\"?, \"name\"?, \"role\"?, \"deactivated\"?, \"manager_id\"?, \"fields\"?} (null: no manager). Deactivating signs them out everywhere and stops them signing in; their tickets and comments keep their name. Admins cannot demote or deactivate themselves, and there is always at least one active admin.\n\nRequires the `users:manage` permission.",
         "operationId": "updateUser",
         "parameters": [
           {
@@ -39794,6 +39906,11 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "fields": {
+                    "additionalProperties": {},
+                    "description": "Changes the fields apps add to people (GET /people/fields), by name; null clears one.",
+                    "type": "object"
                   },
                   "manager_id": {
                     "description": "Their manager; null removes it.",
@@ -40501,6 +40618,139 @@
           }
         ],
         "summary": "Update API key",
+        "tags": [
+          "users"
+        ],
+        "x-permissions": [
+          "users:manage"
+        ]
+      }
+    },
+    "/api/v1/users/{id}/history": {
+      "get": {
+        "description": "Changes to the fields apps add to the person, oldest first (at most 500), with the names of what references pointed at.\n\nRequires the `users:manage` permission.",
+        "operationId": "personHistory",
+        "parameters": [
+          {
+            "description": "The person's (or service account's) id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "$ref": "#/components/schemas/PersonChange"
+                      },
+                      "type": "array"
+                    },
+                    "ref_labels": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "ref_labels"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Person history",
         "tags": [
           "users"
         ],
@@ -43046,6 +43296,9 @@
     },
     {
       "name": "openapi"
+    },
+    {
+      "name": "people"
     },
     {
       "name": "permissions"

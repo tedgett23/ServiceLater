@@ -90,6 +90,9 @@ type Record struct {
 	ProblemID *string `cel:"problem_id"`
 	// OpenIncidents is how many incidents linked to a problem are still open or waiting.
 	OpenIncidents int64 `cel:"open_incidents"`
+	// RequesterFields are the fields apps add to people, as the requester has them (docs/apps-platform.md §8.6):
+	// read as record.requester_fields.<name>, with has() first. Values are as stored (an id for a reference).
+	RequesterFields map[string]any `cel:"requester_fields"`
 }
 
 // CI is a configuration item linked to a record. The groups are unset when it has none, so test them with
@@ -197,6 +200,28 @@ func (p fieldsProvider) FindStructFieldNames(name string) ([]string, bool) {
 
 func (p fieldsProvider) FindStructFieldType(name, field string) (*types.FieldType, bool) {
 	switch {
+	case name == "expr.Record" && field == "requester_fields":
+		// A map of whatever the requester has: people's added fields are not typed per app (yet).
+		return &types.FieldType{
+			Type:  types.NewMapType(types.StringType, types.DynType),
+			IsSet: func(any) bool { return true },
+			GetFrom: func(obj any) (any, error) {
+				r, ok := obj.(*Record)
+				if !ok {
+					return nil, fmt.Errorf("requester_fields of %T", obj)
+				}
+				out := make(map[string]any, len(r.RequesterFields))
+				for k, v := range r.RequesterFields {
+					if n, ok := v.(json.Number); ok {
+						if i, err := n.Int64(); err == nil {
+							v = i
+						}
+					}
+					out[k] = v
+				}
+				return out, nil
+			},
+		}, true
 	case name == "expr.Record" && field == "fields":
 		return &types.FieldType{
 			Type:  types.NewObjectType(fieldsType),
@@ -680,7 +705,9 @@ func (e *Env) build(source string, want *cel.Type) (*Program, error) {
 		}
 		return nil, err
 	}
-	if want != nil && !want.IsExactType(cel.DynType) && !a.OutputType().IsExactType(want) {
+	// An expression giving dyn (a requester's field, whose type is not declared) is checked when it runs instead:
+	// a value is checked against the field it sets, and a condition that is not true or false cannot run.
+	if want != nil && !want.IsExactType(cel.DynType) && !a.OutputType().IsExactType(cel.DynType) && !a.OutputType().IsExactType(want) {
 		return nil, fmt.Errorf("the expression must produce %s, not %s", describe(want), a.OutputType())
 	}
 	names := map[string][]string{}

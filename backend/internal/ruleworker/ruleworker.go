@@ -106,6 +106,9 @@ func Run(ctx context.Context, pool *pgxpool.Pool, svc *records.Service, rule *ap
 		if err != nil {
 			return err
 		}
+		if err := records.WithRequesterFields(ctx, q, svc.Apps, &t); err != nil {
+			return err
+		}
 		rec := t.ExprRecord()
 		// The old record is not kept: the rule's own filter was decided at the save, with both. Action filters
 		// see the ticket as it is, twice.

@@ -1896,6 +1896,33 @@ and no lifecycle, numbering or SLAs (what separates them from record types, §9.
   reference fields).
 - Tests: `internal/apps/table_test.go`, `internal/api/tables_test.go`, e2e `tables.spec.ts`.
 
+### 8.6 Fields on people (built 2026-12-02)
+
+Phase C of companies as an app: an app adds fields to people (a customer's company, an account number), the way it
+adds fields to another app's record type (§8.1), without people becoming an app's.
+
+- **Definition** `people/<name>.yaml`, kind `person_fields` (`internal/apps/personfields.go`): `section` (the heading on
+  a person's page) and `fields` in the form field syntax. Names start with the app's name (`customers_company`), so two
+  apps' fields never meet; none may be required (it would hold up every change to a person) and none has conditions.
+  References (§8.1) are the usual type: a company is `type: reference, to: "table:companies"`. Editable in Admin →
+  People fields (definition editor kind `person_fields`, apps:manage).
+- **Values** live beside the person in `person_fields` (`00029_person_fields`: one row per person, fields as JSON,
+  deleted with the person), checked in Go against the installed definitions (`apps.ApplyFieldValues`,
+  `records.CheckReferences`). RLS: a person reads their own, `users:read` reads anyone's, `users:manage` changes them.
+  History subject `person`, each field as it changes. Clones copy them with their people, but leave them out when
+  masking form fields (which of them are personal is not recorded per field yet). A field taken away keeps its values.
+- **API**: `GET /people/fields` (the sets; MCP `list_person_fields`), `GET /users/{id}` carries `fields` and
+  `ref_labels`, `PATCH /users/{id}` takes `fields` (null clears one), `GET /users/{id}/history`. Web: a section per
+  set on the admin user page.
+- **Expressions** read the requester's as `record.requester_fields.<name>` (a map: test with `has()` first; values as
+  stored, an id for a reference), in rules, form conditions and workflows, as the person acting may read them
+  (`records.WithRequesterFields`; one lookup, only while some app adds fields to people). An expression whose result
+  is untyped this way is checked when it runs: a `set` value against the field it sets. The customers app's rule:
+  `when: has(record.requester_fields.customers_company) && !has(record.fields.customers_company)`, `set
+  fields.customers_company` to `=record.requester_fields.customers_company`.
+- Not yet: guards do not see them; a person does not see their own on /account; scripts have no person built-in.
+- Tests: `internal/api/person_fields_test.go`, e2e `tables.spec.ts`.
+
 ## 9. Data model and ownership
 
 Definitions are config, not user data. They live in Postgres so they can change without a restart (§5.5 of the

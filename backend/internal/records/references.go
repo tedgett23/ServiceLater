@@ -91,3 +91,17 @@ func referenceNames(ctx context.Context, q *dbgen.Queries, keys bool, fields []a
 	}
 	return out, err
 }
+
+// WithRequesterFields fills in the requester's added fields (record.requester_fields), as q's reader may see them.
+// It reads nothing while no installed app adds fields to people.
+func WithRequesterFields(ctx context.Context, q *dbgen.Queries, reg *apps.Registry, t *Ticket) error {
+	if t == nil || reg == nil || len(reg.PersonFields()) == 0 || t.RequesterID == uuid.Nil {
+		return nil
+	}
+	raw, err := q.GetPersonFields(ctx, t.RequesterID)
+	if err != nil {
+		return err
+	}
+	t.RequesterFields = DecodeFields(raw)
+	return nil
+}

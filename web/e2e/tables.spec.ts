@@ -95,3 +95,48 @@ test('a reference field picks a row of another table and shows its name', async 
 		await context.request.delete(`/api/v1/apps/${app}?confirm=${app}`);
 	}
 });
+
+// People fields: an app adds a company to people; an admin picks Marcus's company on his page and it stays after a
+// reload, named; clearing it empties it. The app is removed in finally (its values stay, unused).
+test('an admin sets a field an app adds to people', async ({ browser }) => {
+	const { context, page } = await as(browser, 'admin');
+	const app = `e2e-${uid()}`;
+	const prefix = app.replaceAll('-', '_');
+	const suffix = uid().replace(/[^a-z0-9]/g, '');
+	const companies = `co_${suffix}`;
+	try {
+		expect((await context.request.post('/api/v1/apps', { data: { name: app, description: 'People fields test' } })).status()).toBe(201);
+		expect(
+			(
+				await context.request.put(`/api/v1/definitions/table/${app}/${companies}`, {
+					data: { definition: { label: 'Company', plural: 'Companies', display: 'name', fields: [{ name: 'name', type: 'text', label: 'Name' }] } }
+				})
+			).status()
+		).toBe(200);
+		expect(
+			(
+				await context.request.put(`/api/v1/definitions/person_fields/${app}/customer`, {
+					data: { definition: { section: `Customer ${suffix}`, fields: [{ name: `${prefix}_company`, type: 'reference', to: `table:${companies}`, label: 'Company' }] } }
+				})
+			).status()
+		).toBe(200);
+		await context.request.post(`/api/v1/tables/${companies}/rows`, { data: { fields: { name: `Globex ${suffix}` } } });
+		const marcus = (await (await context.request.get('/api/v1/users?q=marcus@e2e.test')).json()).items[0];
+
+		await page.goto(`/admin/users/${marcus.id}`);
+		const section = page.getByRole('region', { name: `Customer ${suffix}` });
+		await section.getByLabel('Company').fill('globex');
+		await section.getByRole('list', { name: 'Company: choices' }).getByRole('button', { name: `Globex ${suffix}` }).click();
+		await expect(section.getByRole('button', { name: `Company: Globex ${suffix}` })).toBeVisible();
+
+		await page.reload();
+		await expect(section.getByRole('button', { name: `Company: Globex ${suffix}` })).toBeVisible();
+		await section.getByRole('button', { name: 'Clear company' }).click();
+		await expect(section.getByRole('searchbox', { name: 'Company' })).toHaveValue('');
+		await page.reload();
+		await expect(section.getByRole('searchbox', { name: 'Company' })).toBeVisible();
+		await expect(section.getByRole('button', { name: /^Company:/ })).toHaveCount(0);
+	} finally {
+		await context.request.delete(`/api/v1/apps/${app}?confirm=${app}`);
+	}
+});

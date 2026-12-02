@@ -1,6 +1,8 @@
 package api
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -13,9 +15,11 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/servicelater/servicelater/backend/internal/apps"
 	"github.com/servicelater/servicelater/backend/internal/auth"
 	"github.com/servicelater/servicelater/backend/internal/authz"
 	"github.com/servicelater/servicelater/backend/internal/db/dbgen"
+	"github.com/servicelater/servicelater/backend/internal/records"
 )
 
 const maxUserName = 200
@@ -66,6 +70,10 @@ type userDetailDTO struct {
 	// Permissions is everything they may do, from their base role and every role they hold directly or through a
 	// group: what a service account's API keys can be narrowed to.
 	Permissions []string `json:"permissions"`
+	// Fields are the values of the fields apps add to people (GET /people/fields), by name.
+	Fields map[string]any `json:"fields"`
+	// RefLabels are the names to show for its reference fields' values, by id.
+	RefLabels map[string]string `json:"ref_labels,omitempty"`
 }
 
 // GET /users/staff?type= (staff): everyone active who may be assigned a ticket of the type (records:update:<type>),
@@ -264,12 +272,27 @@ func (h *handlers) getUser(w http.ResponseWriter, r *http.Request) {
 		if out.Permissions, err = q.PermissionsOf(r.Context(), id); err != nil {
 			return err
 		}
-		out.Roles, err = userRoles(r, q, id)
+		if out.Roles, err = userRoles(r, q, id); err != nil {
+			return err
+		}
+		if out.Fields, err = personFields(r.Context(), q, id); err != nil {
+			return err
+		}
+		out.RefLabels, err = records.ReferenceLabels(r.Context(), q, h.apps.PersonFieldList(), out.Fields)
 		return err
 	}) {
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// personFields are a person's added fields as the reader may see them.
+func personFields(ctx context.Context, q *dbgen.Queries, id uuid.UUID) (map[string]any, error) {
+	raw, err := q.GetPersonFields(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return records.DecodeFields(raw), nil
 }
 
 func userGroups(r *http.Request, q *dbgen.Queries, id uuid.UUID) ([]groupRefDTO, error) {
@@ -281,7 +304,7 @@ func userGroups(r *http.Request, q *dbgen.Queries, id uuid.UUID) ([]groupRefDTO,
 	return out, err
 }
 
-// PATCH /users/{id} (admin) with {"email"?, "name"?, "role"?, "deactivated"?, "manager_id"?} (null: no manager). Deactivating signs them out
+// PATCH /users/{id} (admin) with {"email"?, "name"?, "role"?, "deactivated"?, "manager_id"?, "fields"?} (null: no manager). Deactivating signs them out
 // everywhere and stops them signing in; their tickets and comments keep their name. Admins cannot demote or
 // deactivate themselves, and there is always at least one active admin.
 func (h *handlers) updateUser(w http.ResponseWriter, r *http.Request) {
@@ -297,6 +320,8 @@ func (h *handlers) updateUser(w http.ResponseWriter, r *http.Request) {
 		Deactivated *bool `json:"deactivated"`
 		// ManagerID is their manager; null removes it.
 		ManagerID nullable[uuid.UUID] `json:"manager_id"`
+		// Fields changes the fields apps add to people (GET /people/fields), by name; null clears one.
+		Fields map[string]any `json:"fields"`
 	}
 	if !decode(w, r, &req) {
 		return
@@ -368,6 +393,11 @@ func (h *handlers) updateUser(w http.ResponseWriter, r *http.Request) {
 			return userConflict(err)
 		}
 		out = toPerson(u)
+		if len(req.Fields) > 0 {
+			if err := h.setPersonFields(r.Context(), q, id, req.Fields); err != nil {
+				return err
+			}
+		}
 		if u.DeactivatedAt.Valid {
 			// Their refresh tokens go now; an access token they hold lapses within its short lifetime, and
 			// meanwhile RLS no longer counts them as staff or admin.
@@ -447,4 +477,78 @@ func (h *handlers) deleteUser(w http.ResponseWriter, r *http.Request) {
 	}
 	h.perms.Forget() // anyone's permissions may have changed
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// setPersonFields applies changes to a person's added fields, checked against the installed apps' definitions.
+func (h *handlers) setPersonFields(ctx context.Context, q *dbgen.Queries, id uuid.UUID, changes map[string]any) error {
+	defs := h.apps.PersonFieldList()
+	stored, err := personFields(ctx, q, id)
+	if err != nil {
+		return err
+	}
+	fields, msg := apps.ApplyFieldValues("People", defs, stored, changes)
+	if msg != "" {
+		return invalid(msg)
+	}
+	if err := records.CheckReferences(ctx, q, defs, stored, fields); err != nil {
+		return err
+	}
+	raw, _ := json.Marshal(fields)
+	return q.SetPersonFields(ctx, dbgen.SetPersonFieldsParams{UserID: id, Fields: raw})
+}
+
+// personFieldsDTO is a set of fields an app adds to people.
+type personFieldsDTO struct {
+	App     string           `json:"app"`
+	Name    string           `json:"name"`
+	Section string           `json:"section"`
+	Fields  []apps.FormField `json:"fields"`
+}
+
+// GET /people/fields (signed in): the fields installed apps add to people, set by set, in order.
+func (h *handlers) listPersonFields(w http.ResponseWriter, _ *http.Request) {
+	out := []personFieldsDTO{}
+	for _, pf := range h.apps.PersonFields() {
+		out = append(out, personFieldsDTO{App: pf.App, Name: pf.Name, Section: pf.Section, Fields: pf.Fields})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// personChangeDTO is one change to a person's added fields.
+type personChangeDTO struct {
+	At    time.Time `json:"at"`
+	Field string    `json:"field"`
+	Old   any       `json:"old,omitempty"`
+	New   any       `json:"new,omitempty"`
+	Actor string    `json:"actor"`
+}
+
+// GET /users/{id}/history (admin): changes to the fields apps add to the person, oldest first (at most 500), with
+// the names of what references pointed at.
+func (h *handlers) personHistory(w http.ResponseWriter, r *http.Request) {
+	id, ok := urlUUID(w, r, "id")
+	if !ok {
+		return
+	}
+	out := []personChangeDTO{}
+	labels := map[string]string{}
+	if !h.tx(w, r, func(q *dbgen.Queries, _ auth.Principal) error {
+		rows, err := q.ListPersonHistory(r.Context(), id)
+		if err != nil {
+			return err
+		}
+		var values []map[string]any
+		for _, x := range rows {
+			e := personChangeDTO{At: x.At.Time, Field: strings.TrimPrefix(x.Field, "fields."), Actor: x.ActorName}
+			_ = json.Unmarshal(x.Old, &e.Old)
+			_ = json.Unmarshal(x.New, &e.New)
+			out = append(out, e)
+			values = append(values, map[string]any{e.Field: e.Old}, map[string]any{e.Field: e.New})
+		}
+		labels, err = records.ReferenceLabels(r.Context(), q, h.apps.PersonFieldList(), values...)
+		return err
+	}) {
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": out, "ref_labels": labels})
 }

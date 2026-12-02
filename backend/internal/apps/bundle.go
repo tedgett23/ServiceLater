@@ -79,6 +79,8 @@ type Definition struct {
 	Relationship *Relationship
 	// Table is reference data the app adds (tables/).
 	Table *Table
+	// PersonFields are fields the app adds to people (people/).
+	PersonFields *PersonFields
 	// CatalogItem is something people may request (catalog/).
 	CatalogItem *CatalogItem
 	// RecordType is a kind of record the app adds (types/).
@@ -119,6 +121,7 @@ var definitionDirs = map[string]struct{ kind, unsupported string }{
 	"fields":        {kind: "fields"},
 	"classes":       {kind: "class"},
 	"tables":        {kind: "table"},
+	"people":        {kind: "person_fields"},
 	"relationships": {kind: "relationship"},
 	"catalog":       {kind: "catalog_item"},
 	"knowledge":     {unsupported: "knowledge articles are not supported yet"},
@@ -444,6 +447,7 @@ func (b *Bundle) Compile() (*Compiled, error) {
 		}
 	}
 	checkFieldSets(m, defs, &p)
+	checkPersonFields(m, defs, &p)
 	checkWorkflowStarts(defs, &p)
 	checkWorkflowCalls(defs, &p)
 	checkHTTPSteps(m, defs, &p)
@@ -582,6 +586,14 @@ func compileDefinition(kind, file string, data []byte, forms formSet, scripts ma
 		body, _ := json.Marshal(c)
 		sum := sha256.Sum256(body)
 		return &Definition{Kind: kind, Name: c.Name, File: file, Body: body, Checksum: hex.EncodeToString(sum[:]), Class: c}
+	case "person_fields":
+		pf := parsePersonFields(file, strings.TrimSuffix(path.Base(file), path.Ext(file)), data, p)
+		if pf == nil {
+			return nil
+		}
+		body, _ := json.Marshal(pf)
+		sum := sha256.Sum256(body)
+		return &Definition{Kind: kind, Name: pf.Name, File: file, Body: body, Checksum: hex.EncodeToString(sum[:]), PersonFields: pf}
 	case "table":
 		t := parseTable(file, data, p)
 		if t == nil {

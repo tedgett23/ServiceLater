@@ -81,6 +81,9 @@ type Ticket struct {
 	// CIs are the configuration items linked to it, by name, as the reader may see them (none without cmdb:read).
 	// The API sends them in its own shape, with class labels, on single tickets only.
 	CIs []CI `json:"-"`
+	// RequesterFields are the requester's added fields (apps' person_fields), as the person acting may read them, for
+	// expressions (record.requester_fields). Filled by WithRequesterFields where expressions run.
+	RequesterFields map[string]any `json:"-"`
 }
 
 // CI is a configuration item linked to a record.
@@ -311,7 +314,7 @@ func (d Ticket) ExprRecord() *expr.Record {
 		StateCategory: d.StateCategory, Priority: int64(d.Priority), RequesterID: d.RequesterID.String(),
 		RequesterName: d.Requester, CreatedAt: d.CreatedAt, UpdatedAt: d.UpdatedAt, AssigneeName: d.Assignee,
 		AssignmentGroup: d.AssignmentGroup, Fields: d.Fields, OpenTasks: d.OpenTasks, CatalogItem: d.CatalogItem,
-		OpenIncidents: d.OpenIncidents,
+		OpenIncidents: d.OpenIncidents, RequesterFields: d.RequesterFields,
 	}
 	if d.ProblemID != nil {
 		id := d.ProblemID.String()

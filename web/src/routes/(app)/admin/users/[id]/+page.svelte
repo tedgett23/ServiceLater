@@ -4,9 +4,10 @@
 	import { page } from '$app/state';
 	import { api, ApiError } from '$lib/api';
 	import ApiKeys from '$lib/components/ApiKeys.svelte';
+	import FieldInput from '$lib/components/FieldInput.svelte';
 	import PersonPicker from '$lib/components/PersonPicker.svelte';
 	import { groups } from '$lib/groups.svelte';
-	import { can, P, roleLabel, type PersonDetail, type Role, type RoleInfo } from '$lib/types';
+	import { can, P, roleLabel, type FieldValue, type PersonDetail, type PersonFieldSet, type Role, type RoleInfo } from '$lib/types';
 	import { ui } from '$lib/ui.svelte';
 
 	let { data } = $props();
@@ -46,8 +47,17 @@
 		}
 	}
 
+	// Fields apps add to people, each saved as it is changed.
+	let personSets = $state<PersonFieldSet[]>([]);
+	function saveField(label: string, fieldName: string, v: FieldValue | null) {
+		void patch({ fields: { [fieldName]: v === '' ? null : v } }, v === null || v === '' ? `${label} cleared` : `${label} saved`);
+	}
+
 	onMount(() => {
 		void load();
+		void api<PersonFieldSet[]>('/api/v1/people/fields')
+			.then((s) => (personSets = s))
+			.catch(() => {});
 		void groups.reload().catch(() => {});
 		void api<{ items: RoleInfo[] }>('/api/v1/roles')
 			.then((r) => (allRoles = r.items))
@@ -175,16 +185,41 @@
 		<section class="block" aria-labelledby="manager-h">
 			<h2 id="manager-h">Manager</h2>
 			<p class="hint">Approves what {person.name} requests, when a request’s workflow asks the manager.</p>
-			<PersonPicker
-				id="manager"
-				label="Manager"
-				value={person.manager_id}
-				name={person.manager_name}
-				exclude={[person.id]}
-				disabled={busy}
-				onchange={(id, who) => patch({ manager_id: id }, id ? `${who} is now the manager` : 'Manager removed')}
-			/>
+			<div class="field">
+				<PersonPicker
+					id="manager"
+					label="Manager"
+					value={person.manager_id}
+					name={person.manager_name}
+					exclude={[person.id]}
+					disabled={busy}
+					onchange={(id, who) => patch({ manager_id: id }, id ? `${who} is now the manager` : 'Manager removed')}
+				/>
+			</div>
 		</section>
+		{/if}
+
+		{#if !person.service_account}
+			{#each personSets as set (`${set.app}/${set.name}`)}
+				<section class="block" aria-labelledby="pf-{set.app}-{set.name}">
+					<h2 id="pf-{set.app}-{set.name}">{set.section}</h2>
+					<div class="pfields">
+						{#each set.fields as f (f.name)}
+							<div class="field pfield" class:wide={f.type === 'textarea'}>
+								<label for="pf-{f.name}">{f.label}</label>
+								<FieldInput
+									field={{ ...f, core: false }}
+									value={person.fields?.[f.name] ?? null}
+									id="pf-{f.name}"
+									disabled={busy}
+									labels={person.ref_labels}
+									onchange={(v) => saveField(f.label, f.name, v)}
+								/>
+							</div>
+						{/each}
+					</div>
+				</section>
+			{/each}
 		{/if}
 
 		<section class="block" aria-labelledby="groups-h">
@@ -319,6 +354,20 @@
 </div>
 
 <style>
+	.pfields {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+		gap: 0.75rem 1rem;
+	}
+	.pfield {
+		display: grid;
+		gap: 0.3rem;
+		align-content: start;
+	}
+	.pfield.wide {
+		grid-column: 1 / -1;
+	}
+
 	.page {
 		height: 100%;
 		overflow-y: auto;

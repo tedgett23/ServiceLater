@@ -29,6 +29,7 @@ type snapshot struct {
 	itemForms  map[string]*Form          // catalog items' forms with the request fieldSets laid over, by item
 	classes    map[string]*Class         // CMDB classes by name
 	tables     map[string]*Table         // apps' tables by name
+	people     []*PersonFields           // fields apps add to people, by app
 	relations  map[string]*Relationship  // CMDB relationship types by name
 	items      map[string]*CatalogItem   // catalog items by name
 	types      map[string]*RecordType    // record types apps define, by name
@@ -208,6 +209,16 @@ func (r *Registry) Load(ctx context.Context) error {
 				}
 				c.App, c.Version = d.AppName, versions[d.AppName]
 				next.classes[c.Name] = &c
+				continue
+			}
+			if d.Kind == "person_fields" {
+				var pf PersonFields
+				if err := json.Unmarshal(d.Body, &pf); err != nil {
+					slog.Error("skipping unreadable person fields", "app", d.AppName, "name", d.Name, "err", err)
+					continue
+				}
+				pf.App, pf.Version = d.AppName, versions[d.AppName]
+				next.people = append(next.people, &pf)
 				continue
 			}
 			if d.Kind == "table" {
@@ -393,6 +404,22 @@ func builtinForm(recordType string) *Form {
 
 // Class finds a CMDB class by name; it is nil when no installed app defines it.
 func (r *Registry) Class(name string) *Class { return r.snap.Load().classes[name] }
+
+// PersonFields are the fields installed apps add to people, by app.
+func (r *Registry) PersonFields() []*PersonFields {
+	out := slices.Clone(r.snap.Load().people)
+	slices.SortFunc(out, func(a, b *PersonFields) int { return strings.Compare(a.App+"/"+a.Name, b.App+"/"+b.Name) })
+	return out
+}
+
+// PersonFieldList is every field apps add to people, in order.
+func (r *Registry) PersonFieldList() []FormField {
+	var out []FormField
+	for _, pf := range r.PersonFields() {
+		out = append(out, pf.Fields...)
+	}
+	return out
+}
 
 // Table is an installed table by name, or nil.
 func (r *Registry) Table(name string) *Table { return r.snap.Load().tables[name] }

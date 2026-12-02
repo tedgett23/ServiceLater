@@ -181,6 +181,7 @@ func NewRouter(d Deps) http.Handler {
 					r.Patch("/", h.updateUser)
 					r.Delete("/", h.deleteUser)
 					r.Put("/password", h.setUserPassword)
+					r.Get("/history", h.personHistory)
 					r.Get("/api-keys", h.listAPIKeys)
 					r.Post("/api-keys", h.createAPIKey)
 					r.Delete("/api-keys/{keyId}", h.revokeAPIKey)
@@ -303,6 +304,7 @@ func NewRouter(d Deps) http.Handler {
 			// handlers, since they differ by kind).
 			// Apps' tables and their rows (docs/apps-platform.md §8.5): data:read:<table> and data:write:<table>.
 			r.Get("/references", h.listReferenceOptions)
+			r.Get("/people/fields", h.listPersonFields)
 			r.Route("/tables", func(r chi.Router) {
 				r.Get("/", h.listTables)
 				r.Get("/{table}", h.getTable)

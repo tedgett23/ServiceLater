@@ -74,6 +74,18 @@ func (q *Queries) DeleteRow(ctx context.Context, arg DeleteRowParams) (int64, er
 	return result.RowsAffected(), nil
 }
 
+const getPersonFields = `-- name: GetPersonFields :one
+SELECT coalesce((SELECT fields FROM person_fields WHERE user_id = $1::uuid), '{}'::jsonb)::jsonb AS fields
+`
+
+// A person's added fields as the reader may see them ({} when none are set, or the reader may not read them).
+func (q *Queries) GetPersonFields(ctx context.Context, userID uuid.UUID) ([]byte, error) {
+	row := q.db.QueryRow(ctx, getPersonFields, userID)
+	var fields []byte
+	err := row.Scan(&fields)
+	return fields, err
+}
+
 const getRow = `-- name: GetRow :one
 SELECT id, table_name, display, fields, created_by, created_at, updated_at FROM app_rows WHERE table_name = $1 AND id = $2
 `
@@ -121,6 +133,52 @@ func (q *Queries) GetRowByDisplay(ctx context.Context, arg GetRowByDisplayParams
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const listPersonHistory = `-- name: ListPersonHistory :many
+SELECT h.id, h.at, h.action, h.field, h.old, h.new, coalesce(u.name, '')::text AS actor_name
+FROM record_history h LEFT JOIN users u ON u.id = h.actor_id
+WHERE h.subject = 'person' AND h.subject_id = $1::uuid
+ORDER BY h.at, h.id
+LIMIT 500
+`
+
+type ListPersonHistoryRow struct {
+	ID        int64              `json:"id"`
+	At        pgtype.Timestamptz `json:"at"`
+	Action    string             `json:"action"`
+	Field     string             `json:"field"`
+	Old       []byte             `json:"old"`
+	New       []byte             `json:"new"`
+	ActorName string             `json:"actor_name"`
+}
+
+func (q *Queries) ListPersonHistory(ctx context.Context, userID uuid.UUID) ([]ListPersonHistoryRow, error) {
+	rows, err := q.db.Query(ctx, listPersonHistory, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPersonHistoryRow
+	for rows.Next() {
+		var i ListPersonHistoryRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.At,
+			&i.Action,
+			&i.Field,
+			&i.Old,
+			&i.New,
+			&i.ActorName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listRowHistory = `-- name: ListRowHistory :many
@@ -303,6 +361,21 @@ func (q *Queries) ReferenceLabels(ctx context.Context, arg ReferenceLabelsParams
 		return nil, err
 	}
 	return items, nil
+}
+
+const setPersonFields = `-- name: SetPersonFields :exec
+INSERT INTO person_fields (user_id, fields) VALUES ($1::uuid, $2::jsonb)
+ON CONFLICT (user_id) DO UPDATE SET fields = EXCLUDED.fields
+`
+
+type SetPersonFieldsParams struct {
+	UserID uuid.UUID `json:"user_id"`
+	Fields []byte    `json:"fields"`
+}
+
+func (q *Queries) SetPersonFields(ctx context.Context, arg SetPersonFieldsParams) error {
+	_, err := q.db.Exec(ctx, setPersonFields, arg.UserID, arg.Fields)
+	return err
 }
 
 const updateRow = `-- name: UpdateRow :one

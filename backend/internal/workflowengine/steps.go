@@ -48,6 +48,9 @@ func (e *Engine) run(ctx context.Context, q *dbgen.Queries, ex dbgen.WorkflowExe
 		if err != nil {
 			return outcome{}, err
 		}
+		if err := records.WithRequesterFields(ctx, q, e.Svc.Apps, &t); err != nil {
+			return outcome{}, err
+		}
 		ticket = &t
 		in.Record = t.ExprRecord()
 	}

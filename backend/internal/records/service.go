@@ -826,6 +826,18 @@ func (s *Service) ruleInput(ctx context.Context, q *dbgen.Queries, a Actor, even
 	if err != nil {
 		return expr.Input{}, err
 	}
+	if err := WithRequesterFields(ctx, q, s.Apps, &next); err != nil {
+		return expr.Input{}, err
+	}
+	if old != nil && old.RequesterFields == nil {
+		o := *old
+		if o.RequesterID == next.RequesterID {
+			o.RequesterFields = next.RequesterFields
+		} else if err := WithRequesterFields(ctx, q, s.Apps, &o); err != nil {
+			return expr.Input{}, err
+		}
+		old = &o
+	}
 	in := expr.Input{
 		Record: next.ExprRecord(), Event: event, Now: saveTime(ctx), Count: Counter(q), Records: ScriptReader(q),
 		User: &expr.User{ID: u.ID.String(), Name: u.Name, Email: u.Email, Role: u.Role},

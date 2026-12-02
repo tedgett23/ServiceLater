@@ -47,3 +47,18 @@ SELECT app_reference_exists(sqlc.arg('target')::text, sqlc.arg('id')::uuid)::boo
 
 -- name: ReferenceLabels :many
 SELECT id::uuid AS id, label::text AS label, key::text AS key FROM app_reference_labels(sqlc.arg('people')::uuid[], sqlc.arg('groups')::uuid[], sqlc.arg('rows')::uuid[]);
+
+-- name: GetPersonFields :one
+-- A person's added fields as the reader may see them ({} when none are set, or the reader may not read them).
+SELECT coalesce((SELECT fields FROM person_fields WHERE user_id = sqlc.arg('user_id')::uuid), '{}'::jsonb)::jsonb AS fields;
+
+-- name: SetPersonFields :exec
+INSERT INTO person_fields (user_id, fields) VALUES (sqlc.arg('user_id')::uuid, sqlc.arg('fields')::jsonb)
+ON CONFLICT (user_id) DO UPDATE SET fields = EXCLUDED.fields;
+
+-- name: ListPersonHistory :many
+SELECT h.id, h.at, h.action, h.field, h.old, h.new, coalesce(u.name, '')::text AS actor_name
+FROM record_history h LEFT JOIN users u ON u.id = h.actor_id
+WHERE h.subject = 'person' AND h.subject_id = sqlc.arg('user_id')::uuid
+ORDER BY h.at, h.id
+LIMIT 500;

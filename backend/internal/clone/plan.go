@@ -149,6 +149,14 @@ var policies = map[string]policy{
 		}
 		return user("user_id")
 	}},
+	// Fields apps add to people. With form fields masked they are left out whole: which of them hold personal data is
+	// not recorded per field yet.
+	"person_fields": {where: func(p Profile) string {
+		if p.Mask.Fields {
+			return "false"
+		}
+		return user("user_id")
+	}},
 	"service_accounts": {where: func(Profile) string { return user("user_id") }, cols: cols("created_by", clearUser("created_by"))},
 	"group_members":    {where: func(Profile) string { return user("user_id") }},
 	"role_grants": {where: func(Profile) string { return userOrNull("user_id") },
