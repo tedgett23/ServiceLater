@@ -93,8 +93,13 @@ func (h *handlers) callbackURL(r *http.Request, providerID string) string {
 
 // localPath keeps where to go after signing in to a path on this site, never another site.
 func localPath(next string) string {
-	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.HasPrefix(next, "/\\") || strings.HasPrefix(next, "/api/") {
+	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.HasPrefix(next, "/api/") {
 		return "/"
+	}
+	for _, c := range next {
+		if c < ' ' || c == '\x7f' || c == '\\' {
+			return "/"
+		}
 	}
 	return next
 }
@@ -158,7 +163,7 @@ func (h *handlers) ssoCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.setCookies(w, r, sess)
-	http.Redirect(w, r, next, http.StatusFound) //nolint:gosec // next went through localPath at the start and is signed into the state cookie
+	http.Redirect(w, r, localPath(next), http.StatusFound) //nolint:gosec // localPath permits only local paths
 }
 
 // ---- managing providers (settings:manage) ----
