@@ -11,3 +11,8 @@ backend/internal/webui/dist/*
 /apps-local/
 # Attachments kept by `make dev-backend`
 /data/
+
+# Local scratch and review notes: never committed.
+/tmp/
+/findings.md
+/security-findings.md
