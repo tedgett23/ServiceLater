@@ -43,6 +43,20 @@ Postgres 17. The user in the connection string owns the database and runs the mi
 
 `deploy/smoke.sh` runs a query, so `make release-check` fails if any of this is missing.
 
+**Never as a superuser** (security review M6, 0.9.1). The Compose files' Postgres user (`POSTGRES_USER`) is a
+superuser, and so are many hand-made logins. Given one, the server does not keep using it: at every start it makes
+sure of a non-superuser role, `<database>_owner` (`CREATEROLE`, nothing more), gives it the database and everything
+in it, lets it act as `servicelater_app` and `<database>_query`, and sets its password, derived from the secrets key
+(`SL_SECRETS_KEY`; a new key changes it). The migrations and every connection after that use the owner, and the
+superuser's connections are closed, so a mistake in a query can never reach a superuser's powers (`COPY ... TO
+PROGRAM`, for one). Nothing needs changing: an existing install is handed over at its first start on 0.9.1, and a
+new one from the start. `pg_hba.conf` must let `<database>_owner` sign in by password like the given user (the Compose
+files' Postgres does). To keep the given login as it is, set `SL_DATABASE_HARDEN=off`; a login that is not a
+superuser is always used as given (then it needs `CREATEROLE` as above). Without a secrets key the server stays on the
+superuser and warns at startup. Command-line tools (`servicelater user create`, `app sync`...) connect as the given
+login; anything they create is handed over at the next start. Where the database is on another host, use TLS
+(`sslmode=verify-full` in `SL_DATABASE_URL`).
+
 ## Upgrading
 
 Read the release notes and take a snapshot in **Admin → Backups** before upgrading. Set `SL_IMAGE` in the original `.env` to the full image name and new version, then run these commands from the installation directory.

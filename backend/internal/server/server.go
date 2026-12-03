@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httputil"
@@ -52,19 +53,8 @@ func Run(ctx context.Context, cfg config.Config) error {
 	if cfg.NeedsDB() {
 		// A minute: long enough for a database started alongside (its first start initialises it), short enough that
 		// a wrong address is reported, and the orchestrator restarts us, soon.
-		pool, err := db.ConnectWaiting(ctx, cfg.DatabaseURL, time.Minute)
-		if err != nil {
-			return err
-		}
-		defer pool.Close()
-		// Runs before pool.Close (defers unwind last-in first): stop the workers, then wait for them to drain.
-		defer func() { cancel(); background.Wait() }()
-		if err := db.Migrate(ctx, pool); err != nil {
-			return err
-		}
-		slog.Info("database ready")
-		deps.Pool = pool
-		// The secrets key: without one the instance runs, and anything that needs a secret says so.
+		// The secrets key: without one the instance runs, and anything that needs a secret says so. It also gives the
+		// database owner role its password (db.OpenHardened).
 		keys, err := secrets.FromEnv()
 		if err != nil {
 			return err
@@ -72,6 +62,32 @@ func Run(ctx context.Context, cfg config.Config) error {
 		if !keys.Configured() {
 			slog.Warn("no secrets key: secrets (such as the mail server password) can be neither set nor used; set SL_SECRETS_KEY or SL_SECRETS_KEY_FILE")
 		}
+		var ownerKey []byte
+		if keys.Configured() {
+			if ownerKey, err = keys.Derive(keys.Current(), "database-owner"); err != nil {
+				return err
+			}
+		}
+		// A superuser login is traded for a non-superuser owner role (security review M6); every later connection
+		// (pools, LISTEN, the worker) uses the address opened, the owner's.
+		given := cfg.DatabaseURL
+		opened, err := db.OpenHardened(ctx, given, ownerKey, time.Minute)
+		if err != nil {
+			return err
+		}
+		pool := opened.Pool
+		cfg.DatabaseURL = opened.URL
+		defer pool.Close()
+		// Runs before pool.Close (defers unwind last-in first): stop the workers, then wait for them to drain.
+		defer func() { cancel(); background.Wait() }()
+		if err := db.Migrate(ctx, pool); err != nil {
+			return err
+		}
+		if err := opened.FinishHardening(ctx, given); err != nil {
+			return fmt.Errorf("database: finishing the owner role after migrating: %w", err)
+		}
+		slog.Info("database ready")
+		deps.Pool = pool
 		deps.Keys = keys
 		// Attachments: each role reads the storage settings from the database when it needs them.
 		deps.Files = &storage.Manager{Pool: pool, Keys: keys, LocalDir: cfg.AttachmentsDir}

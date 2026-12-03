@@ -5,7 +5,8 @@ set -eu
 createdb --maintenance-db="$SL_E2E_MAINTENANCE_URL" --template=template0 "$SL_E2E_DB_NAME"
 cleanup() {
   dropdb --maintenance-db="$SL_E2E_MAINTENANCE_URL" --force "$SL_E2E_DB_NAME"
-  psql -Xq "$SL_E2E_MAINTENANCE_URL" -v ON_ERROR_STOP=1 -c "DROP ROLE IF EXISTS ${SL_E2E_DB_NAME}_query"
+  # Roles are the cluster's: the query role a migration made, and the owner role the server made for itself.
+  psql -Xq "$SL_E2E_MAINTENANCE_URL" -v ON_ERROR_STOP=1 -c "DROP ROLE IF EXISTS ${SL_E2E_DB_NAME}_query" -c "DROP ROLE IF EXISTS ${SL_E2E_DB_NAME}_owner"
   if [[ ${owns_dir:-} ]]; then rm -rf -- "$SL_E2E_RUN_DIR"; fi
 }
 trap cleanup EXIT
