@@ -42,7 +42,7 @@ Decided with the user: **OIDC now, SAML next**; first sign-in **creates the acco
 sync** from a claim.
 
 - Providers are rows (`sso_providers`, `00016_sign_in`; Admin → Sign-in; `GET|PUT|DELETE /api/v1/sso-providers/{id}`,
-  `settings:manage`): label, issuer, client id, allowed email domains, create accounts or not, groups claim, enabled.
+  `settings:manage`, plus `roles:manage` for writes): label, issuer, client id, allowed email domains, create accounts or not, groups claim, enabled.
   The client secret is a secret (`sso.<id>.client_secret`, hyphens as underscores); without one the client is public
   and PKCE protects it.
 - Flow (`internal/sso`): `GET /auth/sso/{id}/start?next=` → the provider (authorization code, PKCE S256, nonce; the
@@ -51,9 +51,16 @@ sync** from a claim.
   (issuer, audience, signature from the provider's keys, nonce) and resolves the person, then sets the same cookies a
   password sign-in does and goes to `next` (a local path only). Refusals go to `/login?sso_error=` with a sentence the
   person can act on.
-- **Who is it** (`Manager.Resolve`, as the system): the provider's subject (`user_identities`), else a person (not an
-  app's principal or a service account) with that **verified** email, else a new end user if the provider creates
-  accounts. Allowed domains apply to everyone; deactivated people are refused.
+- Sign-in uses a previously linked provider subject. For a first sign-in, ServiceLater can match an existing
+  account by verified email, or create an end-user account if the provider allows it. Allowed domains apply to
+  everyone, and deactivated accounts cannot sign in.
+- First-time matching for existing privileged accounts is off by default. This includes agents, admins, and people
+  with additional permissions. Enable **Automatically link existing privileged accounts by verified email** only
+  for an issuer your organization controls and trusts to assign those email addresses.
+- To link an existing account, open **Your account → Single sign-on**, choose the provider, and confirm your current
+  ServiceLater password. The provider must verify the email already on your account. The link is saved for future
+  sign-ins. A privileged account without a password needs a password provisioned or a provider configured to allow
+  automatic linking. To change the issuer or client ID of a provider with linked accounts, register a new provider.
 - **Group sync**: `sso_group_maps` maps claim values to groups. At each sign-in the person joins every mapped group one
   of their values maps to and leaves every mapped group none does; unmapped groups are untouched.
 - The redirect address is the email settings' base URL when set, else the request's; the admin page shows it to

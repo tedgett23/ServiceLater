@@ -28,18 +28,22 @@ func (h *handlers) login(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	// RemoteAddr, not forwarded headers: those are client-controlled and would let attackers dodge the limit.
-	ip, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		ip = r.RemoteAddr
-	}
-	sess, err := h.auth.Login(r.Context(), req.Email, req.Password, ip)
+	sess, err := h.auth.Login(r.Context(), req.Email, req.Password, signInClient(r))
 	if err != nil {
 		h.authError(w, err)
 		return
 	}
 	h.setCookies(w, r, sess)
 	writeJSON(w, http.StatusOK, sess.User)
+}
+
+// Use the connection address for the shared password attempt budget.
+func signInClient(r *http.Request) string {
+	ip, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return ip
 }
 
 // POST /auth/refresh: swaps the refresh cookie for a new pair of cookies. Presenting an already used refresh token

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import { onMount } from 'svelte';
 	import { api } from '$lib/api';
 	import { session } from '$lib/session.svelte';
@@ -9,6 +10,37 @@
 	let account = $state<Account | null>(null);
 	let error = $state('');
 	let saving = $state(false);
+
+	let ssoProviders = $state<{ id: string; label: string }[]>([]);
+	let ssoProvider = $state('');
+	let ssoPassword = $state('');
+	let ssoLinking = $state(false);
+
+	onMount(async () => {
+		try {
+			ssoProviders = (await api<{ providers: typeof ssoProviders }>('/api/v1/auth/sso')).providers;
+		} catch (e) {
+			error = e instanceof Error ? e.message : 'Could not load single sign-on providers';
+		}
+	});
+
+	async function linkSSO(e: SubmitEvent) {
+		e.preventDefault();
+		ssoLinking = true;
+		error = '';
+		try {
+			const { url } = await api<{ url: string }>(`/api/v1/auth/sso/${encodeURIComponent(ssoProvider)}/link`, {
+				method: 'POST',
+				body: { password: ssoPassword }
+			});
+			window.location.assign(url);
+		} catch (e) {
+			error = e instanceof Error ? e.message : 'Could not link single sign-on';
+		} finally {
+			ssoPassword = '';
+			ssoLinking = false;
+		}
+	}
 
 	onMount(async () => {
 		try {
@@ -108,6 +140,24 @@
 	<p class="lede">{session.user?.name}{account ? ` · ${account.email}` : ''}</p>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	{#if account}
+		{#if ssoProviders.length}
+			<section aria-labelledby="sso-h">
+				<h2 id="sso-h">Single sign-on</h2>
+				{#if page.url.searchParams.get('sso_linked') === '1'}<p role="status">Single sign-on linked.</p>{/if}
+				<form class="row" onsubmit={linkSSO}>
+					<label>Provider
+						<select bind:value={ssoProvider} required>
+							<option value="">Choose a provider</option>
+							{#each ssoProviders as provider (provider.id)}
+								<option value={provider.id}>{provider.label}</option>
+							{/each}
+						</select>
+					</label>
+					<label>Current password <input type="password" autocomplete="current-password" bind:value={ssoPassword} required /></label>
+					<button class="btn" disabled={ssoLinking}>Link provider</button>
+				</form>
+			</section>
+		{/if}
 		<section aria-labelledby="look-h">
 			<h2 id="look-h">Appearance</h2>
 			<div class="themes" role="radiogroup" aria-labelledby="look-h">

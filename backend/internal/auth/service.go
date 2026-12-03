@@ -69,6 +69,16 @@ func NewService(pool *pgxpool.Pool, tokens *Tokens, refreshTTL time.Duration) *S
 
 // Login checks credentials. clientKey (e.g. the remote IP) scopes the rate limit together with the email.
 func (s *Service) Login(ctx context.Context, email, password, clientKey string) (*Session, error) {
+	return s.login(ctx, email, password, clientKey, uuid.Nil)
+}
+
+// Reauthenticate proves control of the current account without creating another session.
+func (s *Service) Reauthenticate(ctx context.Context, userID uuid.UUID, email, password, clientKey string) error {
+	_, err := s.login(ctx, email, password, clientKey, userID)
+	return err
+}
+
+func (s *Service) login(ctx context.Context, email, password, clientKey string, reauthenticate uuid.UUID) (*Session, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
 	key := "login:" + clientKey + ":" + email
 
@@ -110,7 +120,11 @@ func (s *Service) Login(ctx context.Context, email, password, clientKey string) 
 			return nil
 		}
 		// Checked after the password, so the answer says nothing about an address to someone who does not know it.
-		if u.Role != "admin" {
+		if reauthenticate != uuid.Nil && u.ID != reauthenticate {
+			failure = ErrInvalidCredentials
+			return nil
+		}
+		if reauthenticate == uuid.Nil && u.Role != "admin" {
 			if adminsOnly, err := PasswordsForAdminsOnly(ctx, q); err != nil {
 				return err
 			} else if adminsOnly {
@@ -120,6 +134,9 @@ func (s *Service) Login(ctx context.Context, email, password, clientKey string) 
 		}
 		if err := q.ResetRateLimit(ctx, key); err != nil {
 			return err
+		}
+		if reauthenticate != uuid.Nil {
+			return nil
 		}
 		sess, err = s.issue(ctx, q, User{ID: u.ID, Email: u.Email, Name: u.Name, Role: u.Role}, uuid.New())
 		return err

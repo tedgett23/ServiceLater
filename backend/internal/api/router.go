@@ -163,6 +163,7 @@ func NewRouter(d Deps) http.Handler {
 			r.Get("/sso", h.signInOptions)
 			r.Get("/sso/{id}/start", h.ssoStart)
 			r.Get("/sso/{id}/callback", h.ssoCallback)
+			r.With(d.Tokens.Authenticate, h.perms.Load).Post("/sso/{id}/link", h.ssoLink)
 			r.Post("/refresh", h.refresh)
 			r.Post("/logout", h.logout)
 			r.With(d.Tokens.Authenticate).Get("/me", h.me)

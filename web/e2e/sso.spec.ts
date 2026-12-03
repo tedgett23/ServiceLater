@@ -1,6 +1,7 @@
 import type { Browser } from '@playwright/test';
 import { IDP_ISSUER } from '../playwright.config';
 import { as, expect, test, uid } from './helpers';
+import { PASSWORD, USERS } from './users';
 
 // A provider the test sets up and removes again: the sign-in page is everyone's, so it must not outlive the test.
 async function withProvider(browser: Browser, id: string, groupId: string, run: () => Promise<void>) {
@@ -99,5 +100,79 @@ test('an admin adds a provider on the sign-in page', async ({ browser }) => {
 		await expect(page.getByRole('form', { name: `Edit Corp ${id}` }).getByLabel('Client secret')).toHaveAttribute('placeholder', /Stored/);
 	} finally {
 		await context.request.delete(`/api/v1/sso-providers/${pid}`);
+	}
+});
+
+test('a privileged user links a provider from their account', async ({ browser }) => {
+	const id = uid();
+	const { context: admin } = await as(browser, 'admin');
+	const group = await (await admin.request.post('/api/v1/groups', { data: { name: `Link ${id}` } })).json();
+	const pid = `link-${id}`.toLowerCase().slice(0, 31);
+
+	await withProvider(browser, pid, group.id, async () => {
+		const visitor = await browser.newContext();
+		const { page: agent, context: agentContext } = await as(browser, 'agent');
+		try {
+			const page = await visitor.newPage();
+			async function authenticate() {
+				await expect(page.getByRole('heading', { name: 'Fake identity provider' })).toBeVisible();
+				await page.getByLabel('Email', { exact: true }).fill(USERS.agent.email);
+				await page.getByRole('button', { name: 'Sign in' }).click();
+			}
+			await page.goto('/login');
+			await page.getByRole('link', { name: 'Sign in with Fake IdP' }).click();
+			await authenticate();
+			await expect(page.getByRole('alert')).toContainText('link this provider from your account page');
+
+			await agent.goto('/account');
+			await agent.getByRole('combobox', { name: 'Provider' }).selectOption({ value: pid }, { timeout: 5000 });
+			await agent.getByLabel('Current password').fill('incorrect-password');
+			await agent.getByRole('button', { name: 'Link provider' }).click();
+			await expect(agent.getByRole('alert')).toContainText('incorrect current password');
+			await agent.getByLabel('Current password').fill(PASSWORD);
+			await agent.getByRole('button', { name: 'Link provider' }).click();
+			await expect(agent.getByRole('heading', { name: 'Fake identity provider' })).toBeVisible();
+			await agent.getByLabel('Email', { exact: true }).fill(USERS.agent.email);
+			await agent.getByRole('button', { name: 'Sign in' }).click();
+			await expect(agent.getByRole('status').filter({ hasText: 'Single sign-on linked.' })).toBeVisible();
+
+			await page.goto('/login');
+			await page.getByRole('link', { name: 'Sign in with Fake IdP' }).click();
+			await authenticate();
+			await expect.poll(async () => {
+				const me = await visitor.request.get('/api/v1/auth/me');
+				return me.ok() ? (await me.json()).email : undefined;
+			}).toBe(USERS.agent.email);
+		} finally {
+			await visitor.close();
+			await agentContext.close();
+		}
+	});
+});
+
+
+test('a provider explicitly trusted for privileged linking can match an existing administrator', async ({ browser }) => {
+	const pid = `trusted-${uid()}`.toLowerCase().slice(0, 31);
+	const { context: admin } = await as(browser, 'admin');
+	const visitor = await browser.newContext();
+	try {
+		const put = await admin.request.put(`/api/v1/sso-providers/${pid}`, { data: {
+			label: 'Trusted IdP', issuer: IDP_ISSUER, client_id: 'servicelater-e2e', client_secret: 'e2e-secret',
+			enabled: true, auto_link_privileged: true
+		} });
+		expect(put.status(), await put.text()).toBe(200);
+		const page = await visitor.newPage();
+		await page.goto('/login');
+		await page.getByRole('link', { name: 'Sign in with Trusted IdP' }).click();
+		await expect(page.getByRole('heading', { name: 'Fake identity provider' })).toBeVisible();
+		await page.getByLabel('Email', { exact: true }).fill(USERS.admin.email);
+		await page.getByRole('button', { name: 'Sign in' }).click();
+		await expect.poll(async () => {
+			const me = await visitor.request.get('/api/v1/auth/me');
+			return me.ok() ? (await me.json()).role : undefined;
+		}).toBe('admin');
+	} finally {
+		await admin.request.delete(`/api/v1/sso-providers/${pid}`);
+		await visitor.close();
 	}
 });

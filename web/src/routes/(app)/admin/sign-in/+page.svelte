@@ -14,6 +14,7 @@
 		secret_set: boolean;
 		allowed_domains: string[];
 		create_users: boolean;
+		auto_link_privileged: boolean;
 		groups_claim: string;
 		group_maps: { claim_value: string; group_id: string; group_name?: string }[];
 		enabled: boolean;
@@ -48,7 +49,7 @@
 		error = '';
 		confirmDelete = false;
 		editing = {
-			isNew: true, id: '', label: '', issuer: '', client_id: '', secret_set: false, allowed_domains: [], create_users: true,
+			isNew: true, id: '', label: '', issuer: '', client_id: '', secret_set: false, allowed_domains: [], create_users: true, auto_link_privileged: false,
 			groups_claim: '', group_maps: [], enabled: true, redirect_uri: '', secret: '', clearSecret: false, domains: ''
 		};
 	}
@@ -70,6 +71,7 @@
 		const p = editing;
 		const body: Record<string, unknown> = {
 			label: p.label.trim(), issuer: p.issuer.trim(), client_id: p.client_id.trim(), create_users: p.create_users,
+			auto_link_privileged: p.auto_link_privileged,
 			groups_claim: p.groups_claim.trim(), enabled: p.enabled,
 			allowed_domains: p.domains.split(/[\s,]+/).filter(Boolean),
 			group_maps: p.group_maps.filter((m) => m.claim_value.trim() && m.group_id).map((m) => ({ claim_value: m.claim_value.trim(), group_id: m.group_id }))
@@ -196,6 +198,8 @@
 					<input bind:value={editing.domains} placeholder="example.com, example.org (empty: any)" />
 				</label>
 				<label class="check"><input type="checkbox" bind:checked={editing.create_users} /> Give people an account the first time they sign in (as end users)</label>
+				<label class="check"><input type="checkbox" bind:checked={editing.auto_link_privileged} /> Automatically link existing privileged accounts by verified email</label>
+				<p class="hint">Enable this only for an identity provider your organization controls and trusts to assign those email addresses.</p>
 				<label class="check"><input type="checkbox" bind:checked={editing.enabled} /> Offer it on the sign-in page</label>
 
 				<fieldset class="maps">
