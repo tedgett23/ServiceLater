@@ -2,7 +2,6 @@
 *.swapp
 .DS_Store
 CLAUDE.md
-ServiceLater-MVP.md
 backend/bin/
 backend/internal/webui/dist/*
 !backend/internal/webui/dist/.gitkeep
@@ -14,5 +13,3 @@ backend/internal/webui/dist/*
 
 # Local scratch and review notes: never committed.
 /tmp/
-/findings.md
-/security-findings.md
