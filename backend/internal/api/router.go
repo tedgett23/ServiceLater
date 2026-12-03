@@ -376,8 +376,8 @@ func NewRouter(d Deps) http.Handler {
 			r.Route("/sso-providers", func(r chi.Router) {
 				r.Use(auth.RequirePermission(authz.SettingsManage))
 				r.Get("/", h.listSSOProviders)
-				r.Put("/{id}", h.putSSOProvider)
-				r.Delete("/{id}", h.deleteSSOProvider)
+				r.With(auth.RequirePermission(authz.RolesManage)).Put("/{id}", h.putSSOProvider)
+				r.With(auth.RequirePermission(authz.RolesManage)).Delete("/{id}", h.deleteSSOProvider)
 			})
 			r.With(auth.RequirePermission(authz.SettingsManage)).Get("/settings/history", h.getHistorySettings)
 			r.With(auth.RequirePermission(authz.SettingsManage)).Put("/settings/history", h.putHistorySettings)
