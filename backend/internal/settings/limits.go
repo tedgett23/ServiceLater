@@ -20,6 +20,11 @@ type Limits struct {
 	// SignInAttempts is how many times one address may try to sign in from one place in SignInWindowMinutes.
 	SignInAttempts      int `json:"sign_in_attempts"`
 	SignInWindowMinutes int `json:"sign_in_window_minutes"`
+	// SignInPerAddress is how many sign-ins one place (a client address) may try in the window, at any accounts:
+	// trying one password on many accounts (security review M5). SignInPerAccount is how many one account may be
+	// tried at from anywhere; a successful sign-in starts its count again.
+	SignInPerAddress int `json:"sign_in_per_address"`
+	SignInPerAccount int `json:"sign_in_per_account"`
 	// WebhookPerMinute is how many calls one webhook takes in a minute, refused ones included (0: no limit).
 	WebhookPerMinute int `json:"webhook_per_minute"`
 	// QueriesPerHour and QueriesAtOnce are how many SQL queries one person may start in an hour and have running at
@@ -35,6 +40,7 @@ type Limits struct {
 
 // DefaultLimits are the limits until an admin changes them.
 var DefaultLimits = Limits{APIPeoplePerMinute: 1200, APIKeysPerMinute: 1200, SignInAttempts: 10, SignInWindowMinutes: 15,
+	SignInPerAddress: 50, SignInPerAccount: 30,
 	WebhookPerMinute: 300, QueriesPerHour: 300, QueriesAtOnce: 2, SMSCodesPerHour: 5, LiveConnections: 10}
 
 // limitRange is what a limit may be set to; off says 0 is allowed (no limit).
@@ -58,6 +64,8 @@ func (l *Limits) fields() []struct {
 		{"api_keys_per_minute", &l.APIKeysPerMinute, limitRange{10, 1_000_000, true, "API requests a key may make a minute"}},
 		{"sign_in_attempts", &l.SignInAttempts, limitRange{3, 1000, false, "sign-in attempts"}},
 		{"sign_in_window_minutes", &l.SignInWindowMinutes, limitRange{1, 1440, false, "the sign-in window in minutes"}},
+		{"sign_in_per_address", &l.SignInPerAddress, limitRange{5, 100_000, false, "sign-in attempts from one place"}},
+		{"sign_in_per_account", &l.SignInPerAccount, limitRange{5, 10_000, false, "sign-in attempts at one account"}},
 		{"webhook_per_minute", &l.WebhookPerMinute, limitRange{1, 1_000_000, true, "calls a webhook takes a minute"}},
 		{"queries_per_hour", &l.QueriesPerHour, limitRange{1, 100_000, false, "SQL queries a person may run an hour"}},
 		{"queries_at_once", &l.QueriesAtOnce, limitRange{1, 20, false, "SQL queries a person may run at once"}},

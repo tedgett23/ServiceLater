@@ -3,6 +3,7 @@ package auth_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -220,5 +221,33 @@ func TestLogoutAndExpiry(t *testing.T) {
 func TestProductionHashesPasswordsAtCost12(t *testing.T) {
 	if auth.DefaultBcryptCost != 12 {
 		t.Fatalf("passwords are hashed at cost %d in production; lowering it weakens every stored password", auth.DefaultBcryptCost)
+	}
+}
+
+// Security review M5: one place trying many accounts is stopped (spraying one password), and so is one account tried
+// from many places; a right password starts the account's count again. Both are counted before the password is
+// checked.
+func TestSignInIsLimitedPerPlaceAndPerAccount(t *testing.T) {
+	ctx := context.Background()
+	svc := newService(t)
+	for i := 0; i < 50; i++ {
+		if _, err := svc.Login(ctx, fmt.Sprintf("someone%d@example.com", i), "Password123", "7.7.7.7"); !errors.Is(err, auth.ErrInvalidCredentials) {
+			t.Fatalf("attempt %d: %v", i, err)
+		}
+	}
+	if _, err := svc.Login(ctx, "admin@example.com", "hunter2hunter2", "7.7.7.7"); !errors.Is(err, auth.ErrRateLimited) {
+		t.Errorf("one place, any account: want rate limited, got %v", err)
+	}
+	if _, err := svc.Login(ctx, "admin@example.com", "hunter2hunter2", "6.6.6.6"); err != nil {
+		t.Errorf("another place is not held up: %v", err)
+	}
+
+	for i := 0; i < 30; i++ {
+		if _, err := svc.Login(ctx, "admin@example.com", "wrong", fmt.Sprintf("5.5.5.%d", i)); !errors.Is(err, auth.ErrInvalidCredentials) {
+			t.Fatalf("account attempt %d: %v", i, err)
+		}
+	}
+	if _, err := svc.Login(ctx, "admin@example.com", "hunter2hunter2", "4.4.4.4"); !errors.Is(err, auth.ErrRateLimited) {
+		t.Errorf("one account from anywhere: want rate limited, got %v", err)
 	}
 }

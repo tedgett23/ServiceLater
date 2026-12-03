@@ -19,7 +19,6 @@ import (
 	"github.com/servicelater/servicelater/backend/internal/db"
 	"github.com/servicelater/servicelater/backend/internal/db/dbgen"
 	"github.com/servicelater/servicelater/backend/internal/ratelimit"
-	"github.com/servicelater/servicelater/backend/internal/settings"
 )
 
 const (
@@ -81,24 +80,36 @@ func (s *Service) Reauthenticate(ctx context.Context, userID uuid.UUID, email, p
 func (s *Service) login(ctx context.Context, email, password, clientKey string, reauthenticate uuid.UUID) (*Session, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
 	key := "login:" + clientKey + ":" + email
+	// Besides one account from one place: one place at any accounts (spraying one password), and one account from
+	// anywhere (security review M5). All are counted before the password is checked, so a refused attempt costs no
+	// bcrypt.
+	placeKey, accountKey := "login-place:"+clientKey, "login-account:"+email
 
 	// Count the attempt in its own committed transaction so failed logins still consume the budget.
-	var attempts int32
-	var limits settings.Limits
+	over := false
 	err := db.WithSystem(ctx, s.pool, func(tx pgx.Tx) error {
 		q := dbgen.New(tx)
-		var err error
-		if limits, err = ratelimit.Load(ctx, q); err != nil {
+		limits, err := ratelimit.Load(ctx, q)
+		if err != nil {
 			return err
 		}
 		window := time.Duration(limits.SignInWindowMinutes) * time.Minute
-		attempts, err = q.HitRateLimit(ctx, dbgen.HitRateLimitParams{Key: key, WindowSecs: window.Seconds()})
-		return err
+		for _, c := range []struct {
+			key   string
+			limit int
+		}{{key, limits.SignInAttempts}, {placeKey, limits.SignInPerAddress}, {accountKey, limits.SignInPerAccount}} {
+			n, err := q.HitRateLimit(ctx, dbgen.HitRateLimitParams{Key: c.key, WindowSecs: window.Seconds()})
+			if err != nil {
+				return err
+			}
+			over = over || int(n) > c.limit
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	if int(attempts) > limits.SignInAttempts {
+	if over {
 		return nil, ErrRateLimited
 	}
 
@@ -131,6 +142,9 @@ func (s *Service) login(ctx context.Context, email, password, clientKey string, 
 				failure = ErrPasswordsOff
 				return nil
 			}
+		}
+		if err := q.ResetRateLimit(ctx, accountKey); err != nil {
+			return err
 		}
 		if err := q.ResetRateLimit(ctx, key); err != nil {
 			return err

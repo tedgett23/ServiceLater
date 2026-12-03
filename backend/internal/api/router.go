@@ -206,7 +206,7 @@ func NewRouter(d Deps) http.Handler {
 					r.Get("/", h.getGroup)
 					r.With(auth.RequirePermission(authz.GroupsManage)).Patch("/", h.updateGroup)
 					r.With(auth.RequirePermission(authz.GroupsManage)).Delete("/", h.deleteGroup)
-					r.Get("/members", h.listGroupMembers)
+					r.With(auth.RequirePermission(authz.UsersRead)).Get("/members", h.listGroupMembers)
 					r.With(auth.RequirePermission(authz.GroupsManage)).Put("/members/{userId}", h.addGroupMember)
 					r.With(auth.RequirePermission(authz.GroupsManage)).Delete("/members/{userId}", h.removeGroupMember)
 				})

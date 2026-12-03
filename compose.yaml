@@ -37,6 +37,7 @@ services:
       SL_DATABASE_URL: postgres://servicelater:${POSTGRES_PASSWORD}@db:5432/servicelater?sslmode=disable
       SL_TLS: ${SL_TLS:-off}
       SL_DOMAIN: ${SL_DOMAIN:-}
+      SL_TRUSTED_PROXIES: ${SL_TRUSTED_PROXIES:-}
     ports: ["8080:8080"]
     volumes:
       - attachments:/data/attachments

@@ -42,7 +42,7 @@ var paramDocs = map[string]string{
 	"tables/table":          "The table's name (GET /tables lists them).",
 	"tickets/groupId":       "The group's id (GET /groups lists them).",
 	"references/to":         "What the reference field points at: person, group, or table:<name> (an app's table).",
-	"references/q":          "Text the name contains (a person's name or email); empty lists the first 20.",
+	"references/q":          "Text the name contains (or, for users:read, a person's email); empty lists the first 20 (people: at least 3 characters without users:read).",
 	"tables/id":             "The row's id.",
 	"definitions/app":       "The app the definition belongs to (a new one is made in it).",
 	"definitions/name":      "The definition's name; for a lifecycle or added fields, the record type it is for.",

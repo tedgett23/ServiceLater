@@ -8,6 +8,8 @@
 		api_keys_per_minute: number;
 		sign_in_attempts: number;
 		sign_in_window_minutes: number;
+		sign_in_per_address: number;
+		sign_in_per_account: number;
 		webhook_per_minute: number;
 		queries_per_hour: number;
 		queries_at_once: number;
@@ -31,9 +33,11 @@
 		{
 			id: 'sign-in',
 			title: 'Signing in',
-			note: 'Counted per email address and place, right or wrong; past it, even the right password waits.',
+			note: 'Every attempt counts, right or wrong, three ways: one account from one place, one place at any accounts (one password tried on many), and one account from anywhere (a right password starts that one again). Past any of them, even the right password waits out the window. Behind a proxy, name it in SL_TRUSTED_PROXIES so each person counts from their own address.',
 			fields: [
-				{ name: 'sign_in_attempts', label: 'Attempts', unit: 'tries', min: 3, max: 1000 },
+				{ name: 'sign_in_attempts', label: 'One account from one place', unit: 'tries', min: 3, max: 1000 },
+				{ name: 'sign_in_per_address', label: 'One place, any accounts', unit: 'tries', min: 5, max: 100_000 },
+				{ name: 'sign_in_per_account', label: 'One account, from anywhere', unit: 'tries', min: 5, max: 10_000 },
 				{ name: 'sign_in_window_minutes', label: 'In', unit: 'minutes', min: 1, max: 1440 }
 			]
 		},

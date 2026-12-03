@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -664,8 +665,9 @@ type referenceOptionDTO struct {
 }
 
 // GET /references?to=&q= (signed in): what a reference field pointing at to (person, group or table:<name>) may be
-// set to, whose name contains q (people by name or email), at most 20, as the reader may see them: everyone signed in
-// reads the directory and groups; a table's rows take data:read:<table>.
+// set to, whose name contains q, at most 20, as the reader may see them. People: by name or email with their email
+// for users:read; for anyone else by name only (q of 3 characters or more), names only. Groups: everyone. A table's
+// rows take data:read:<table>.
 func (h *handlers) listReferenceOptions(w http.ResponseWriter, r *http.Request) {
 	to, search := r.URL.Query().Get("to"), strings.TrimSpace(r.URL.Query().Get("q"))
 	const most = 20
@@ -683,16 +685,27 @@ func (h *handlers) listReferenceOptions(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	out := []referenceOptionDTO{}
-	if !h.tx(w, r, func(q *dbgen.Queries, _ auth.Principal) error {
+	if !h.tx(w, r, func(q *dbgen.Queries, p auth.Principal) error {
 		switch to {
 		case apps.RefPerson:
+			// The directory's details (emails) are for users:read (security review M4). Anyone else (an end user
+			// filling in a person field) finds people by name only, three characters at least, and sees names.
+			directory := p.Perms.Has(authz.UsersRead)
+			if !directory && utf8.RuneCountInString(search) < 3 {
+				return nil
+			}
 			args := dbgen.ListUsersParams{Limit: most}
 			if search != "" {
 				args.Q = pgtype.Text{String: likeEscape(search), Valid: true}
 			}
 			people, err := q.ListUsers(r.Context(), args)
 			for _, u := range people {
-				out = append(out, referenceOptionDTO{ID: u.ID, Label: u.Name, Detail: u.Email})
+				switch {
+				case directory:
+					out = append(out, referenceOptionDTO{ID: u.ID, Label: u.Name, Detail: u.Email})
+				case strings.Contains(strings.ToLower(u.Name), strings.ToLower(search)):
+					out = append(out, referenceOptionDTO{ID: u.ID, Label: u.Name})
+				}
 			}
 			return err
 		case apps.RefGroup:

@@ -4708,6 +4708,7 @@
             "type": "integer"
           },
           "members": {
+            "description": "Everyone in it, for those who may read the directory's details (users:read); empty for anyone else, who has member_count.",
             "items": {
               "$ref": "#/components/schemas/Member"
             },
@@ -24655,7 +24656,7 @@
         ]
       },
       "get": {
-        "description": "A group and its members.",
+        "description": "A group, its roles and (for users:read) its members.",
         "operationId": "getGroup",
         "parameters": [
           {
@@ -24919,7 +24920,7 @@
     },
     "/api/v1/groups/{id}/members": {
       "get": {
-        "description": "Who is in a group.",
+        "description": "(users:read): who is in a group, with their emails and roles (the directory's details).\n\nRequires the `users:read` permission.",
         "operationId": "listGroupMembers",
         "parameters": [
           {
@@ -25037,6 +25038,9 @@
         "summary": "List group members",
         "tags": [
           "groups"
+        ],
+        "x-permissions": [
+          "users:read"
         ]
       }
     },
@@ -28459,7 +28463,7 @@
     },
     "/api/v1/references": {
       "get": {
-        "description": "(signed in): what a reference field pointing at to (person, group or table:\u003cname\u003e) may be set to, whose name contains q (people by name or email), at most 20, as the reader may see them: everyone signed in reads the directory and groups; a table's rows take data:read:\u003ctable\u003e.",
+        "description": "(signed in): what a reference field pointing at to (person, group or table:\u003cname\u003e) may be set to, whose name contains q, at most 20, as the reader may see them. People: by name or email with their email for users:read; for anyone else by name only (q of 3 characters or more), names only. Groups: everyone. A table's rows take data:read:\u003ctable\u003e.",
         "operationId": "listReferenceOptions",
         "parameters": [
           {
@@ -28472,7 +28476,7 @@
             }
           },
           {
-            "description": "Text the name contains (a person's name or email); empty lists the first 20.",
+            "description": "Text the name contains (or, for users:read, a person's email); empty lists the first 20 (people: at least 3 characters without users:read).",
             "in": "query",
             "name": "q",
             "schema": {

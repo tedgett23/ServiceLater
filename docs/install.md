@@ -23,7 +23,7 @@ Give the instance a DNS name. Choose how to serve HTTPS before inviting anyone t
 
 | Setup | Configuration |
 | --- | --- |
-| Existing reverse proxy or load balancer | Terminate TLS at the proxy and forward requests to port 8080 with `SL_TLS=off`. Allow WebSocket upgrades on `/ws` and request bodies of at least 20 MB for file uploads. |
+| Existing reverse proxy or load balancer | Terminate TLS at the proxy and forward requests to port 8080 with `SL_TLS=off`. Allow WebSocket upgrades on `/ws` and request bodies of at least 20 MB for file uploads. Set `SL_TRUSTED_PROXIES` to the proxy's address (or range) and have it send `X-Forwarded-For`, so sign-in limits count each person from their own address rather than everyone from the proxy's. |
 | Let's Encrypt in ServiceLater | Set `SL_TLS=auto` and `SL_DOMAIN` to the DNS name in `.env`. Under `app.environment` in `compose.yaml`, add `SL_ADDR: ":8443"`. Change `app.ports` to `["443:8443"]`. Allow incoming traffic on port 443 for the TLS-ALPN challenge. Certificates persist in the `certs` volume. |
 | Your own certificate | Use the same address and port mapping, set `SL_TLS=files`, mount the certificate and key into the app container, and set `SL_TLS_CERT` and `SL_TLS_KEY` in `app.environment` to their container paths. |
 

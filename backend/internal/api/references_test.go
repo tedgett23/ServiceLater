@@ -155,3 +155,30 @@ func TestAReferenceFieldNamesWhatItPointsAt(t *testing.T) {
 		}
 	}
 }
+
+// Security review M4: the directory's details are for users:read. Without it a person picker finds people by name
+// only (three characters at least) and gives names, never emails; group member lists are refused.
+func TestThePersonPickerKeepsTheDirectoryToThoseWhoMayReadIt(t *testing.T) {
+	h, pool, _ := setupApps(t)
+	admin := newActor(t, h, pool, "admin@x.test", "admin")
+	agent := newActor(t, h, pool, "agent@x.test", "agent")
+	lena := newActor(t, h, pool, "lena@acme.test", "end_user")
+	g := makeGroup(t, h, admin, "Desk", agent)
+	expect(t, admin.do(h, "PATCH", "/api/v1/users/"+agent.id, `{"name":"Ada Agent"}`), 200, "a name that is not an address")
+	expect(t, admin.do(h, "PATCH", "/api/v1/users/"+admin.id, `{"name":"Boss"}`), 200, "nor is this")
+
+	if got := lena.do(h, "GET", "/api/v1/references?to=person&q=ada", "").Body.String(); !strings.Contains(got, agent.id) || strings.Contains(got, "@") {
+		t.Errorf("by name, names only: %s", got)
+	}
+	if got := lena.do(h, "GET", "/api/v1/references?to=person&q=x.test", "").Body.String(); got != "[]\n" && got != "[]" {
+		t.Errorf("not by email: %s", got)
+	}
+	if got := lena.do(h, "GET", "/api/v1/references?to=person&q=ad", "").Body.String(); strings.Contains(got, agent.id) {
+		t.Errorf("at least three characters: %s", got)
+	}
+	if got := agent.do(h, "GET", "/api/v1/references?to=person&q=x.test", "").Body.String(); !strings.Contains(got, `"detail":"agent@x.test"`) {
+		t.Errorf("users:read finds by email, with emails: %s", got)
+	}
+	expect(t, lena.do(h, "GET", "/api/v1/groups/"+g+"/members", ""), 403, "an end user lists no group's members")
+	expect(t, agent.do(h, "GET", "/api/v1/groups/"+g+"/members", ""), 200, "an agent does")
+}

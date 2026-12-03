@@ -5,7 +5,10 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
+	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -37,13 +40,70 @@ func (h *handlers) login(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, sess.User)
 }
 
-// Use the connection address for the shared password attempt budget.
-func signInClient(r *http.Request) string {
-	ip, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
+// signInClient is the place a sign-in comes from, for its rate limits: the client's address (clientAddress).
+func signInClient(r *http.Request) string { return clientAddress(r).String() }
+
+// trustedProxies are the proxies (SL_TRUSTED_PROXIES: addresses or CIDR ranges, comma-separated) whose
+// X-Forwarded-For says who the client is (security review M5). None by default: the header is the client's to write.
+var trustedProxies = sync.OnceValue(func() []netip.Prefix {
+	var out []netip.Prefix
+	for _, s := range strings.Split(os.Getenv("SL_TRUSTED_PROXIES"), ",") {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			continue
+		}
+		if p, err := netip.ParsePrefix(s); err == nil {
+			out = append(out, p.Masked())
+		} else if a, err := netip.ParseAddr(s); err == nil {
+			out = append(out, netip.PrefixFrom(a, a.BitLen()))
+		} else {
+			slog.Warn("SL_TRUSTED_PROXIES: not an address or range; ignored", "value", s)
+		}
 	}
-	return ip
+	return out
+})
+
+func trusted(a netip.Addr, proxies []netip.Prefix) bool {
+	a = a.Unmap()
+	for _, p := range proxies {
+		if p.Contains(a) {
+			return true
+		}
+	}
+	return false
+}
+
+// clientAddress is who a request comes from: the connection's address, or, when that is a trusted proxy, the
+// nearest address in X-Forwarded-For that is not one (read from the right: what the client wrote comes first).
+func clientAddress(r *http.Request) netip.Addr {
+	return clientAddressFrom(r, trustedProxies())
+}
+
+func clientAddressFrom(r *http.Request, proxies []netip.Prefix) netip.Addr {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	addr, err := netip.ParseAddr(host)
+	if err != nil {
+		return netip.Addr{}
+	}
+	addr = addr.Unmap()
+	if !trusted(addr, proxies) {
+		return addr
+	}
+	hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
+	for i := len(hops) - 1; i >= 0; i-- {
+		a, err := netip.ParseAddr(strings.TrimSpace(hops[i]))
+		if err != nil {
+			return addr // a hop we cannot read: stop at the last one we trust
+		}
+		addr = a.Unmap()
+		if !trusted(addr, proxies) {
+			return addr
+		}
+	}
+	return addr
 }
 
 // POST /auth/refresh: swaps the refresh cookie for a new pair of cookies. Presenting an already used refresh token

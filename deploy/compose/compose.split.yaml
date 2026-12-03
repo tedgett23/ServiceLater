@@ -26,6 +26,10 @@ services:
     <<: *image
     environment: &db
       SL_ROLES: api
+      # Requests reach the api through the web container (or a load balancer) on the Compose network: believe their
+      # X-Forwarded-For, so sign-in limits count each person from their own address. Name your load balancer's
+      # addresses too if it sits in front of the api.
+      SL_TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
       SL_APPS_LOCAL_DIR: /data/apps-local   # the same local layer on every api and worker
       # Attachments kept in a folder (the default; Admin > Storage can switch to S3) must be the same folder on every
       # api and worker. A named volume is, on one host; across hosts, mount shared storage (NFS, EFS) or use S3.

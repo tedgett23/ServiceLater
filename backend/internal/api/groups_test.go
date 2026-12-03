@@ -81,8 +81,9 @@ func TestGroupsAreReadByAllAndChangedByAdmins(t *testing.T) {
 		if len(l.Items) != 1 || l.Items[0].MemberCount != 2 {
 			t.Errorf("groups as seen by %s: %+v", a.id, l.Items)
 		}
+		// Members (with emails) are the directory's details: users:read only (security review M4).
 		g := decodeBody[group](t, a.do(h, "GET", "/api/v1/groups/"+net.ID, ""))
-		if len(g.Members) != 2 {
+		if want := map[bool]int{true: 2, false: 0}[a.id != user.id]; len(g.Members) != want {
 			t.Errorf("members as seen by %s: %+v", a.id, g.Members)
 		}
 	}
@@ -97,7 +98,8 @@ func TestGroupsAreReadByAllAndChangedByAdmins(t *testing.T) {
 	expect(t, agent.do(h, "DELETE", "/api/v1/groups/"+net.ID+"/members/"+user.id, ""), 403, "an agent removing a member")
 	expect(t, admin.do(h, "DELETE", "/api/v1/groups/"+net.ID+"/members/"+user.id, ""), 204, "removing a member")
 	expect(t, admin.do(h, "DELETE", "/api/v1/groups/"+net.ID+"/members/"+user.id, ""), 404, "removing them twice")
-	if l := decodeBody[memberList](t, user.do(h, "GET", "/api/v1/groups/"+net.ID+"/members", "")); len(l.Items) != 1 || l.Items[0].ID != agent.id {
+	expect(t, user.do(h, "GET", "/api/v1/groups/"+net.ID+"/members", ""), 403, "an end user listing members")
+	if l := decodeBody[memberList](t, agent.do(h, "GET", "/api/v1/groups/"+net.ID+"/members", "")); len(l.Items) != 1 || l.Items[0].ID != agent.id {
 		t.Errorf("members after removal: %+v", l.Items)
 	}
 

@@ -53,6 +53,8 @@ type memberDTO struct {
 // groupDetailDTO is a group with everyone in it, and the roles it gives them.
 type groupDetailDTO struct {
 	groupDTO
+	// Members are everyone in it, for those who may read the directory's details (users:read); empty for anyone else,
+	// who has member_count.
 	Members []memberDTO   `json:"members"`
 	Roles   []heldRoleDTO `json:"roles"`
 }
@@ -150,21 +152,24 @@ func (h *handlers) createGroup(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, out)
 }
 
-// GET /groups/{id}: a group and its members.
+// GET /groups/{id}: a group, its roles and (for users:read) its members.
 func (h *handlers) getGroup(w http.ResponseWriter, r *http.Request) {
 	id, ok := urlUUID(w, r, "id")
 	if !ok {
 		return
 	}
 	var out groupDetailDTO
-	if !h.tx(w, r, func(q *dbgen.Queries, _ auth.Principal) error {
+	if !h.tx(w, r, func(q *dbgen.Queries, p auth.Principal) error {
 		g, err := q.GetGroup(r.Context(), id)
 		if err != nil {
 			return err
 		}
 		out.groupDTO = toGroup(dbgen.Group{ID: g.ID, Name: g.Name, Description: g.Description, Restricted: g.Restricted, CreatedAt: g.CreatedAt, UpdatedAt: g.UpdatedAt, CalendarID: g.CalendarID}, g.MemberCount)
-		if out.Members, err = groupMembers(r, q, id); err != nil {
-			return err
+		out.Members = []memberDTO{}
+		if p.Perms.Has(authz.UsersRead) {
+			if out.Members, err = groupMembers(r, q, id); err != nil {
+				return err
+			}
 		}
 		out.Roles, err = groupRoles(r, q, id)
 		return err
@@ -285,7 +290,7 @@ func (h *handlers) deleteGroup(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// GET /groups/{id}/members: who is in a group.
+// GET /groups/{id}/members (users:read): who is in a group, with their emails and roles (the directory's details).
 func (h *handlers) listGroupMembers(w http.ResponseWriter, r *http.Request) {
 	id, ok := urlUUID(w, r, "id")
 	if !ok {
