@@ -74,6 +74,26 @@ func TestTheCustomersApp(t *testing.T) {
 	expect(t, gina.do(h, "GET", "/api/v1/tickets/"+inc.ID, ""), 200, "Globex's manager now")
 	expect(t, pat.do(h, "GET", "/api/v1/tickets/"+inc.ID, ""), 200, "the requester always")
 
+	// Globex gets an IT team later: its existing records are shared with it once share-company-records runs.
+	gus := newActor(t, h, pool, "gus@globex.test", "end_user")
+	globexIT := makeGroup(t, h, admin, "Globex IT", gus)
+	expect(t, admin.do(h, "PATCH", "/api/v1/tables/companies/rows/"+globex, `{"fields":{"it_group":"`+globexIT+`"}}`), 200, "Globex gets an IT team")
+	expect(t, gus.do(h, "GET", "/api/v1/tickets/"+inc.ID, ""), 404, "not until the workflow runs")
+	startFlowWorker(t, pool, reg)
+	w = admin.do(h, "POST", "/api/v1/workflow-runs", `{"workflow":"customers/share-company-records","vars":{"company":"globex"}}`)
+	expect(t, w, 201, "started")
+	runID := decodeBody[run](t, w).ID
+	waitFor(t, "the run to finish", func() bool {
+		r := decodeBody[run](t, admin.do(h, "GET", "/api/v1/workflow-runs/"+runID, ""))
+		if r.Status == "failed" {
+			t.Fatalf("the run failed: %s", r.Error)
+		}
+		return r.Status == "done"
+	})
+	expect(t, gus.do(h, "PATCH", "/api/v1/tickets/"+inc.ID, `{"priority":3}`), 200, "Globex's IT works on it now")
+	expect(t, gina.do(h, "GET", "/api/v1/tickets/"+inc.ID, ""), 200, "and its managers still read it")
+	expect(t, admin.do(h, "POST", "/api/v1/workflow-runs", `{"workflow":"customers/share-company-records","vars":{"company":"Nope"}}`), 201, "an unknown company starts, then fails")
+
 	// Someone with no company files one: nothing is shared.
 	w = gina.do(h, "POST", "/api/v1/tickets", `{"title":"No company"}`)
 	expect(t, w, 201, "filed")

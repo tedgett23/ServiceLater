@@ -12,7 +12,10 @@ First-party, not installed by default: install it from Admin → Apps → Availa
   company's groups; changing a record's company moves the sharing to the new company's groups.
 - Customers who are in neither group see only their own records, as any end user does. Agents see every company's.
 
-Changing a company's groups applies to records filed or re-assigned to it from then on.
+Changing a company's groups applies to records filed or moved to it from then on. To bring its existing records in
+line, run the workflow **share-company-records** (Workflows → customers, Run, with `{"company": "Acme"}`); run it too
+after an import that filed records quietly (servicenow-sync's quiet imports run no rules). Taking a group away from a
+company does not take back what it was shared: delete the group, or unshare those records by hand.
 
 What it builds on: tables (docs/apps-platform.md §8.5), reference fields (§8.1), fields on people (§8.6) and sharing
 records with groups (§9.9).

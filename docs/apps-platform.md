@@ -916,7 +916,16 @@ to looping and record editing**; HTTP is the dedicated `http.request` step, neve
   `fields` (a dict), or `None` (none, or whoever the script runs as lacks `data:read:<table>`); `share(record, group,
   access="read")` shares a record with a group (its id or name) to `"read"` or `"work"` on, or with `access=None` stops
   sharing it (§9.9), queued like `update()` and applied after the comments; whoever it runs as needs
-  `records:update:<type>`. Not in before rules (the record may not exist yet). The customers app uses them. `update(record, {...}, comment=None, at=None)` (a `"status"` in the fields moves it through
+  `records:update:<type>`. Not in before rules (the record may not exist yet). The customers app uses them.
+  Directory data (built 2026-12-03, for servicenow-sync's companies, users and groups), in workflow steps and async
+  rules: `put_row(table, name, fields={})` adds a row by its name or brings the one of that name (any case) up to date
+  (`data:write:<table>`); `put_group(name, description=None)` adds a group or sets its description (`groups:manage`);
+  `put_person(email, name=None, active=None, role=None, fields={}, password=None)` adds a person by email or brings
+  them up to date (`users:manage`): `role` is `end_user` or `agent` and only raises an end user to agent (never
+  lowers anyone, never touches an admin); `active` deactivates or reactivates; `fields` are the fields apps add to
+  people; `password` is set only for someone it creates (hashed once per run); `add_member(group, email)` puts a person
+  in a group (`groups:manage`). All queue like `update()` and are applied first, in that order (`records/directory.go`),
+  under the same database guards as a person's change (`users_guard`, `app_set_password`). `update(record, {...}, comment=None, at=None)` (a `"status"` in the fields moves it through
   its lifecycle; `at="2026-03-02T09:00:00Z"` says when the change happened, for an app holding
   `records:backdate:<type>`, under the rules in §7.8 "Importing history"; not in before rules), `comment(record, text, internal=False)` and `abort(message)` only queue: the caller makes the
   changes through `records.Service` (`ApplyScript`), so rules, permissions, the form, history and loop protection all

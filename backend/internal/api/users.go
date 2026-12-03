@@ -479,22 +479,9 @@ func (h *handlers) deleteUser(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// setPersonFields applies changes to a person's added fields, checked against the installed apps' definitions.
+// setPersonFields applies changes to a person's added fields (records.Service.SetPersonFields).
 func (h *handlers) setPersonFields(ctx context.Context, q *dbgen.Queries, id uuid.UUID, changes map[string]any) error {
-	defs := h.apps.PersonFieldList()
-	stored, err := personFields(ctx, q, id)
-	if err != nil {
-		return err
-	}
-	fields, msg := apps.ApplyFieldValues("People", defs, stored, changes)
-	if msg != "" {
-		return invalid(msg)
-	}
-	if err := records.CheckReferences(ctx, q, defs, stored, fields); err != nil {
-		return err
-	}
-	raw, _ := json.Marshal(fields)
-	return q.SetPersonFields(ctx, dbgen.SetPersonFieldsParams{UserID: id, Fields: raw})
+	return h.svc.SetPersonFields(ctx, q, id, changes)
 }
 
 // personFieldsDTO is a set of fields an app adds to people.

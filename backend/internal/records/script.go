@@ -173,7 +173,11 @@ func (e *ScriptError) Unwrap() error { return e.Err }
 // fields as one edit, then the move to a status (guards and all), then its comment; then the comments. A refused
 // change is a *ScriptError naming the record, and the caller's transaction undoes the rest.
 func (s *Service) ApplyScript(ctx context.Context, q *dbgen.Queries, a Actor, cause ruleruns.Cause, res *script.Result) error {
-	// Records the script created come first, in order: its updates and comments may name them by their new: ref.
+	// Directory data first (rows, groups, people, memberships): the records may name them.
+	if err := s.applyDirectory(ctx, q, a, res); err != nil {
+		return err
+	}
+	// Records the script created come next, in order: its updates and comments may name them by their new: ref.
 	made := map[string]uuid.UUID{}
 	idOf := func(ref string) (uuid.UUID, error) {
 		if script.NewRef(ref) {

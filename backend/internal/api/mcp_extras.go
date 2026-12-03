@@ -223,7 +223,11 @@ const automationGuide = "# Writing ServiceLater automation\n\n" +
 	"`in_group(name, user_id)` (check it before setting an assignee with an assignment group: the assignee must be in " +
 	"it), `row(table, id)` and `find_row(table, name)` (a row of an app's table: id, name, fields dict, or None; needs " +
 	"data:read:<table>) and `share(record, group, access=\"read\")` (share with a group by id or name, \"read\" or " +
-	"\"work\", None to stop; needs records:update:<type>; not in before rules). The record being saved is `record`. Scripts cannot reach the network, " +
+	"\"work\", None to stop; needs records:update:<type>; not in before rules); in workflows and async rules, directory " +
+	"data: `put_row(table, name, fields={})` (data:write:<table>), `put_group(name, description=None)` (groups:manage), " +
+	"`put_person(email, name=None, active=None, role=None, fields={}, password=None)` (users:manage; role end_user or " +
+	"agent, only ever raised; password only for someone created) and `add_member(group, email)` (groups:manage), each " +
+	"matched by name or email and brought up to date. The record being saved is `record`. Scripts cannot reach the network, " +
 	"files or the database directly. A new or changed script needs scripts:edit.\n\n" +
 	"A workflow's script step may also `create(type, title, description=\"\", fields={}, created_at=None, parent=None, " +
 	"assignment_group=None, assignee_id=None)`: " +

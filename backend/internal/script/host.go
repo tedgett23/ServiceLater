@@ -42,6 +42,10 @@ func (h *host) predeclared() starlark.StringDict {
 		"row":         starlark.NewBuiltin("row", h.row),
 		"find_row":    starlark.NewBuiltin("find_row", h.findRow),
 		"share":       starlark.NewBuiltin("share", h.share),
+		"put_row":     starlark.NewBuiltin("put_row", h.putRow),
+		"put_group":   starlark.NewBuiltin("put_group", h.putGroup),
+		"put_person":  starlark.NewBuiltin("put_person", h.putPerson),
+		"add_member":  starlark.NewBuiltin("add_member", h.addMember),
 		"update":      starlark.NewBuiltin("update", h.update),
 		"create":      starlark.NewBuiltin("create", h.create),
 		"comment":     starlark.NewBuiltin("comment", h.comment),
@@ -285,9 +289,7 @@ func (h *host) recordID(v starlark.Value) (string, error) {
 
 func (h *host) own(id string) bool { return h.env.Record != nil && id == h.env.Record.ID }
 
-func (h *host) effects() int {
-	return len(h.res.Creates) + len(h.res.Updates) + len(h.res.Comments) + len(h.res.Shares)
-}
+func (h *host) effects() int { return h.res.Changes() }
 
 // children(record, open=False): the records under one, as the script's runner may see them.
 func (h *host) children(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
@@ -668,6 +670,118 @@ func (h *host) share(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tupl
 		return nil, fmt.Errorf("a script may make at most %d changes", maxEffects)
 	}
 	h.res.Shares = append(h.res.Shares, Share{Record: id, Group: group, Access: how})
+	return starlark.None, nil
+}
+
+// directory says whether directory data may be brought in here (workflow steps and async rules: where a script may
+// change other records), and that the run has room for one more change.
+func (h *host) directory(name string) error {
+	switch {
+	case !h.env.Allow.Others:
+		return fmt.Errorf("%s() is not available here", name)
+	case h.effects() >= maxEffects:
+		return fmt.Errorf("a script may make at most %d changes", maxEffects)
+	}
+	return nil
+}
+
+// fieldsArg reads a dict of field values (None: none).
+func fieldsArg(name string, v starlark.Value) (map[string]any, error) {
+	if v == nil || v == starlark.None {
+		return nil, nil
+	}
+	d, ok := v.(*starlark.Dict)
+	if !ok {
+		return nil, fmt.Errorf("%s(): fields is a dict of field name to value, got %s", name, v.Type())
+	}
+	x, err := toGo(d)
+	if err != nil {
+		return nil, fmt.Errorf("%s(): fields: %w", name, err)
+	}
+	out, _ := x.(map[string]any)
+	return out, nil
+}
+
+// put_row(table, name, fields={}): add a row of an app's table by its name, or bring the one of that name (any case)
+// up to date. Needs data:write:<table>.
+func (h *host) putRow(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var table, name string
+	var fields starlark.Value
+	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "table", &table, "name", &name, "fields?", &fields); err != nil {
+		return nil, err
+	}
+	if err := h.directory(b.Name()); err != nil {
+		return nil, err
+	}
+	f, err := fieldsArg(b.Name(), fields)
+	if err != nil {
+		return nil, err
+	}
+	h.res.Rows = append(h.res.Rows, RowPut{Table: table, Name: name, Fields: f})
+	return starlark.None, nil
+}
+
+// put_group(name, description=None): add a group, or give the one of that name (any case) the description. Needs
+// groups:manage.
+func (h *host) putGroup(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var name string
+	var desc starlark.Value = starlark.None
+	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "name", &name, "description?", &desc); err != nil {
+		return nil, err
+	}
+	if err := h.directory(b.Name()); err != nil {
+		return nil, err
+	}
+	g := GroupPut{Name: name}
+	if s, ok := desc.(starlark.String); ok {
+		d := string(s)
+		g.Description = &d
+	}
+	h.res.Groups = append(h.res.Groups, g)
+	return starlark.None, nil
+}
+
+// put_person(email, name=None, active=None, role=None, fields={}, password=None): add a person by email, or bring the
+// one with that address up to date. role "agent" raises an end user to agent (never lowers anyone, never touches an
+// admin); active False deactivates, True reactivates; fields are the fields apps add to people; password is set only
+// for someone it creates. Needs users:manage.
+func (h *host) putPerson(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var email string
+	var name, role, password string
+	var active, fields starlark.Value
+	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "email", &email, "name?", &name, "active?", &active,
+		"role?", &role, "fields?", &fields, "password?", &password); err != nil {
+		return nil, err
+	}
+	if err := h.directory(b.Name()); err != nil {
+		return nil, err
+	}
+	if role != "" && role != "end_user" && role != "agent" {
+		return nil, fmt.Errorf("put_person(): role is \"end_user\" or \"agent\", got %q", role)
+	}
+	f, err := fieldsArg(b.Name(), fields)
+	if err != nil {
+		return nil, err
+	}
+	p := PersonPut{Email: email, Name: name, Role: role, Fields: f, Password: password}
+	if bv, ok := active.(starlark.Bool); ok {
+		a := bool(bv)
+		p.Active = &a
+	}
+	h.res.People = append(h.res.People, p)
+	return starlark.None, nil
+}
+
+// add_member(group, email): put a person (by email) in a group (by name). Needs groups:manage.
+func (h *host) addMember(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var group, email string
+	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "group", &group, "email", &email); err != nil {
+		return nil, err
+	}
+	if err := h.directory(b.Name()); err != nil {
+		return nil, err
+	}
+	h.res.Members = append(h.res.Members, MemberPut{Group: group, Person: email})
 	return starlark.None, nil
 }
 

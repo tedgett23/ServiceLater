@@ -53,6 +53,7 @@ var predeclared = map[string]bool{
 	"record": true, "vars": true, "user": true, "now": true, "config": true,
 	"children": true, "get": true, "count": true, "update": true, "comment": true, "abort": true, "create": true,
 	"find_person": true, "find_group": true, "in_group": true, "row": true, "find_row": true, "share": true,
+	"put_row": true, "put_group": true, "put_person": true, "add_member": true,
 	"json": true, "math": true, "time": true,
 }
 
@@ -426,6 +427,30 @@ type Share struct {
 	Access string
 }
 
+// RowPut, GroupPut, PersonPut and MemberPut are directory data a script brings in (put_row, put_group, put_person,
+// add_member), applied before its records, in that order.
+type RowPut struct {
+	Table, Name string
+	Fields      map[string]any
+}
+
+type GroupPut struct {
+	Name        string
+	Description *string `json:",omitempty"`
+}
+
+type PersonPut struct {
+	Email, Name string
+	// Role is "", end_user or agent (raises an end user; never lowers anyone).
+	Role   string
+	Active *bool          `json:",omitempty"`
+	Fields map[string]any `json:",omitempty"`
+	// Password is set only for someone created.
+	Password string `json:"-"`
+}
+
+type MemberPut struct{ Group, Person string }
+
 // Result is what a run asked for, in order, for the caller to apply.
 type Result struct {
 	// Creates are the records create() asked for, filed before Updates, which may name them by their Ref.
@@ -434,10 +459,21 @@ type Result struct {
 	Comments []Comment
 	// Shares are applied after the comments.
 	Shares []Share
+	// Directory data, applied first: rows, groups, people, memberships.
+	Rows    []RowPut
+	Groups  []GroupPut
+	People  []PersonPut
+	Members []MemberPut
 	// Vars are a workflow step's new variables; Next the exit it took (empty: the step's next).
 	Vars    map[string]any
 	Next    string
 	Printed []string
+}
+
+// Changes is how many changes the run asked for, of every kind: what a caller checks before applying any.
+func (r *Result) Changes() int {
+	return len(r.Creates) + len(r.Updates) + len(r.Comments) + len(r.Shares) + len(r.Rows) + len(r.Groups) +
+		len(r.People) + len(r.Members)
 }
 
 // Run runs the script once. A mistake while running is an *Error with its line; abort() is an *Abort.

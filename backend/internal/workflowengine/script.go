@@ -67,6 +67,12 @@ func (e *Engine) doScript(ctx context.Context, q *dbgen.Queries, ex dbgen.Workfl
 		out.detail["printed"] = res.Printed[:min(len(res.Printed), 20)]
 	}
 	out.detail["changes"], out.detail["comments"] = len(res.Updates), len(res.Comments)
+	for k, n := range map[string]int{"shared": len(res.Shares), "rows": len(res.Rows), "groups": len(res.Groups),
+		"people": len(res.People), "members": len(res.Members)} {
+		if n > 0 {
+			out.detail[k] = n
+		}
+	}
 	if len(res.Creates) > 0 {
 		out.detail["created"] = len(res.Creates)
 	}
@@ -95,7 +101,7 @@ func (e *Engine) doScript(ctx context.Context, q *dbgen.Queries, ex dbgen.Workfl
 		out.vars, out.detail["set"] = next, res.Vars
 	}
 
-	if len(res.Creates)+len(res.Updates)+len(res.Comments) == 0 {
+	if res.Changes() == 0 {
 		return out, nil
 	}
 	var cause ruleruns.Cause

@@ -1,0 +1,100 @@
+# Shares every incident and request of a company with its groups as they are now: after giving it a Managers or IT
+# team group, and after an import that filed records quietly (no rules run for those). Started by hand (Run) or by
+# MCP's start_workflow, with {"company": "Acme"} (its name as Companies has it). First it forgets which records were
+# shared for the company, then shares each again, 100 of each type at a time; safe to run again. Taking a group away
+# from a company does not take back what it was shared: delete the group, or unshare those records by hand.
+kind: workflow
+name: share-company-records
+record_type: incident
+start: setup
+steps:
+  setup:
+    type: script
+    script: |
+      c = find_row("companies", str(vars.get("company") or ""))
+      if not c:
+          abort("say which company: {\"company\": \"Acme\"}, its name as the Companies table has it")
+      out = {"company_id": c.id, "shared": vars.get("shared") or 0}
+      if not vars.get("reset_done"):
+          return {"vars": out, "next": "marked_incidents"}
+      return {"vars": out}
+    branches:
+      marked_incidents: marked_incidents
+    next: incidents
+
+  # First forget which records were shared for the company, so the pass below takes every one.
+  marked_incidents:
+    type: query
+    find:
+      type: incident
+      where:
+        fields.customers_shared_for: { eq: "=vars.company_id" }
+      limit: 200
+    next: marked_requests
+
+  marked_requests:
+    type: query
+    find:
+      type: request
+      where:
+        fields.customers_shared_for: { eq: "=vars.company_id" }
+      limit: 200
+    next: unmark
+
+  unmark:
+    type: script
+    script: |
+      found = (vars.get("marked_incidents_records") or []) + (vars.get("marked_requests_records") or [])
+      for r in found:
+          update(r["id"], {"fields.customers_shared_for": ""})
+      out = {"marked_incidents_records": None, "marked_requests_records": None, "marked_incidents_ids": None,
+             "marked_requests_ids": None, "marked_incidents_references": None, "marked_requests_references": None}
+      if not found:
+          out["reset_done"] = True
+      return {"vars": out}
+    next: again
+
+  incidents:
+    type: query
+    find:
+      type: incident
+      where:
+        fields.customers_company: { eq: "=vars.company_id" }
+        fields.customers_shared_for: { ne: "=vars.company_id" }
+      limit: 100
+    next: requests
+
+  requests:
+    type: query
+    find:
+      type: request
+      where:
+        fields.customers_company: { eq: "=vars.company_id" }
+        fields.customers_shared_for: { ne: "=vars.company_id" }
+      limit: 100
+    next: share
+
+  share:
+    type: script
+    script: |
+      load("sharing.star", "share_with_company")
+      found = (vars.get("incidents_records") or []) + (vars.get("requests_records") or [])
+      for r in found:
+          rec = get(r["reference"])
+          if rec:
+              share_with_company(rec)
+      out = {"shared": vars["shared"] + len(found), "incidents_records": None, "requests_records": None,
+             "incidents_ids": None, "requests_ids": None, "incidents_references": None, "requests_references": None}
+      if not found:
+          return {"vars": out, "next": "done"}
+      return {"vars": out}
+    branches:
+      done: done
+    next: again
+
+  again:
+    type: repeat
+    max: 100000
+
+  done:
+    type: end
