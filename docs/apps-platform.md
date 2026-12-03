@@ -1941,8 +1941,9 @@ adds fields to another app's record type (§8.1), without people becoming an app
 
 ### 8.7 The customers app (built 2026-12-03; on organizations since 0.2.0)
 
-First-party but optional (`apps/customers`, not in `DefaultBundled`; installed from Admin → Apps → Available from
-ServiceLater, then upgraded with ServiceLater at every start). Since 0.2.0 it builds on the core's organizations
+First-party but not part of the binary (since 0.10.0, the user's call: first-party apps that are optional ship
+outside the core and are installed like any app, from a file under Admin → Apps, until a store offers them; kept in
+the repository's `tmp/customers`, not committed). Needs ServiceLater 0.10.0. Since 0.2.0 it builds on the core's organizations
 (§8.8) instead of a companies table of its own: an `organization_fields` set adds a Customer section to each organization
 (email domains, a Managers group and an IT team group, references to groups, §8.1), and an async rule per type (incident,
 request) whose script (`scripts/sharing.star`, `organization()` and `share()`) shares the record with its
@@ -1950,7 +1951,7 @@ organization's groups, managers to read and the IT team to work on it (§9.9), a
 to another organization (the hidden `customers_shared_for` field remembers which one it was shared for). Customers in
 neither group see only their own records; agents see all. Changing an organization's groups applies to records filed
 or moved from then on; the workflow `share-organization-records` (`{"organization": "Acme"}`) brings the rest in line.
-See `apps/customers/README.md`.
+See its `README.md`.
 
 ### 8.8 Organizations (built 2026-12-03)
 
@@ -1989,8 +1990,8 @@ organization (a company's own desk) never sees any of this: it adds no organizat
   ServiceNow's companies in as organizations.
 - **Web**: Admin → Organizations (list, page with the apps' fields, people, groups, remove), the Organization choice on
   a person's and a group's page, the record's Organization in its side panel, the queue's column and filter.
-- Tests: `internal/api/organizations_test.go`, `customers_test.go`, `TestAScriptBringsInOrganizations`, e2e
-  `customers.spec.ts`.
+- Tests: `internal/api/organizations_test.go`, `org_sharing_test.go` (an inline app sharing by organization, as the
+  customers app does), `TestAScriptBringsInOrganizations`, e2e `organizations.spec.ts`.
 
 ## 9. Data model and ownership
 

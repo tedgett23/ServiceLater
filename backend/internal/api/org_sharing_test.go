@@ -9,16 +9,69 @@ import (
 	"github.com/servicelater/servicelater/backend/internal/ruleworker"
 )
 
-// The customers app (first-party, not installed by default), on the platform's organizations: a record takes its
-// requester's organization; the app shares it with the organization's managers (to read) and IT team (to work on);
-// moving a record to another organization moves the sharing; customers in neither group see only their own records.
-func TestTheCustomersApp(t *testing.T) {
+// orgShareApp is what a customers app does on organizations (the customers app, kept outside the binary, is the full
+// version): fields on organizations naming a managers group and an IT team, and an async rule whose script shares each
+// incident with its organization's groups, moving the sharing when the incident moves to another organization.
+var orgShareApp = map[string][]byte{
+	"app.yaml": []byte("apiVersion: 1\nname: orgshare\nversion: 1.0.0\nauthor: t\ndescription: \"Test.\"\n" +
+		"permissions: [records:read:incident, records:update:incident]\n"),
+	"default/organizations/customer.yaml": []byte(`kind: organization_fields
+section: Customer
+fields:
+  orgshare_managers_group: { type: reference, to: group, label: Managers }
+  orgshare_it_group: { type: reference, to: group, label: IT team }
+`),
+	"default/fields/incident.yaml": []byte(`kind: fields
+record_type: incident
+section: Customer
+fields:
+  orgshare_shared_for: { type: text, label: Shared for, visible_when: "false", history: false }
+`),
+	"default/rules/share.yaml": []byte(`kind: rule
+name: share
+record_type: incident
+timing: async
+on: [create, update]
+when: >-
+  (has(record.organization_id) ? record.organization_id : "") !=
+  (has(record.fields.orgshare_shared_for) ? record.fields.orgshare_shared_for : "")
+run:
+  - action: script
+    script: |
+      load("sharing.star", "share_with_organization")
+      share_with_organization(record)
+`),
+	"default/scripts/sharing.star": []byte(`def _groups(org_id):
+    o = organization(org_id) if org_id else None
+    if not o:
+        return []
+    out = []
+    if o.fields.get("orgshare_managers_group"):
+        out.append((o.fields["orgshare_managers_group"], "read"))
+    if o.fields.get("orgshare_it_group"):
+        out.append((o.fields["orgshare_it_group"], "work"))
+    return out
+
+def share_with_organization(record):
+    now = record.organization_id or ""
+    keep = {}
+    for g, access in _groups(now):
+        keep[g] = access
+    for g, _ in _groups(record.fields.get("orgshare_shared_for", "")):
+        if g not in keep:
+            share(record, g, access = None)
+    for g, access in keep.items():
+        share(record, g, access = access)
+    update(record, {"fields.orgshare_shared_for": now})
+`),
+}
+
+// Sharing by organization, as a customers app does it: a record takes its requester's organization; the app shares it
+// with the organization's managers (to read) and IT team (to work on); moving a record to another organization moves
+// the sharing; customers in neither group see only their own records.
+func TestAnAppSharesRecordsByOrganization(t *testing.T) {
 	h, pool, reg := setupApps(t)
-	b, err := apps.LoadBundled("customers")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := installBundle(t, pool, reg, b); err != nil {
+	if err := installBundle(t, pool, reg, &apps.Bundle{Files: orgShareApp}); err != nil {
 		t.Fatal(err)
 	}
 	work := func() { runJobs(t, pool, ruleruns.Kind, ruleworker.Handler(pool, reg)) }
@@ -39,8 +92,8 @@ func TestTheCustomersApp(t *testing.T) {
 		expect(t, w, 201, "an organization")
 		return decodeBody[struct{ ID string }](t, w).ID
 	}
-	acme := org(`{"name":"Acme","fields":{"customers_domains":"acme.test","customers_managers_group":"` + acmeManagers + `","customers_it_group":"` + acmeIT + `"}}`)
-	globex := org(`{"name":"Globex","fields":{"customers_managers_group":"` + globexManagers + `"}}`)
+	acme := org(`{"name":"Acme","fields":{"orgshare_managers_group":"` + acmeManagers + `","orgshare_it_group":"` + acmeIT + `"}}`)
+	globex := org(`{"name":"Globex","fields":{"orgshare_managers_group":"` + globexManagers + `"}}`)
 	for _, p := range []actor{pat, pam, mona, ivan} {
 		expect(t, admin.do(h, "PATCH", "/api/v1/users/"+p.id, `{"organization_id":"`+acme+`"}`), 200, "an Acme person")
 	}
@@ -83,26 +136,6 @@ func TestTheCustomersApp(t *testing.T) {
 	}
 	expect(t, pat.do(h, "GET", "/api/v1/tickets/"+inc.ID, ""), 200, "the requester always")
 
-	// Globex gets an IT team later: its existing records are shared with it once share-organization-records runs.
-	gus := newActor(t, h, pool, "gus@globex.test", "end_user")
-	globexIT := makeGroup(t, h, admin, "Globex IT", gus)
-	expect(t, admin.do(h, "PATCH", "/api/v1/organizations/"+globex, `{"fields":{"customers_it_group":"`+globexIT+`"}}`), 200, "Globex gets an IT team")
-	expect(t, gus.do(h, "GET", "/api/v1/tickets/"+inc.ID, ""), 404, "not until the workflow runs")
-	startFlowWorker(t, pool, reg)
-	w = admin.do(h, "POST", "/api/v1/workflow-runs", `{"workflow":"customers/share-organization-records","vars":{"organization":"globex"}}`)
-	expect(t, w, 201, "started")
-	runID := decodeBody[run](t, w).ID
-	waitFor(t, "the run to finish", func() bool {
-		r := decodeBody[run](t, admin.do(h, "GET", "/api/v1/workflow-runs/"+runID, ""))
-		if r.Status == "failed" {
-			t.Fatalf("the run failed: %s", r.Error)
-		}
-		return r.Status == "done"
-	})
-	expect(t, gus.do(h, "PATCH", "/api/v1/tickets/"+inc.ID, `{"priority":3}`), 200, "Globex's IT works on it now")
-	expect(t, gina.do(h, "GET", "/api/v1/tickets/"+inc.ID, ""), 200, "and its managers still read it")
-	expect(t, admin.do(h, "POST", "/api/v1/workflow-runs", `{"workflow":"customers/share-organization-records","vars":{"organization":"Nope"}}`), 201, "an unknown organization starts, then fails")
-
 	// Someone of your own files one: it belongs to no organization, and nothing is shared.
 	w = agent.do(h, "POST", "/api/v1/tickets", `{"title":"Ours"}`)
 	expect(t, w, 201, "filed")
@@ -112,28 +145,16 @@ func TestTheCustomersApp(t *testing.T) {
 	}
 }
 
-// Apps that come with ServiceLater but are not installed by default are offered under Admin -> Apps: installed from
-// there (permissions approved by shipping), then removable again, unlike the ones installed at every start.
+// Apps that come with ServiceLater but are not installed by default would be offered under Admin -> Apps; none ship in
+// the binary now (optional first-party apps are installed like any other), so the list is empty and nothing installs.
 func TestOptionalFirstPartyAppsInstallFromTheAdminPages(t *testing.T) {
 	h, pool, _ := setupApps(t)
 	admin := newActor(t, h, pool, "admin@x.test", "admin")
 	agent := newActor(t, h, pool, "agent@x.test", "agent")
-	if got := admin.do(h, "GET", "/api/v1/apps/available", "").Body.String(); !strings.Contains(got, `"name":"customers"`) || strings.Contains(got, `"name":"core-itsm"`) {
+	if got := admin.do(h, "GET", "/api/v1/apps/available", "").Body.String(); strings.Contains(got, `"name":"core-itsm"`) {
 		t.Fatalf("available: %s", got)
 	}
 	expect(t, agent.do(h, "POST", "/api/v1/apps/available/customers", ""), 403, "installing needs apps:manage")
-	expect(t, admin.do(h, "POST", "/api/v1/apps/available/nope", ""), 404, "not one of ours")
-	w := admin.do(h, "POST", "/api/v1/apps/available/customers", "")
-	expect(t, w, 200, "installed")
-	if !strings.Contains(w.Body.String(), `share-organization-records`) {
-		t.Errorf("the plan: %s", w.Body.String())
-	}
-	if got := admin.do(h, "GET", "/api/v1/apps/available", "").Body.String(); strings.Contains(got, "customers") {
-		t.Errorf("no longer offered: %s", got)
-	}
-	if got := admin.do(h, "GET", "/api/v1/organizations/fields", "").Body.String(); !strings.Contains(got, "customers_managers_group") {
-		t.Errorf("its organization fields: %s", got)
-	}
+	expect(t, admin.do(h, "POST", "/api/v1/apps/available/customers", ""), 404, "not in the binary")
 	expect(t, admin.do(h, "DELETE", "/api/v1/apps/core-itsm?confirm=core-itsm", ""), 409, "an app installed at every start stays")
-	expect(t, admin.do(h, "DELETE", "/api/v1/apps/customers?confirm=customers", ""), 204, "an optional one goes")
 }
