@@ -915,16 +915,17 @@ type SsoGroupMap struct {
 }
 
 type SsoProvider struct {
-	ID             string             `json:"id"`
-	Label          string             `json:"label"`
-	Issuer         string             `json:"issuer"`
-	ClientID       string             `json:"client_id"`
-	AllowedDomains []string           `json:"allowed_domains"`
-	CreateUsers    bool               `json:"create_users"`
-	GroupsClaim    string             `json:"groups_claim"`
-	Enabled        bool               `json:"enabled"`
-	CreatedAt      pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	ID                 string             `json:"id"`
+	Label              string             `json:"label"`
+	Issuer             string             `json:"issuer"`
+	ClientID           string             `json:"client_id"`
+	AllowedDomains     []string           `json:"allowed_domains"`
+	CreateUsers        bool               `json:"create_users"`
+	GroupsClaim        string             `json:"groups_claim"`
+	Enabled            bool               `json:"enabled"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+	AutoLinkPrivileged bool               `json:"auto_link_privileged"`
 }
 
 type Task struct {

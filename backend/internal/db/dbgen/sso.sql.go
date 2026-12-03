@@ -48,8 +48,19 @@ func (q *Queries) DeleteSSOProvider(ctx context.Context, id string) (int64, erro
 	return result.RowsAffected(), nil
 }
 
+const enabledSSOProviderVersionForShare = `-- name: EnabledSSOProviderVersionForShare :one
+SELECT updated_at FROM sso_providers WHERE id = $1 AND enabled FOR SHARE
+`
+
+func (q *Queries) EnabledSSOProviderVersionForShare(ctx context.Context, id string) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, enabledSSOProviderVersionForShare, id)
+	var updated_at pgtype.Timestamptz
+	err := row.Scan(&updated_at)
+	return updated_at, err
+}
+
 const getEnabledSSOProvider = `-- name: GetEnabledSSOProvider :one
-SELECT id, label, issuer, client_id, allowed_domains, create_users, groups_claim, enabled, created_at, updated_at
+SELECT id, label, issuer, client_id, allowed_domains, create_users, groups_claim, enabled, created_at, updated_at, auto_link_privileged
 FROM sso_providers WHERE id = $1 AND enabled
 `
 
@@ -67,6 +78,7 @@ func (q *Queries) GetEnabledSSOProvider(ctx context.Context, id string) (SsoProv
 		&i.Enabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AutoLinkPrivileged,
 	)
 	return i, err
 }
@@ -108,7 +120,7 @@ func (q *Queries) GetPersonByEmail(ctx context.Context, email string) (GetPerson
 }
 
 const getSSOProvider = `-- name: GetSSOProvider :one
-SELECT id, label, issuer, client_id, allowed_domains, create_users, groups_claim, enabled, created_at, updated_at
+SELECT id, label, issuer, client_id, allowed_domains, create_users, groups_claim, enabled, created_at, updated_at, auto_link_privileged
 FROM sso_providers WHERE id = $1
 `
 
@@ -126,6 +138,7 @@ func (q *Queries) GetSSOProvider(ctx context.Context, id string) (SsoProvider, e
 		&i.Enabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AutoLinkPrivileged,
 	)
 	return i, err
 }
@@ -155,9 +168,11 @@ func (q *Queries) GetSignInUser(ctx context.Context, id uuid.UUID) (GetSignInUse
 	return i, err
 }
 
-const linkIdentity = `-- name: LinkIdentity :exec
+const linkIdentity = `-- name: LinkIdentity :one
 INSERT INTO user_identities (provider_id, subject, user_id, email) VALUES ($1, $2, $3, $4)
 ON CONFLICT (provider_id, subject) DO UPDATE SET email = EXCLUDED.email, last_sign_in_at = now()
+WHERE user_identities.user_id = EXCLUDED.user_id
+RETURNING user_id
 `
 
 type LinkIdentityParams struct {
@@ -167,14 +182,16 @@ type LinkIdentityParams struct {
 	Email      string    `json:"email"`
 }
 
-func (q *Queries) LinkIdentity(ctx context.Context, arg LinkIdentityParams) error {
-	_, err := q.db.Exec(ctx, linkIdentity,
+func (q *Queries) LinkIdentity(ctx context.Context, arg LinkIdentityParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, linkIdentity,
 		arg.ProviderID,
 		arg.Subject,
 		arg.UserID,
 		arg.Email,
 	)
-	return err
+	var user_id uuid.UUID
+	err := row.Scan(&user_id)
+	return user_id, err
 }
 
 const listEnabledSSOProviders = `-- name: ListEnabledSSOProviders :many
@@ -240,7 +257,7 @@ func (q *Queries) ListSSOGroupMaps(ctx context.Context, providerID string) ([]Li
 }
 
 const listSSOProviders = `-- name: ListSSOProviders :many
-SELECT id, label, issuer, client_id, allowed_domains, create_users, groups_claim, enabled, created_at, updated_at
+SELECT id, label, issuer, client_id, allowed_domains, create_users, groups_claim, enabled, created_at, updated_at, auto_link_privileged
 FROM sso_providers ORDER BY label
 `
 
@@ -264,6 +281,7 @@ func (q *Queries) ListSSOProviders(ctx context.Context) ([]SsoProvider, error) {
 			&i.Enabled,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.AutoLinkPrivileged,
 		); err != nil {
 			return nil, err
 		}
@@ -345,23 +363,24 @@ func (q *Queries) SystemSSOGroupMaps(ctx context.Context, providerID string) ([]
 }
 
 const upsertSSOProvider = `-- name: UpsertSSOProvider :one
-INSERT INTO sso_providers (id, label, issuer, client_id, allowed_domains, create_users, groups_claim, enabled)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO sso_providers (id, label, issuer, client_id, allowed_domains, create_users, auto_link_privileged, groups_claim, enabled)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 ON CONFLICT (id) DO UPDATE SET label = EXCLUDED.label, issuer = EXCLUDED.issuer, client_id = EXCLUDED.client_id,
     allowed_domains = EXCLUDED.allowed_domains, create_users = EXCLUDED.create_users,
-    groups_claim = EXCLUDED.groups_claim, enabled = EXCLUDED.enabled, updated_at = now()
-RETURNING id, label, issuer, client_id, allowed_domains, create_users, groups_claim, enabled, created_at, updated_at
+    auto_link_privileged = EXCLUDED.auto_link_privileged, groups_claim = EXCLUDED.groups_claim, enabled = EXCLUDED.enabled, updated_at = now()
+RETURNING id, label, issuer, client_id, allowed_domains, create_users, groups_claim, enabled, created_at, updated_at, auto_link_privileged
 `
 
 type UpsertSSOProviderParams struct {
-	ID             string   `json:"id"`
-	Label          string   `json:"label"`
-	Issuer         string   `json:"issuer"`
-	ClientID       string   `json:"client_id"`
-	AllowedDomains []string `json:"allowed_domains"`
-	CreateUsers    bool     `json:"create_users"`
-	GroupsClaim    string   `json:"groups_claim"`
-	Enabled        bool     `json:"enabled"`
+	ID                 string   `json:"id"`
+	Label              string   `json:"label"`
+	Issuer             string   `json:"issuer"`
+	ClientID           string   `json:"client_id"`
+	AllowedDomains     []string `json:"allowed_domains"`
+	CreateUsers        bool     `json:"create_users"`
+	AutoLinkPrivileged bool     `json:"auto_link_privileged"`
+	GroupsClaim        string   `json:"groups_claim"`
+	Enabled            bool     `json:"enabled"`
 }
 
 func (q *Queries) UpsertSSOProvider(ctx context.Context, arg UpsertSSOProviderParams) (SsoProvider, error) {
@@ -372,6 +391,7 @@ func (q *Queries) UpsertSSOProvider(ctx context.Context, arg UpsertSSOProviderPa
 		arg.ClientID,
 		arg.AllowedDomains,
 		arg.CreateUsers,
+		arg.AutoLinkPrivileged,
 		arg.GroupsClaim,
 		arg.Enabled,
 	)
@@ -387,6 +407,7 @@ func (q *Queries) UpsertSSOProvider(ctx context.Context, arg UpsertSSOProviderPa
 		&i.Enabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AutoLinkPrivileged,
 	)
 	return i, err
 }

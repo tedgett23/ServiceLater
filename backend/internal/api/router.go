@@ -163,6 +163,7 @@ func NewRouter(d Deps) http.Handler {
 			r.Get("/sso", h.signInOptions)
 			r.Get("/sso/{id}/start", h.ssoStart)
 			r.Get("/sso/{id}/callback", h.ssoCallback)
+			r.With(d.Tokens.Authenticate, h.perms.Load).Post("/sso/{id}/link", h.ssoLink)
 			r.Post("/refresh", h.refresh)
 			r.Post("/logout", h.logout)
 			r.With(d.Tokens.Authenticate).Get("/me", h.me)
@@ -378,8 +379,8 @@ func NewRouter(d Deps) http.Handler {
 			r.Route("/sso-providers", func(r chi.Router) {
 				r.Use(auth.RequirePermission(authz.SettingsManage))
 				r.Get("/", h.listSSOProviders)
-				r.Put("/{id}", h.putSSOProvider)
-				r.Delete("/{id}", h.deleteSSOProvider)
+				r.With(auth.RequirePermission(authz.RolesManage)).Put("/{id}", h.putSSOProvider)
+				r.With(auth.RequirePermission(authz.RolesManage)).Delete("/{id}", h.deleteSSOProvider)
 			})
 			r.With(auth.RequirePermission(authz.SettingsManage)).Get("/settings/history", h.getHistorySettings)
 			r.With(auth.RequirePermission(authz.SettingsManage)).Put("/settings/history", h.putHistorySettings)

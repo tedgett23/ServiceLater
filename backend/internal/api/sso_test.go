@@ -86,7 +86,7 @@ func TestSingleSignOnWithOpenIDConnect(t *testing.T) {
 	refusal(t, agent.do(h, "PUT", "/api/v1/sso-providers/corp-okta", providerJSON(idp.Issuer, "")), 403, "", "an agent adding a provider")
 	refusal(t, admin.do(h, "PUT", "/api/v1/sso-providers/corp-okta", providerJSON("http://idp.example.com", "")), 422, "https", "an http issuer elsewhere")
 	w := admin.do(h, "PUT", "/api/v1/sso-providers/corp-okta", providerJSON(idp.Issuer,
-		`,"allowed_domains":["corp.test","@Corp.Test"],"groups_claim":"groups","group_maps":[{"claim_value":"sl-desk","group_id":"`+desk.ID+`"}]`))
+		`,"auto_link_privileged":true,"allowed_domains":["corp.test","@Corp.Test"],"groups_claim":"groups","group_maps":[{"claim_value":"sl-desk","group_id":"`+desk.ID+`"}]`))
 	expect(t, w, 200, "adding a provider")
 	if body := w.Body.String(); strings.Contains(body, "s3cret") || !strings.Contains(body, `"secret_set":true`) ||
 		!strings.Contains(body, `"redirect_uri":"http://sl.test/api/v1/auth/sso/corp-okta/callback"`) || !strings.Contains(body, `"allowed_domains":["corp.test"]`) {
@@ -131,7 +131,7 @@ func TestSingleSignOnWithOpenIDConnect(t *testing.T) {
 		t.Errorf("%d accounts for Mia", n)
 	}
 
-	// An existing person is matched by a verified email, and keeps their role.
+	// This provider explicitly permits matching an existing agent by verified email.
 	idp.Next = &ssotest.User{Subject: "00u2", Email: "agent@corp.test", EmailVerified: true}
 	_, cookies = ssoSignIn(t, h, "corp-okta", "/")
 	if got := decodeBody[struct{ ID string }](t, actor{cookies: cookies}.do(h, "GET", "/api/v1/auth/me", "")); got.ID != agent.id {

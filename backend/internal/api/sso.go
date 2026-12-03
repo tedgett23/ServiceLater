@@ -126,7 +126,7 @@ func failSignIn(w http.ResponseWriter, r *http.Request, label string, err error)
 // /auth/sso/{id}/callback. next is the page to open afterwards.
 func (h *handlers) ssoStart(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-	authURL, cookie, err := h.sso.Start(r.Context(), id, h.callbackURL(r, id), localPath(r.URL.Query().Get("next")))
+	authURL, cookie, err := h.sso.Start(r.Context(), id, h.callbackURL(r, id), localPath(r.URL.Query().Get("next")), nil)
 	if err != nil {
 		failSignIn(w, r, id, err)
 		return
@@ -151,9 +151,13 @@ func (h *handlers) ssoCallback(w http.ResponseWriter, r *http.Request) {
 		failSignIn(w, r, id, &sso.Error{Msg: "The sign-in took too long, or was started somewhere else. Try again."})
 		return
 	}
-	userID, next, err := h.sso.Finish(r.Context(), id, qs.Get("code"), qs.Get("state"), c.Value, h.callbackURL(r, id))
+	userID, next, linked, err := h.sso.Finish(r.Context(), id, qs.Get("code"), qs.Get("state"), c.Value, h.callbackURL(r, id))
 	if err != nil {
 		failSignIn(w, r, id, err)
+		return
+	}
+	if linked {
+		http.Redirect(w, r, "/account?sso_linked=1", http.StatusFound)
 		return
 	}
 	h.perms.Forget() // group sync may have changed what they may do
@@ -164,6 +168,50 @@ func (h *handlers) ssoCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	h.setCookies(w, r, sess)
 	http.Redirect(w, r, localPath(next), http.StatusFound) //nolint:gosec // localPath permits only local paths
+}
+
+// POST /auth/sso/{id}/link with {"password"}: reauthenticate the signed-in person and begin linking their identity.
+func (h *handlers) ssoLink(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Password string `json:"password"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	var user dbgen.User
+	p, _ := auth.PrincipalFrom(r.Context())
+	if p.KeyID != uuid.Nil {
+		writeError(w, http.StatusForbidden, "link single sign-on from a browser session")
+		return
+	}
+	if !h.tx(w, r, func(q *dbgen.Queries, _ auth.Principal) error {
+		var err error
+		user, err = q.GetUser(r.Context(), p.UserID)
+		return err
+	}) {
+		return
+	}
+	if err := h.auth.Reauthenticate(r.Context(), p.UserID, user.Email, req.Password, signInClient(r)); err != nil {
+		if errors.Is(err, auth.ErrInvalidCredentials) {
+			writeError(w, http.StatusForbidden, "incorrect current password")
+		} else {
+			h.authError(w, err)
+		}
+		return
+	}
+	id := chi.URLParam(r, "id")
+	authURL, cookie, err := h.sso.Start(r.Context(), id, h.callbackURL(r, id), "/account", &p.UserID)
+	if err != nil {
+		var se *sso.Error
+		if errors.As(err, &se) {
+			writeError(w, http.StatusBadRequest, se.Msg)
+		} else {
+			writeError(w, http.StatusBadGateway, "could not reach the sign-in provider")
+		}
+		return
+	}
+	http.SetCookie(w, ssoCookie(r, cookie, 600))
+	writeJSON(w, http.StatusOK, map[string]string{"url": authURL})
 }
 
 // ---- managing providers (settings:manage) ----
@@ -181,12 +229,13 @@ type ssoProviderDTO struct {
 	Issuer   string `json:"issuer"`
 	ClientID string `json:"client_id"`
 	// SecretSet says a client secret is stored (it is never shown).
-	SecretSet      bool             `json:"secret_set"`
-	AllowedDomains []string         `json:"allowed_domains"`
-	CreateUsers    bool             `json:"create_users"`
-	GroupsClaim    string           `json:"groups_claim"`
-	GroupMaps      []ssoGroupMapDTO `json:"group_maps"`
-	Enabled        bool             `json:"enabled"`
+	SecretSet          bool             `json:"secret_set"`
+	AllowedDomains     []string         `json:"allowed_domains"`
+	CreateUsers        bool             `json:"create_users"`
+	AutoLinkPrivileged bool             `json:"auto_link_privileged"`
+	GroupsClaim        string           `json:"groups_claim"`
+	GroupMaps          []ssoGroupMapDTO `json:"group_maps"`
+	Enabled            bool             `json:"enabled"`
 	// RedirectURI is the address to register at the provider as this client's sign-in redirect.
 	RedirectURI string    `json:"redirect_uri"`
 	UpdatedAt   time.Time `json:"updated_at"`
@@ -194,7 +243,7 @@ type ssoProviderDTO struct {
 
 func (h *handlers) ssoProviderOut(r *http.Request, q *dbgen.Queries, p dbgen.SsoProvider, secretSet bool) (ssoProviderDTO, error) {
 	out := ssoProviderDTO{ID: p.ID, Label: p.Label, Issuer: p.Issuer, ClientID: p.ClientID, SecretSet: secretSet,
-		AllowedDomains: p.AllowedDomains, CreateUsers: p.CreateUsers, GroupsClaim: p.GroupsClaim, Enabled: p.Enabled,
+		AllowedDomains: p.AllowedDomains, CreateUsers: p.CreateUsers, AutoLinkPrivileged: p.AutoLinkPrivileged, GroupsClaim: p.GroupsClaim, Enabled: p.Enabled,
 		GroupMaps: []ssoGroupMapDTO{}, RedirectURI: h.callbackURL(r, p.ID), UpdatedAt: p.UpdatedAt.Time}
 	maps, err := q.ListSSOGroupMaps(r.Context(), p.ID)
 	for _, m := range maps {
@@ -254,12 +303,13 @@ func (h *handlers) putSSOProvider(w http.ResponseWriter, r *http.Request) {
 		Issuer   string `json:"issuer"`
 		ClientID string `json:"client_id"`
 		// ClientSecret is encrypted before it is stored, which needs the server's secrets key.
-		ClientSecret   nullable[string] `json:"client_secret"`
-		AllowedDomains []string         `json:"allowed_domains"`
-		CreateUsers    bool             `json:"create_users"`
-		GroupsClaim    string           `json:"groups_claim"`
-		GroupMaps      []ssoGroupMapDTO `json:"group_maps"`
-		Enabled        bool             `json:"enabled"`
+		ClientSecret       nullable[string] `json:"client_secret"`
+		AllowedDomains     []string         `json:"allowed_domains"`
+		CreateUsers        bool             `json:"create_users"`
+		AutoLinkPrivileged bool             `json:"auto_link_privileged"`
+		GroupsClaim        string           `json:"groups_claim"`
+		GroupMaps          []ssoGroupMapDTO `json:"group_maps"`
+		Enabled            bool             `json:"enabled"`
 	}
 	if !decode(w, r, &req) {
 		return
@@ -307,7 +357,7 @@ func (h *handlers) putSSOProvider(w http.ResponseWriter, r *http.Request) {
 	var out ssoProviderDTO
 	if !h.tx(w, r, func(q *dbgen.Queries, _ auth.Principal) error {
 		p, err := q.UpsertSSOProvider(r.Context(), dbgen.UpsertSSOProviderParams{ID: id, Label: req.Label, Issuer: req.Issuer,
-			ClientID: req.ClientID, AllowedDomains: domains, CreateUsers: req.CreateUsers, GroupsClaim: req.GroupsClaim, Enabled: req.Enabled})
+			ClientID: req.ClientID, AllowedDomains: domains, CreateUsers: req.CreateUsers, AutoLinkPrivileged: req.AutoLinkPrivileged, GroupsClaim: req.GroupsClaim, Enabled: req.Enabled})
 		if err != nil {
 			return err
 		}

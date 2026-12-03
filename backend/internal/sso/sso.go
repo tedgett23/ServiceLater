@@ -73,12 +73,15 @@ type discovered struct {
 }
 
 type state struct {
-	Provider string `json:"p"`
-	State    string `json:"s"`
-	Nonce    string `json:"n"`
-	Verifier string `json:"v"`
-	Next     string `json:"x"`
-	Expires  int64  `json:"e"`
+	Provider string     `json:"p"`
+	State    string     `json:"s"`
+	Nonce    string     `json:"n"`
+	Verifier string     `json:"v"`
+	Next     string     `json:"x"`
+	Expires  int64      `json:"e"`
+	Issuer   string     `json:"i,omitempty"`
+	ClientID string     `json:"c,omitempty"`
+	LinkUser *uuid.UUID `json:"u,omitempty"`
 }
 
 func (m *Manager) ctx(ctx context.Context) context.Context {
@@ -120,6 +123,8 @@ type Provider struct {
 	ID, Label, Issuer, ClientID string
 	AllowedDomains              []string
 	CreateUsers                 bool
+	AutoLinkPrivileged          bool
+	UpdatedAt                   time.Time
 	GroupsClaim                 string
 }
 
@@ -134,8 +139,8 @@ func (m *Manager) load(ctx context.Context, id string) (Provider, string, error)
 		} else if err != nil {
 			return err
 		}
-		p = Provider{ID: row.ID, Label: row.Label, Issuer: row.Issuer, ClientID: row.ClientID, AllowedDomains: row.AllowedDomains,
-			CreateUsers: row.CreateUsers, GroupsClaim: row.GroupsClaim}
+		p = Provider{ID: row.ID, UpdatedAt: row.UpdatedAt.Time, Label: row.Label, Issuer: row.Issuer, ClientID: row.ClientID, AllowedDomains: row.AllowedDomains,
+			CreateUsers: row.CreateUsers, AutoLinkPrivileged: row.AutoLinkPrivileged, GroupsClaim: row.GroupsClaim}
 		secret, err = secrets.Get(ctx, q, m.Keys, SecretName(id))
 		if errors.Is(err, secrets.ErrNotSet) {
 			secret, err = "", nil // a public client, with PKCE
@@ -190,7 +195,7 @@ func (m *Manager) open(cookie string) (state, bool) {
 
 // Start begins a sign-in: the provider's address to send the person to, and the state cookie to set. next is where
 // to go afterwards (a path on this site).
-func (m *Manager) Start(ctx context.Context, providerID, redirectURL, next string) (authURL, cookie string, err error) {
+func (m *Manager) Start(ctx context.Context, providerID, redirectURL, next string, linkUser *uuid.UUID) (authURL, cookie string, err error) {
 	p, secret, err := m.load(ctx, providerID)
 	if err != nil {
 		return "", "", err
@@ -200,7 +205,7 @@ func (m *Manager) Start(ctx context.Context, providerID, redirectURL, next strin
 		return "", "", err
 	}
 	s := state{Provider: p.ID, State: random(), Nonce: random(), Verifier: oauth2.GenerateVerifier(), Next: next,
-		Expires: time.Now().Add(stateTTL).Unix()}
+		Expires: time.Now().Add(stateTTL).Unix(), Issuer: p.Issuer, ClientID: p.ClientID, LinkUser: linkUser}
 	payload, _ := json.Marshal(s)
 	url := cfg.AuthCodeURL(s.State, oidc.Nonce(s.Nonce), oauth2.S256ChallengeOption(s.Verifier))
 	return url, m.sign(payload), nil
@@ -215,40 +220,43 @@ type Claims struct {
 
 // Finish completes a sign-in when the provider sends the person back: it checks the state, swaps the code for an ID
 // token, checks the token, and works out who the person is. It returns their user id and where to go next.
-func (m *Manager) Finish(ctx context.Context, providerID, code, stateParam, cookie, redirectURL string) (uuid.UUID, string, error) {
+func (m *Manager) Finish(ctx context.Context, providerID, code, stateParam, cookie, redirectURL string) (uuid.UUID, string, bool, error) {
 	s, ok := m.open(cookie)
 	if !ok || s.Provider != providerID || subtle.ConstantTimeCompare([]byte(s.State), []byte(stateParam)) != 1 {
-		return uuid.Nil, "", refuse("The sign-in took too long, or was started somewhere else. Try again.")
+		return uuid.Nil, "", false, refuse("The sign-in took too long, or was started somewhere else. Try again.")
 	}
 	p, secret, err := m.load(ctx, providerID)
 	if err != nil {
-		return uuid.Nil, "", err
+		return uuid.Nil, "", false, err
+	}
+	if s.Issuer != "" && (p.Issuer != s.Issuer || p.ClientID != s.ClientID) {
+		return uuid.Nil, "", false, refuse("The sign-in provider changed. Start again.")
 	}
 	op, cfg, err := m.config(ctx, p, secret, redirectURL)
 	if err != nil {
-		return uuid.Nil, "", err
+		return uuid.Nil, "", false, err
 	}
 	tok, err := cfg.Exchange(m.ctx(ctx), code, oauth2.VerifierOption(s.Verifier))
 	if err != nil {
-		return uuid.Nil, "", fmt.Errorf("swapping the code with %s: %w", p.Issuer, err)
+		return uuid.Nil, "", false, fmt.Errorf("swapping the code with %s: %w", p.Issuer, err)
 	}
 	raw, ok := tok.Extra("id_token").(string)
 	if !ok {
-		return uuid.Nil, "", errors.New("the provider sent no ID token")
+		return uuid.Nil, "", false, errors.New("the provider sent no ID token")
 	}
 	idt, err := op.Verifier(&oidc.Config{ClientID: p.ClientID}).Verify(m.ctx(ctx), raw)
 	if err != nil {
-		return uuid.Nil, "", fmt.Errorf("checking the ID token: %w", err)
+		return uuid.Nil, "", false, fmt.Errorf("checking the ID token: %w", err)
 	}
 	if subtle.ConstantTimeCompare([]byte(idt.Nonce), []byte(s.Nonce)) != 1 {
-		return uuid.Nil, "", errors.New("the ID token's nonce does not match")
+		return uuid.Nil, "", false, errors.New("the ID token's nonce does not match")
 	}
 	c, err := claimsOf(idt, p.GroupsClaim)
 	if err != nil {
-		return uuid.Nil, "", err
+		return uuid.Nil, "", false, err
 	}
-	id, err := m.Resolve(ctx, p, c)
-	return id, s.Next, err
+	id, err := m.resolve(ctx, p, c, s.LinkUser)
+	return id, s.Next, s.LinkUser != nil, err
 }
 
 func claimsOf(idt *oidc.IDToken, groupsClaim string) (Claims, error) {
@@ -287,7 +295,7 @@ func claimsOf(idt *oidc.IDToken, groupsClaim string) (Claims, error) {
 // Resolve works out who signed in, as the system: by the provider's subject, else by a verified email (a person,
 // never an app's or a service account), else a new account when the provider allows it. Then their mapped groups
 // are brought in line with the groups the provider listed.
-func (m *Manager) Resolve(ctx context.Context, p Provider, c Claims) (uuid.UUID, error) {
+func (m *Manager) resolve(ctx context.Context, p Provider, c Claims, linkUser *uuid.UUID) (uuid.UUID, error) {
 	if c.Subject == "" {
 		return uuid.Nil, errors.New("the ID token names no subject")
 	}
@@ -300,12 +308,23 @@ func (m *Manager) Resolve(ctx context.Context, p Provider, c Claims) (uuid.UUID,
 	var userID uuid.UUID
 	err := db.WithSystem(ctx, m.Pool, func(tx pgx.Tx) error {
 		q := dbgen.New(tx)
-		var err error
+		version, err := q.EnabledSSOProviderVersionForShare(ctx, p.ID)
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && !version.Time.Equal(p.UpdatedAt)) {
+			return refuse("The sign-in provider changed. Start again.")
+		}
+		if err != nil {
+			return err
+		}
 		userID, err = q.GetIdentityUser(ctx, dbgen.GetIdentityUserParams{ProviderID: p.ID, Subject: c.Subject})
 		switch {
 		case err == nil:
+			if linkUser != nil && userID != *linkUser {
+				return refuse("This sign-in identity is already linked to another account.")
+			}
 		case !errors.Is(err, pgx.ErrNoRows):
 			return err
+		case linkUser != nil:
+			userID = *linkUser
 		case c.Email == "":
 			return refuse("%s did not say who you are (no email address). Ask an admin to check its settings.", p.Label)
 		case !c.EmailVerified:
@@ -315,6 +334,15 @@ func (m *Manager) Resolve(ctx context.Context, p Provider, c Claims) (uuid.UUID,
 			switch {
 			case err == nil:
 				userID = person.ID
+				if !p.AutoLinkPrivileged {
+					perms, err := q.PermissionsOf(ctx, userID)
+					if err != nil {
+						return err
+					}
+					if person.Role != "end_user" || slices.ContainsFunc(perms, func(perm string) bool { return !strings.HasPrefix(perm, "!private:") }) {
+						return refuse("Sign in to your existing ServiceLater account and link this provider from your account page.")
+					}
+				}
 			case !errors.Is(err, pgx.ErrNoRows):
 				return err
 			case !p.CreateUsers:
@@ -341,8 +369,17 @@ func (m *Manager) Resolve(ctx context.Context, p Provider, c Claims) (uuid.UUID,
 		if u.DeactivatedAt.Valid {
 			return refuse("Your ServiceLater account has been deactivated.")
 		}
-		if err := q.LinkIdentity(ctx, dbgen.LinkIdentityParams{ProviderID: p.ID, Subject: c.Subject, UserID: userID, Email: c.Email}); err != nil {
+		if linkUser != nil && (!c.EmailVerified || !strings.EqualFold(u.Email, c.Email)) {
+			return refuse("The provider must verify the email address on your ServiceLater account.")
+		}
+		if _, err := q.LinkIdentity(ctx, dbgen.LinkIdentityParams{ProviderID: p.ID, Subject: c.Subject, UserID: userID, Email: c.Email}); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return refuse("This sign-in identity is already linked to another account.")
+			}
 			return err
+		}
+		if linkUser != nil {
+			return nil // linking preserves the current session and its group memberships
 		}
 		if p.GroupsClaim != "" {
 			return syncGroups(ctx, q, p.ID, userID, c.Groups)
