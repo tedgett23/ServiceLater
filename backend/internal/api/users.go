@@ -74,6 +74,8 @@ type userDetailDTO struct {
 	Fields map[string]any `json:"fields"`
 	// RefLabels are the names to show for its reference fields' values, by id.
 	RefLabels map[string]string `json:"ref_labels,omitempty"`
+	// MFA says they have two-step sign-in on (DELETE /users/{id}/mfa resets it).
+	MFA bool `json:"mfa"`
 }
 
 // GET /users/staff?type= (staff): everyone active who may be assigned a ticket of the type (records:update:<type>),
@@ -282,6 +284,9 @@ func (h *handlers) getUser(w http.ResponseWriter, r *http.Request) {
 		return err
 	}) {
 		return
+	}
+	if st, err := h.auth.MFAStatusOf(r.Context(), id); err == nil {
+		out.MFA = st.Enabled
 	}
 	writeJSON(w, http.StatusOK, out)
 }

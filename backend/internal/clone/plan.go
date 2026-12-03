@@ -37,6 +37,7 @@ var never = []string{
 	"snapshots", "snapshot_restores", "clone_profiles", "clone_packages", "clone_loads", "clone_keep_people",
 	"clone_pull_keys", "clone_pulls",
 	"settings", "secrets", "app_config", "sso_providers", "sso_group_maps", "user_identities", "query_keys", "api_keys",
+	"user_mfa", // sealed with the source's secrets key: people set two-step sign-in up again on the target
 	"workflow_schedules", "workflow_webhook_deliveries",
 	// An instance's own audit of what was deleted from it.
 	"record_deletions",

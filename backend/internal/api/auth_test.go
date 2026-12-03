@@ -17,6 +17,7 @@ import (
 	"github.com/servicelater/servicelater/backend/internal/dbtest"
 	"github.com/servicelater/servicelater/backend/internal/query"
 	"github.com/servicelater/servicelater/backend/internal/realtime"
+	"github.com/servicelater/servicelater/backend/internal/secrets"
 )
 
 func setup(t *testing.T) (http.Handler, *pgxpool.Pool) {
@@ -49,6 +50,7 @@ func build(t *testing.T, accessTTL time.Duration, hub *realtime.Hub) (http.Handl
 	tk, _ := auth.NewTokens("0123456789abcdef0123456789abcdef", accessTTL)
 	tk.Keys = &auth.APIKeys{Pool: pool}
 	svc := auth.NewService(pool, tk, time.Hour)
+	svc.Keys = testKeyring(t) // two-step sign-in secrets
 	if _, err := svc.Bootstrap(context.Background(), "admin@example.com", "Admin", "hunter2hunter2"); err != nil {
 		t.Fatal(err)
 	}
@@ -170,4 +172,14 @@ func TestDeletedUserLosesAccess(t *testing.T) {
 	if w := do(h, "GET", "/api/v1/auth/me", "", []*http.Cookie{access}); w.Code != 401 {
 		t.Errorf("me for deleted user: %d", w.Code)
 	}
+}
+
+// testKeyring is a fixed secrets key for the auth service's two-step sign-in secrets.
+func testKeyring(t *testing.T) *secrets.Keyring {
+	t.Helper()
+	k, err := secrets.NewKeyring([]byte("0123456789abcdef0123456789abcdef"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
 }

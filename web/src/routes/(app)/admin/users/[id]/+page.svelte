@@ -28,6 +28,10 @@
 	let addTo = $state('');
 	const joinable = $derived(groups.list.filter((g) => !person?.groups.some((m) => m.id === g.id)));
 	let confirmingDelete = $state(false);
+	let confirmingMFA = $state(false);
+	async function patchMFA() {
+		if (await act(() => api(`/api/v1/users/${page.params.id}/mfa`, { method: 'DELETE' }), 'Two-step sign-in reset')) confirmingMFA = false;
+	}
 
 	// Roles on top of the base role.
 	const manageRoles = $derived(can(data.user, P.rolesManage));
@@ -306,6 +310,25 @@
 			<p class="hint">At least 8 characters.{self ? '' : ' Setting it signs them out everywhere.'}</p>
 			<div><button class="btn" disabled={password.length < 8 || busy}>Set password</button></div>
 		</form>
+		{/if}
+
+		{#if !person.service_account}
+			<section class="block" aria-labelledby="mfa-h">
+				<h2 id="mfa-h">Two-step sign-in</h2>
+				{#if person.mfa}
+					<p class="hint">On. If {person.name} lost their authenticator and their recovery codes, reset it: they set it up again at their next sign-in where it is required.</p>
+					{#if confirmingMFA}
+						<div class="row">
+							<button class="btn reject" type="button" disabled={busy} onclick={() => patchMFA()}>Reset two-step sign-in</button>
+							<button class="btn" type="button" onclick={() => (confirmingMFA = false)}>Keep it</button>
+						</div>
+					{:else}
+						<div><button class="btn" type="button" onclick={() => (confirmingMFA = true)}>Reset</button></div>
+					{/if}
+				{:else}
+					<p class="hint">Off.</p>
+				{/if}
+			</section>
 		{/if}
 
 		{#if !self}

@@ -70,3 +70,29 @@ sync** from a claim.
 
 Not built yet: SAML; SCIM provisioning; showing a person's linked identities on their admin page; a CLI for keys;
 provider discovery by email domain.
+
+
+## Two-step sign-in (TOTP)
+
+Built 2026-12-03 for security review M5. Password sign-in can ask for a code from an authenticator app as well
+(RFC 6238: six digits, 30 seconds, SHA-1; one step of clock drift; a code works once). Single sign-on leaves this to
+the identity provider; API keys are not people signing in.
+
+- **Turning it on**: Account → Two-step sign-in: the current password, then scan the QR code (or type the key), then
+  a code. Ten one-time recovery codes are shown once (`xxxx-xxxx`; kept hashed); new ones need a code. Turning it off
+  needs the password and a code, and is refused while it is required.
+- **Requiring it**: Admin → Sign-in → Two-step sign-in: optional (default), required for admins (base role admin) or
+  for everyone (`sign_in.mfa`; changing it needs `roles:manage`). Someone required who has none sets it up as they
+  next sign in, before they get a session.
+- **Signing in**: a right password answers `202` with `{"mfa": "code"|"setup", "mfa_token"}` and no session; then
+  `POST /auth/mfa` (a code or a recovery code), or `POST /auth/mfa/setup` and `/auth/mfa/setup/confirm`. The token
+  lasts ten minutes and is signed with its own key (never an access token). Code attempts count against the sign-in
+  limit per person.
+- **Storage**: `user_mfa` (`00035_mfa`), owner-only like `user_credentials`; the secret is sealed with the server's
+  secrets key (`SL_SECRETS_KEY`; without it two-step sign-in cannot be set up). Clones leave it out (another
+  instance's key); snapshots keep it.
+- **Resetting**: an admin's `DELETE /users/{id}/mfa` (the person's page), under the same rule as passwords: only for
+  someone who may do no more than the caller, unless the caller holds `roles:manage`.
+- Code: `internal/auth/totp.go`, `internal/auth/mfa.go`, `internal/api/mfa.go`; web `AccountMFA.svelte`,
+  `MFASetupPanel.svelte`, `RecoveryCodes.svelte`, the login page. Tests: `internal/auth/totp_test.go`,
+  `internal/api/mfa_test.go`, e2e `mfa.spec.ts`.

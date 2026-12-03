@@ -1,4 +1,5 @@
 <script lang="ts">
+	import AccountMFA from '$lib/components/AccountMFA.svelte';
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
 	import { api } from '$lib/api';
@@ -158,6 +159,8 @@
 				</form>
 			</section>
 		{/if}
+		<AccountMFA />
+
 		<section aria-labelledby="look-h">
 			<h2 id="look-h">Appearance</h2>
 			<div class="themes" role="radiogroup" aria-labelledby="look-h">

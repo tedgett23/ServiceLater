@@ -20,7 +20,7 @@ func TestTheClientAddressTrustsOnlyNamedProxies(t *testing.T) {
 		{"172.18.0.5:5000", "garbage, 198.51.100.1", "198.51.100.1"},  // stops at the client, never reads further
 		{"[::ffff:172.18.0.5]:5000", "198.51.100.1", "198.51.100.1"},  // IPv4 in IPv6
 	} {
-		r := httptest.NewRequest("POST", "/api/v1/auth/login", nil)
+		r := httptest.NewRequestWithContext(t.Context(), "POST", "/api/v1/auth/login", nil)
 		r.RemoteAddr = c.remote
 		if c.xff != "" {
 			r.Header.Set("X-Forwarded-For", c.xff)

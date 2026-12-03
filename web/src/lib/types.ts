@@ -583,6 +583,8 @@ export interface PersonDetail extends Person {
 	description?: string;
 	/** The fields apps add to people, by name. */
 	fields?: Record<string, FieldValue>;
+	/** They have two-step sign-in on. */
+	mfa?: boolean;
 	/** Names for its reference fields' values, by id. */
 	ref_labels?: Record<string, string>;
 }

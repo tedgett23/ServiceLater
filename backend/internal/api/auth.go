@@ -22,7 +22,8 @@ import (
 const refreshPath = "/api/v1/auth"
 
 // POST /auth/login with {"email", "password"}: signs in. The session is in cookies (sl_access, short-lived, and
-// sl_refresh); the body is who signed in. Repeated failures from one address are rate limited.
+// sl_refresh); the body is who signed in. With two-step sign-in, a right password answers 202 with what comes next
+// (mfa.go) and no session yet. Attempts are rate limited per account and place, per place and per account.
 func (h *handlers) login(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Email    string `json:"email"`
@@ -32,6 +33,12 @@ func (h *handlers) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sess, err := h.auth.Login(r.Context(), req.Email, req.Password, signInClient(r))
+	var challenge *auth.MFAChallenge
+	if errors.As(err, &challenge) {
+		// The password was right; two-step sign-in comes next (mfa.go).
+		writeJSON(w, http.StatusAccepted, challengeOut(challenge))
+		return
+	}
 	if err != nil {
 		h.authError(w, err)
 		return

@@ -2,12 +2,21 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { ApiError } from '$lib/api';
-	import { session } from '$lib/session.svelte';
+	import { api } from '$lib/api';
+	import MFASetupPanel from '$lib/components/MFASetupPanel.svelte';
+	import RecoveryCodes from '$lib/components/RecoveryCodes.svelte';
+	import { session, type MFAChallenge, type MFASetup } from '$lib/session.svelte';
 
 	let email = $state('');
 	let password = $state('');
 	let busy = $state(false);
 	let error = $state('');
+
+	// Two-step sign-in, after a right password: a code, or setting an authenticator up, then its recovery codes.
+	let challenge = $state<MFAChallenge | null>(null);
+	let code = $state('');
+	let setup = $state<MFASetup | null>(null);
+	let recovery = $state<string[] | null>(null);
 
 	const expired = $derived(page.url.searchParams.has('expired'));
 	// Why a single sign-on attempt came back here, in the server's words.
@@ -40,12 +49,43 @@
 		return next;
 	}
 
+	async function submitCode(e: SubmitEvent) {
+		e.preventDefault();
+		if (!challenge) return;
+		busy = true;
+		error = '';
+		try {
+			if (challenge.mfa === 'setup') {
+				recovery = await session.confirmMFASetup(challenge.mfa_token, code);
+				return;
+			}
+			await session.completeMFA(challenge.mfa_token, code);
+			window.location.replace(destination());
+		} catch (err) {
+			if (err instanceof ApiError && err.status === 429) error = 'Too many tries. Wait a few minutes and try again.';
+			else if (err instanceof ApiError && err.status === 401) {
+				error = 'That took too long. Sign in again.';
+				challenge = null;
+				setup = null;
+			} else if (err instanceof ApiError) error = 'That code isn’t right, or was used already. Try the next one.';
+			else error = 'Can’t reach the server. Check your connection and try again.';
+		} finally {
+			busy = false;
+		}
+	}
+
 	async function submit(e: SubmitEvent) {
 		e.preventDefault();
 		busy = true;
 		error = '';
 		try {
-			await session.login(email, password);
+			const next = await session.login(email, password);
+			if (next) {
+				challenge = next;
+				code = '';
+				if (next.mfa === 'setup') setup = await api<MFASetup>('/api/v1/auth/mfa/setup', { method: 'POST', body: { mfa_token: next.mfa_token } });
+				return;
+			}
 			window.location.replace(destination());
 		} catch (err) {
 			if (err instanceof ApiError && err.status === 429) {
@@ -88,7 +128,32 @@
 			{/if}
 		{/if}
 
-		{#if passwordForm}
+		{#if recovery}
+			<div class="step">
+				<h2>Two-step sign-in is on</h2>
+				<RecoveryCodes codes={recovery} />
+				<button class="btn primary" type="button" onclick={() => window.location.replace(destination())}>Continue</button>
+			</div>
+		{:else if challenge}
+			<form class="step" onsubmit={submitCode} aria-label="Two-step sign-in">
+				{#if challenge.mfa === 'setup'}
+					<h2>Set up two-step sign-in</h2>
+					<p class="note">This workspace asks for a code from an authenticator app as well as your password.</p>
+					{#if setup}<MFASetupPanel {setup} />{/if}
+				{:else}
+					<h2>Enter your code</h2>
+					<p class="note">Open your authenticator app, or use one of your recovery codes.</p>
+				{/if}
+				<label class="field">
+					<span>Code</span>
+					<!-- svelte-ignore a11y_autofocus -->
+					<input name="code" autocomplete="one-time-code" inputmode={challenge.mfa === 'setup' ? 'numeric' : 'text'} required autofocus bind:value={code} />
+				</label>
+				{#if error}<p class="error" role="alert">{error}</p>{/if}
+				<button class="btn primary" disabled={busy}>{busy ? 'Checking…' : challenge.mfa === 'setup' ? 'Turn on and sign in' : 'Sign in'}</button>
+				<button class="link" type="button" onclick={() => ((challenge = null), (setup = null), (error = ''))}>Back</button>
+			</form>
+		{:else if passwordForm}
 		<form onsubmit={submit}>
 			{#if expired && !error}
 				<p class="note" role="status">Your session ended. Sign in to pick up where you left off.</p>
@@ -114,6 +179,14 @@
 </main>
 
 <style>
+	.step {
+		display: grid;
+		gap: 0.9rem;
+	}
+	.step h2 {
+		margin: 0;
+		font-size: 1.1rem;
+	}
 	main {
 		min-height: 100dvh;
 		display: grid;

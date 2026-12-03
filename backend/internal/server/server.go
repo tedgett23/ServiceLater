@@ -98,6 +98,7 @@ func Run(ctx context.Context, cfg config.Config) error {
 			deps.Tokens = tokens
 			deps.Signer = storage.NewSigner(cfg.JWTSecret)
 			deps.Auth = auth.NewService(pool, tokens, cfg.RefreshTTL)
+			deps.Auth.Keys = deps.Keys // seals two-step sign-in secrets
 			if cfg.BootstrapEmail != "" {
 				created, err := deps.Auth.Bootstrap(ctx, cfg.BootstrapEmail, cfg.BootstrapName, cfg.BootstrapPassword)
 				if err != nil {

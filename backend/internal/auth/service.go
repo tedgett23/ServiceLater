@@ -19,6 +19,7 @@ import (
 	"github.com/servicelater/servicelater/backend/internal/db"
 	"github.com/servicelater/servicelater/backend/internal/db/dbgen"
 	"github.com/servicelater/servicelater/backend/internal/ratelimit"
+	"github.com/servicelater/servicelater/backend/internal/secrets"
 )
 
 const (
@@ -60,6 +61,8 @@ type Service struct {
 	pool       *pgxpool.Pool
 	tokens     *Tokens
 	refreshTTL time.Duration
+	// Keys seals two-step sign-in secrets; without it two-step sign-in cannot be set up.
+	Keys *secrets.Keyring
 }
 
 func NewService(pool *pgxpool.Pool, tokens *Tokens, refreshTTL time.Duration) *Service {
@@ -150,6 +153,13 @@ func (s *Service) login(ctx context.Context, email, password, clientKey string, 
 			return err
 		}
 		if reauthenticate != uuid.Nil {
+			return nil
+		}
+		// A right password may not be enough: a code from their authenticator, or setting one up first.
+		if c, err := s.secondStep(ctx, q, u.ID, u.Role); err != nil {
+			return err
+		} else if c != nil {
+			failure = c
 			return nil
 		}
 		sess, err = s.issue(ctx, q, User{ID: u.ID, Email: u.Email, Name: u.Name, Role: u.Role}, uuid.New())

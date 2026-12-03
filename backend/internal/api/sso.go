@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/servicelater/servicelater/backend/internal/auth"
+	"github.com/servicelater/servicelater/backend/internal/authz"
 	"github.com/servicelater/servicelater/backend/internal/db"
 	"github.com/servicelater/servicelater/backend/internal/db/dbgen"
 	"github.com/servicelater/servicelater/backend/internal/secrets"
@@ -411,16 +413,13 @@ func (h *handlers) deleteSSOProvider(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// GET /settings/sign-in (settings:manage): who may sign in with a password.
+// GET /settings/sign-in (settings:manage): who may sign in with a password, and of whom two-step sign-in is required
+// (mfa: off, admins or everyone).
 func (h *handlers) getSignInSettings(w http.ResponseWriter, r *http.Request) {
-	out := map[string]string{"passwords": "everyone"}
+	var out map[string]string
 	if !h.tx(w, r, func(q *dbgen.Queries, _ auth.Principal) error {
-		rows, err := q.ListSettings(r.Context(), "sign_in.")
-		for _, s := range rows {
-			if s.Name == "sign_in.passwords" && string(s.Value) == `"admins"` {
-				out["passwords"] = "admins"
-			}
-		}
+		var err error
+		out, err = signInSettings(r.Context(), q)
 		return err
 	}) {
 		return
@@ -428,33 +427,74 @@ func (h *handlers) getSignInSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// PUT /settings/sign-in (settings:manage) with {"passwords": "everyone"|"admins"}: admins only sends everyone else to
-// single sign-on (admins keep a password, so a broken provider cannot lock everyone out). It needs a provider that is
-// switched on.
+func signInSettings(ctx context.Context, q *dbgen.Queries) (map[string]string, error) {
+	out := map[string]string{"passwords": "everyone", "mfa": auth.MFAOff}
+	rows, err := q.ListSettings(ctx, "sign_in.")
+	for _, s := range rows {
+		switch {
+		case s.Name == "sign_in.passwords" && string(s.Value) == `"admins"`:
+			out["passwords"] = "admins"
+		case s.Name == "sign_in.mfa":
+			if v := strings.Trim(string(s.Value), `"`); v == auth.MFAAdmins || v == auth.MFAEveryone {
+				out["mfa"] = v
+			}
+		}
+	}
+	return out, err
+}
+
+// PUT /settings/sign-in (settings:manage) with {"passwords"?: "everyone"|"admins", "mfa"?: "off"|"admins"|"everyone"}:
+// admins only sends everyone else to single sign-on (admins keep a password, so a broken provider cannot lock
+// everyone out); it needs a provider that is switched on. mfa says of whom two-step sign-in is required at password
+// sign-in (those without one set it up as they sign in); changing it also needs roles:manage.
 func (h *handlers) putSignInSettings(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Passwords string `json:"passwords"`
+		Passwords *string `json:"passwords" enum:"everyone,admins"`
+		MFA       *string `json:"mfa" enum:"off,admins,everyone"`
 	}
 	if !decode(w, r, &req) {
 		return
 	}
-	if req.Passwords != "everyone" && req.Passwords != "admins" {
+	switch {
+	case req.Passwords == nil && req.MFA == nil:
+		writeError(w, http.StatusUnprocessableEntity, "send passwords, mfa or both")
+		return
+	case req.Passwords != nil && *req.Passwords != "everyone" && *req.Passwords != "admins":
 		writeError(w, http.StatusUnprocessableEntity, `passwords must be "everyone" or "admins"`)
 		return
+	case req.MFA != nil && *req.MFA != auth.MFAOff && *req.MFA != auth.MFAAdmins && *req.MFA != auth.MFAEveryone:
+		writeError(w, http.StatusUnprocessableEntity, `mfa must be "off", "admins" or "everyone"`)
+		return
 	}
-	if !h.tx(w, r, func(q *dbgen.Queries, _ auth.Principal) error {
-		if req.Passwords == "admins" {
-			rows, err := q.ListSSOProviders(r.Context())
-			if err != nil {
+	var out map[string]string
+	if !h.tx(w, r, func(q *dbgen.Queries, p auth.Principal) error {
+		if req.Passwords != nil {
+			if *req.Passwords == "admins" {
+				rows, err := q.ListSSOProviders(r.Context())
+				if err != nil {
+					return err
+				}
+				if !slices.ContainsFunc(rows, func(p dbgen.SsoProvider) bool { return p.Enabled }) {
+					return invalid("switch a single sign-on provider on first, or nobody but admins could sign in")
+				}
+			}
+			if err := q.UpsertSetting(r.Context(), dbgen.UpsertSettingParams{Name: "sign_in.passwords", Value: []byte(`"` + *req.Passwords + `"`)}); err != nil {
 				return err
 			}
-			if !slices.ContainsFunc(rows, func(p dbgen.SsoProvider) bool { return p.Enabled }) {
-				return invalid("switch a single sign-on provider on first, or nobody but admins could sign in")
+		}
+		if req.MFA != nil {
+			if !p.Can(authz.RolesManage) {
+				return forbidden("changing who must use two-step sign-in needs the roles:manage permission")
+			}
+			if err := q.UpsertSetting(r.Context(), dbgen.UpsertSettingParams{Name: "sign_in.mfa", Value: []byte(`"` + *req.MFA + `"`)}); err != nil {
+				return err
 			}
 		}
-		return q.UpsertSetting(r.Context(), dbgen.UpsertSettingParams{Name: "sign_in.passwords", Value: []byte(`"` + req.Passwords + `"`)})
+		var err error
+		out, err = signInSettings(r.Context(), q)
+		return err
 	}) {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"passwords": req.Passwords})
+	writeJSON(w, http.StatusOK, out)
 }

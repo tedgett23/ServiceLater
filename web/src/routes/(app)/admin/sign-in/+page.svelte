@@ -4,6 +4,8 @@
 	import { groups } from '$lib/groups.svelte';
 	import { copyText } from '$lib/clipboard';
 	import { ui } from '$lib/ui.svelte';
+	import { session } from '$lib/session.svelte';
+	import { can, P } from '$lib/types';
 
 	/** A single sign-on provider as the API gives it. */
 	interface Provider {
@@ -23,6 +25,9 @@
 
 	let providers = $state<Provider[]>([]);
 	let passwords = $state<'everyone' | 'admins'>('everyone');
+	// Of whom two-step sign-in is required at password sign-in (changing it needs roles:manage).
+	let mfa = $state<'off' | 'admins' | 'everyone'>('off');
+	const canRequire = $derived(can(session.user, P.rolesManage));
 	let loadError = $state('');
 	let error = $state('');
 	let busy = $state(false);
@@ -34,7 +39,9 @@
 	async function load() {
 		try {
 			providers = (await api<{ items: Provider[] }>('/api/v1/sso-providers')).items;
-			passwords = (await api<{ passwords: 'everyone' | 'admins' }>('/api/v1/settings/sign-in')).passwords;
+			const signIn = await api<{ passwords: 'everyone' | 'admins'; mfa: 'off' | 'admins' | 'everyone' }>('/api/v1/settings/sign-in');
+			passwords = signIn.passwords;
+			mfa = signIn.mfa;
 			loadError = '';
 		} catch (e) {
 			loadError = e instanceof Error ? e.message : 'Could not load the sign-in settings';
@@ -110,6 +117,17 @@
 		try {
 			passwords = (await api<{ passwords: 'everyone' | 'admins' }>('/api/v1/settings/sign-in', { method: 'PUT', body: { passwords: value } })).passwords;
 			ui.announce = value === 'admins' ? 'Passwords are for admins only' : 'Everyone may use a password';
+		} catch (err) {
+			error = err instanceof Error ? err.message : 'That didn’t save';
+			await load();
+		}
+	}
+
+	async function setMFA(value: 'off' | 'admins' | 'everyone') {
+		error = '';
+		try {
+			mfa = (await api<{ mfa: 'off' | 'admins' | 'everyone' }>('/api/v1/settings/sign-in', { method: 'PUT', body: { mfa: value } })).mfa;
+			ui.announce = { off: 'Two-step sign-in is optional', admins: 'Admins must use two-step sign-in', everyone: 'Everyone must use two-step sign-in' }[value];
 		} catch (err) {
 			error = err instanceof Error ? err.message : 'That didn’t save';
 			await load();
@@ -262,6 +280,18 @@
 			Admins only; everyone else signs in with single sign-on
 		</label>
 		<p class="hint">Admins keep their passwords so a broken provider cannot lock everyone out.</p>
+	</section>
+
+	<section class="block" aria-labelledby="mfa-h">
+		<h2 id="mfa-h">Two-step sign-in</h2>
+		<p class="hint">A code from an authenticator app as well as a password. Anyone can turn it on for themselves on their account page; here you can require it. People who must use it and have not set it up do so as they next sign in. Single sign-on leaves this to the provider.</p>
+		{#each [['off', 'Optional for everyone'], ['admins', 'Required for admins'], ['everyone', 'Required for everyone']] as const as [value, label] (value)}
+			<label class="check">
+				<input type="radio" name="mfa" {value} checked={mfa === value} disabled={!canRequire} onchange={() => setMFA(value)} />
+				{label}
+			</label>
+		{/each}
+		{#if !canRequire}<p class="hint">Changing this needs the roles:manage permission.</p>{/if}
 	</section>
 </div>
 

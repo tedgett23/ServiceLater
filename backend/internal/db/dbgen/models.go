@@ -1029,6 +1029,17 @@ type UserIdentity struct {
 	LastSignInAt pgtype.Timestamptz `json:"last_sign_in_at"`
 }
 
+type UserMfa struct {
+	UserID     uuid.UUID          `json:"user_id"`
+	KeyID      string             `json:"key_id"`
+	Nonce      []byte             `json:"nonce"`
+	Ciphertext []byte             `json:"ciphertext"`
+	LastStep   int64              `json:"last_step"`
+	Recovery   []string           `json:"recovery"`
+	EnabledAt  pgtype.Timestamptz `json:"enabled_at"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
 type UserPhone struct {
 	UserID           uuid.UUID          `json:"user_id"`
 	Number           string             `json:"number"`
