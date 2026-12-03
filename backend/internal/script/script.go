@@ -52,7 +52,7 @@ const entry = "__script__"
 var predeclared = map[string]bool{
 	"record": true, "vars": true, "user": true, "now": true, "config": true,
 	"children": true, "get": true, "count": true, "update": true, "comment": true, "abort": true, "create": true,
-	"find_person": true, "find_group": true, "in_group": true,
+	"find_person": true, "find_group": true, "in_group": true, "row": true, "find_row": true, "share": true,
 	"json": true, "math": true, "time": true,
 }
 
@@ -418,12 +418,22 @@ type Comment struct {
 	Internal bool
 }
 
+// Share is a share() a script asked for: a record shared with a group (id or name) to read or work on, or no longer
+// shared (Access "").
+type Share struct {
+	Record string
+	Group  string
+	Access string
+}
+
 // Result is what a run asked for, in order, for the caller to apply.
 type Result struct {
 	// Creates are the records create() asked for, filed before Updates, which may name them by their Ref.
 	Creates  []Create
 	Updates  []Update
 	Comments []Comment
+	// Shares are applied after the comments.
+	Shares []Share
 	// Vars are a workflow step's new variables; Next the exit it took (empty: the step's next).
 	Vars    map[string]any
 	Next    string

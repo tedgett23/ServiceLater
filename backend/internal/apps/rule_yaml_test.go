@@ -35,6 +35,12 @@ func TestRuleYAMLRoundTrips(t *testing.T) {
 				scripts[d.ScriptFile.Name] = d.ScriptFile.Source
 			}
 		}
+		// Fields the app adds to another's record type, over its forms, as Bundle.Compile lays them.
+		for _, d := range c.Definitions {
+			if d.FieldSet != nil {
+				forms.addFieldSet(d.FieldSet)
+			}
+		}
 		for _, d := range c.Definitions {
 			if d.Rule == nil {
 				continue

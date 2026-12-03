@@ -1,0 +1,15 @@
+# A request is shared with its company's groups (managers to read, IT team to work on it), as the app. When its company
+# changes, the old company's groups lose it.
+kind: rule
+name: share-with-company-request
+record_type: request
+timing: async
+on: [create, update]
+when: >-
+  (has(record.fields.customers_company) ? record.fields.customers_company : "") !=
+  (has(record.fields.customers_shared_for) ? record.fields.customers_shared_for : "")
+run:
+  - action: script
+    script: |
+      load("sharing.star", "share_with_company")
+      share_with_company(record)

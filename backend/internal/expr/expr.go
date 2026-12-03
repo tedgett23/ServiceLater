@@ -380,6 +380,17 @@ type RecordReader interface {
 	Group(ctx context.Context, name string) (*Group, error)
 	// InGroup reports whether a person (by id) is a member of the group of that name.
 	InGroup(ctx context.Context, name, userID string) (bool, error)
+	// Row finds a row of an app's table by id, and FindRow by its name (any case); nil when there is none the reader
+	// may read (data:read:<table>).
+	Row(ctx context.Context, table, id string) (*Row, error)
+	FindRow(ctx context.Context, table, name string) (*Row, error)
+}
+
+// Row is a row of an app's table (docs/apps-platform.md §8.5) as a script's row() and find_row() give it.
+type Row struct {
+	ID     string         `cel:"id"`
+	Name   string         `cel:"name"`
+	Fields map[string]any `cel:"fields"`
 }
 
 // Group is a group as a script's find_group() gives it. Everyone signed in may read groups (a restricted group keeps

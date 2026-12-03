@@ -734,6 +734,10 @@
       "AppDetail": {
         "description": "An app with what it defines.",
         "properties": {
+          "always_installed": {
+            "description": "First-party apps are installed at every start and cannot be removed; the others (optional, installed from GET /apps/available) can.",
+            "type": "boolean"
+          },
           "author": {
             "type": "string"
           },
@@ -791,6 +795,7 @@
           }
         },
         "required": [
+          "always_installed",
           "author",
           "definitions",
           "dependencies",
@@ -1537,6 +1542,26 @@
             "type": "array"
           }
         },
+        "type": "object"
+      },
+      "AvailableApp": {
+        "description": "A first-party app that ships with ServiceLater but is not installed.",
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "description",
+          "name",
+          "version"
+        ],
         "type": "object"
       },
       "Backup": {
@@ -5280,6 +5305,10 @@
       "InstalledApp": {
         "description": "An installed app.",
         "properties": {
+          "always_installed": {
+            "description": "First-party apps are installed at every start and cannot be removed; the others (optional, installed from GET /apps/available) can.",
+            "type": "boolean"
+          },
           "author": {
             "type": "string"
           },
@@ -5331,6 +5360,7 @@
           }
         },
         "required": [
+          "always_installed",
           "author",
           "definitions",
           "dependencies",
@@ -5829,6 +5859,10 @@
       "Manifest": {
         "description": "An app's manifest as the definition editor reads it.",
         "properties": {
+          "always_installed": {
+            "description": "AlwaysInstalled: a first-party app installed at every start, which cannot be removed.",
+            "type": "boolean"
+          },
           "app": {
             "type": "string"
           },
@@ -5877,6 +5911,7 @@
           }
         },
         "required": [
+          "always_installed",
           "app",
           "definition",
           "edited",
@@ -12295,6 +12330,234 @@
           }
         ],
         "summary": "Create app",
+        "tags": [
+          "apps"
+        ],
+        "x-permissions": [
+          "apps:manage"
+        ]
+      }
+    },
+    "/api/v1/apps/available": {
+      "get": {
+        "description": "(apps:manage): the apps that come with ServiceLater and are not installed (customers, say): optional, installed from here, and then kept up to date with ServiceLater at every start.\n\nRequires the `apps:manage` permission.",
+        "operationId": "listAvailableApps",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "$ref": "#/components/schemas/AvailableApp"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List available apps",
+        "tags": [
+          "apps"
+        ],
+        "x-permissions": [
+          "apps:manage"
+        ]
+      }
+    },
+    "/api/v1/apps/available/{name}": {
+      "post": {
+        "description": "(apps:manage): install an app that comes with ServiceLater, with this instance's local layer. Its permissions are approved by shipping with ServiceLater; the plan installed is returned.\n\nRequires the `apps:manage` permission.",
+        "operationId": "installAvailableApp",
+        "parameters": [
+          {
+            "description": "The app's name, such as incident-management.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppPlan"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Install available app",
         "tags": [
           "apps"
         ],

@@ -110,7 +110,7 @@ func (h *handlers) appDetail(r *http.Request, name string) (appDetailDTO, error)
 	}
 	a := list[i]
 	out := appDetailDTO{installedAppDTO: installedAppDTO{Name: a.Name, Version: a.Version, Description: a.Description, Author: a.Author,
-		Definitions: a.Definitions, Local: a.Local, Permissions: a.Permissions, Dependencies: a.Dependencies, FirstParty: firstParty(a.Name),
+		Definitions: a.Definitions, Local: a.Local, Permissions: a.Permissions, Dependencies: a.Dependencies, FirstParty: firstParty(a.Name), AlwaysInstalled: firstParty(a.Name) && apps.AlwaysInstalled(a.Name),
 		InstalledBy: a.InstalledBy, InstalledAt: a.InstalledAt, UpdatedAt: a.UpdatedAt}, Definitions: []appDefinitionDTO{}}
 	if out.Permissions == nil {
 		out.Permissions = []string{}
@@ -143,8 +143,10 @@ type manifestDTO struct {
 	Edited  bool `json:"edited"`
 	Shipped bool `json:"shipped"`
 	// FirstParty manifests come with ServiceLater and are read here, never changed.
-	FirstParty bool       `json:"first_party"`
-	UpdatedAt  *time.Time `json:"edited_at,omitempty"`
+	FirstParty bool `json:"first_party"`
+	// AlwaysInstalled: a first-party app installed at every start, which cannot be removed.
+	AlwaysInstalled bool       `json:"always_installed"`
+	UpdatedAt       *time.Time `json:"edited_at,omitempty"`
 }
 
 // storedApp is an installed app as it would be installed again: its own files, this instance's local files and its
@@ -189,7 +191,7 @@ func (h *handlers) manifestNow(r *http.Request, name string) (manifestDTO, error
 	}
 	data, err := apps.ManifestYAML(m)
 	return manifestDTO{Kind: "app", App: name, Name: name, Label: name, Definition: m, YAML: string(data), Path: "app.yaml", Shipped: true,
-		FirstParty: firstParty(name)}, err
+		FirstParty: firstParty(name), AlwaysInstalled: firstParty(name) && apps.AlwaysInstalled(name)}, err
 }
 
 // manifestFrom is the app.yaml a save or check sends, for the app named name (it cannot be renamed).

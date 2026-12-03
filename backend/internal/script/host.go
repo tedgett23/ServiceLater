@@ -39,6 +39,9 @@ func (h *host) predeclared() starlark.StringDict {
 		"find_person": starlark.NewBuiltin("find_person", h.findPerson),
 		"find_group":  starlark.NewBuiltin("find_group", h.findGroup),
 		"in_group":    starlark.NewBuiltin("in_group", h.inGroup),
+		"row":         starlark.NewBuiltin("row", h.row),
+		"find_row":    starlark.NewBuiltin("find_row", h.findRow),
+		"share":       starlark.NewBuiltin("share", h.share),
 		"update":      starlark.NewBuiltin("update", h.update),
 		"create":      starlark.NewBuiltin("create", h.create),
 		"comment":     starlark.NewBuiltin("comment", h.comment),
@@ -282,7 +285,9 @@ func (h *host) recordID(v starlark.Value) (string, error) {
 
 func (h *host) own(id string) bool { return h.env.Record != nil && id == h.env.Record.ID }
 
-func (h *host) effects() int { return len(h.res.Creates) + len(h.res.Updates) + len(h.res.Comments) }
+func (h *host) effects() int {
+	return len(h.res.Creates) + len(h.res.Updates) + len(h.res.Comments) + len(h.res.Shares)
+}
 
 // children(record, open=False): the records under one, as the script's runner may see them.
 func (h *host) children(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
@@ -591,6 +596,78 @@ func (h *host) comment(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tu
 		return nil, fmt.Errorf("a script may make at most %d changes", maxEffects)
 	}
 	h.res.Comments = append(h.res.Comments, Comment{Record: id, Body: text, Internal: internal})
+	return starlark.None, nil
+}
+
+// row(table, id): a row of an app's table as a struct of id, name and fields (a dict), or None when there is none
+// the runner may read (data:read:<table>). find_row(table, name) finds one by its name, any case.
+func (h *host) row(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var table, id string
+	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "table", &table, "id", &id); err != nil {
+		return nil, err
+	}
+	return h.rowValue(b.Name(), func() (*expr.Row, error) { return h.env.Reader.Row(h.ctx, table, id) })
+}
+
+func (h *host) findRow(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var table, name string
+	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "table", &table, "name", &name); err != nil {
+		return nil, err
+	}
+	return h.rowValue(b.Name(), func() (*expr.Row, error) { return h.env.Reader.FindRow(h.ctx, table, name) })
+}
+
+func (h *host) rowValue(name string, read func() (*expr.Row, error)) (starlark.Value, error) {
+	if h.env.Reader == nil {
+		return nil, fmt.Errorf("%s() is not available here", name)
+	}
+	r, err := read()
+	if err != nil {
+		h.err = err
+		return nil, err
+	}
+	if r == nil {
+		return starlark.None, nil
+	}
+	return structOf(reflect.ValueOf(*r)), nil
+}
+
+// share(record, group, access="read"): share a record with a group (its id or name), to "read" or "work" on, or
+// with access=None stop sharing it (docs/apps-platform.md §9.9). Applied after the run, like update() and comment();
+// the runner must hold records:update for the record's type. Not in before rules: the record may not exist yet.
+func (h *host) share(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var rec starlark.Value
+	var group string
+	var access starlark.Value = starlark.String("read")
+	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "record", &rec, "group", &group, "access?", &access); err != nil {
+		return nil, err
+	}
+	how := ""
+	switch a := access.(type) {
+	case starlark.NoneType:
+	case starlark.String:
+		how = string(a)
+		if how != "read" && how != "work" {
+			return nil, fmt.Errorf("share(): access must be \"read\", \"work\" or None (stop sharing), got %q", how)
+		}
+	default:
+		return nil, fmt.Errorf("share(): access must be \"read\", \"work\" or None, got %s", access.Type())
+	}
+	id, err := h.recordID(rec)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case h.own(id) && !h.env.Allow.Comments:
+		return nil, fmt.Errorf("share() is not available here")
+	case !h.own(id) && !h.env.Allow.Others:
+		return nil, fmt.Errorf("share() can only share the record this runs for here")
+	case strings.TrimSpace(group) == "":
+		return nil, fmt.Errorf("share(): name the group, by its id or name")
+	case h.effects() >= maxEffects:
+		return nil, fmt.Errorf("a script may make at most %d changes", maxEffects)
+	}
+	h.res.Shares = append(h.res.Shares, Share{Record: id, Group: group, Access: how})
 	return starlark.None, nil
 }
 

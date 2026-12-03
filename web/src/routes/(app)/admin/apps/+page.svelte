@@ -19,6 +19,7 @@
 		permissions: string[];
 		dependencies: { name: string; constraint: string }[];
 		first_party: boolean;
+		always_installed?: boolean;
 		installed_by: string;
 		installed_at: string;
 		updated_at: string;
@@ -39,6 +40,8 @@
 	};
 
 	let installed = $state<App[] | null>(null);
+	// Apps that come with ServiceLater but are optional and not installed (customers, say).
+	let available = $state<{ name: string; version: string; description: string }[]>([]);
 	let error = $state('');
 	let problems = $state<string[]>([]);
 	let busy = $state(false);
@@ -77,6 +80,7 @@
 	async function load() {
 		try {
 			installed = (await api<{ items: App[] }>('/api/v1/apps')).items;
+			available = (await api<{ items: typeof available }>('/api/v1/apps/available')).items;
 		} catch (e) {
 			error = e instanceof Error ? e.message : 'Could not load the apps';
 		}
@@ -128,6 +132,21 @@
 			ui.announce = done.from_version ? `${done.app} updated to ${done.to_version}` : `${done.app} ${done.to_version} installed`;
 			plan = null;
 			file = null;
+			await load();
+		} catch (err) {
+			fail(err, 'The app was not installed');
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function installAvailable(name: string) {
+		busy = true;
+		error = '';
+		problems = [];
+		try {
+			const done = await api<Plan>(`/api/v1/apps/available/${encodeURIComponent(name)}`, { method: 'POST' });
+			ui.announce = `${done.app} ${done.to_version} installed`;
 			await load();
 		} catch (err) {
 			fail(err, 'The app was not installed');
@@ -266,13 +285,13 @@
 							<span>{a.definitions} definitions</span>
 							{#if a.author}<span>by {a.author}</span>{/if}
 							{#if a.dependencies.length}<span>needs {a.dependencies.map((d) => `${d.name} ${d.constraint}`).join(', ')}</span>{/if}
-							<span>{a.first_party ? 'installed at start' : `installed by ${a.installed_by || 'someone'}`}, {when(a.updated_at)}</span>
+							<span>{a.always_installed ? 'installed at start' : `installed by ${a.installed_by || 'someone'}`}, {when(a.updated_at)}</span>
 						</div>
 						{#if a.permissions.length}
 							<div class="perms">{#each a.permissions as perm (perm)}<code class="perm">{perm}</code>{/each}</div>
 						{/if}
-						{#if !a.first_party}
-							<AppAccess app={a.name} />
+						{#if !a.first_party}<AppAccess app={a.name} />{/if}
+						{#if !a.always_installed}
 							{#if removing === a.name}
 								<form
 									class="remove"
@@ -314,6 +333,27 @@
 			</ul>
 		{/if}
 	</section>
+
+	{#if available.length}
+		<section aria-labelledby="available-h">
+			<h2 id="available-h">Available from ServiceLater</h2>
+			<p class="desc">Optional apps that come with ServiceLater. Once installed, each is kept up to date with ServiceLater.</p>
+			<ul class="apps">
+				{#each available as a (a.name)}
+					<li>
+						<div class="what">
+							<strong class="name">{a.name}</strong>
+							<span class="version">{a.version}</span>
+						</div>
+						{#if a.description}<p class="desc">{a.description}</p>{/if}
+						<div class="row-actions">
+							<button class="btn primary" type="button" disabled={busy} aria-label="Install {a.name}" onclick={() => installAvailable(a.name)}>Install</button>
+						</div>
+					</li>
+				{/each}
+			</ul>
+		</section>
+	{/if}
 
 	<section aria-labelledby="dev-h">
 		<h2 id="dev-h">Developing an app</h2>

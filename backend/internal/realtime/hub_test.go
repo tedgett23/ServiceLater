@@ -1,9 +1,11 @@
 package realtime
 
 import (
+	"context"
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/servicelater/servicelater/backend/internal/authz"
 )
@@ -47,5 +49,17 @@ func TestVisibleTo(t *testing.T) {
 	changes := &client{userID: me, perms: authz.Set{"records:read:change"}}
 	if !visibleTo(changes, "change", other) || visibleTo(changes, "incident", other) {
 		t.Error("records:read:change sees changes, and only changes")
+	}
+}
+
+func TestQueuedUpdateAfterDeletionHasNoAudience(t *testing.T) {
+	h := NewHub()
+	h.Audience = func(context.Context, uuid.UUID) (Audience, error) { return Audience{}, pgx.ErrNoRows }
+	requester := uuid.New()
+	allow := h.recordAudience(uuid.New(), "incident", requester)
+	for _, c := range []*client{{userID: requester}, {userID: uuid.New(), perms: authz.Set{"records:read:*"}}} {
+		if allow(c) {
+			t.Error("received an ordinary update for a deleted record")
+		}
 	}
 }

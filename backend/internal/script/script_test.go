@@ -50,6 +50,15 @@ func (f fakeReader) Group(_ context.Context, name string) (*expr.Group, error) {
 	return nil, nil
 }
 
+func (f fakeReader) Row(context.Context, string, string) (*expr.Row, error) { return nil, nil }
+
+func (f fakeReader) FindRow(_ context.Context, table, name string) (*expr.Row, error) {
+	if table == "companies" && strings.EqualFold(name, "Acme") {
+		return &expr.Row{ID: "row-1", Name: "Acme", Fields: map[string]any{"it_group": "g-1"}}, nil
+	}
+	return nil, nil
+}
+
 func (f fakeReader) InGroup(_ context.Context, name, userID string) (bool, error) {
 	return strings.EqualFold(name, "Service Desk") && userID == "u1", nil
 }
@@ -338,5 +347,41 @@ return {"vars": {"status": req.status, "ref": req.reference, "when": str(req.upd
 	// A rule's script may not file records.
 	if _, err := run(t, `create("incident", "x")`, script.Env{Allow: script.Allow{Others: true}}); err == nil || !strings.Contains(err.Error(), "only available in a workflow") {
 		t.Errorf("create() in a rule: %v", err)
+	}
+}
+
+// row() and find_row() read an app's table; share() asks for a record to be shared with a group, applied by the
+// caller after the run, and only where comments may be made (never in a before rule).
+func TestScriptsReadRowsAndShare(t *testing.T) {
+	rec := &expr.Record{ID: "r1", Reference: "INC1"}
+	env := script.Env{Reader: fakeReader{}, Record: rec, Limits: script.RunLimits, Allow: script.Allow{Own: true, Comments: true}}
+	res, err := run(t, `
+c = find_row("companies", "acme")
+if c:
+    share(record, c.fields["it_group"], access="work")
+    share(record, "Acme managers")
+    share(record, "Old group", access=None)
+return {"vars": {"name": c.name, "none": find_row("companies", "Globex") == None, "row": row("companies", "x") == None}}`, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []script.Share{{Record: "r1", Group: "g-1", Access: "work"}, {Record: "r1", Group: "Acme managers", Access: "read"}, {Record: "r1", Group: "Old group"}}
+	if !reflect.DeepEqual(res.Shares, want) {
+		t.Errorf("shares: %#v", res.Shares)
+	}
+	if res.Vars["name"] != "Acme" || res.Vars["none"] != true || res.Vars["row"] != true {
+		t.Errorf("vars: %#v", res.Vars)
+	}
+	for src, wantErr := range map[string]string{
+		`share(record, "g", access="admin")`: `access must be "read", "work" or None`,
+		`share(record, "")`:                  "name the group",
+	} {
+		if _, err := run(t, src, env); err == nil || !strings.Contains(err.Error(), wantErr) {
+			t.Errorf("%s: want %q, got %v", src, wantErr, err)
+		}
+	}
+	before := script.Env{Reader: fakeReader{}, Record: rec, Limits: script.BeforeLimits, Allow: script.Allow{Own: true, Abort: true}}
+	if _, err := run(t, `share(record, "g")`, before); err == nil || !strings.Contains(err.Error(), "not available here") {
+		t.Errorf("share() in a before rule: %v", err)
 	}
 }

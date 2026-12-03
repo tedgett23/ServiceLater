@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"os"
 	"sort"
 	"strings"
 
@@ -34,6 +35,34 @@ func BundledNames() ([]string, error) {
 	}
 	sort.Strings(names)
 	return names, nil
+}
+
+// StartupApps are the first-party apps to install or upgrade at startup: the selection (SL_BUNDLED_APPS), and every
+// other app embedded in the binary that is installed already (an optional one, such as customers, installed from
+// Admin -> Apps), so each upgrades with the binary.
+func StartupApps(ctx context.Context, pool *pgxpool.Pool, selection []string) ([]string, error) {
+	all, err := BundledNames()
+	if err != nil {
+		return nil, err
+	}
+	installed, err := List(ctx, pool)
+	if err != nil {
+		return nil, err
+	}
+	out := append([]string(nil), selection...)
+	for _, a := range installed {
+		if contains(all, a.Name) && !contains(out, a.Name) {
+			out = append(out, a.Name)
+		}
+	}
+	return out, nil
+}
+
+// AlwaysInstalled reports whether a first-party app is installed at every start (in the SL_BUNDLED_APPS selection),
+// so removing it would not last.
+func AlwaysInstalled(name string) bool {
+	sel, err := BundledSelection(os.Getenv("SL_BUNDLED_APPS"))
+	return err == nil && contains(sel, name)
 }
 
 // LoadBundled reads an app embedded in the binary. It has only the shipped layer; the operator's local layer is

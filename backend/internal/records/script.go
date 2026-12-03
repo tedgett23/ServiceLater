@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/servicelater/servicelater/backend/internal/authz"
 	"github.com/servicelater/servicelater/backend/internal/db/dbgen"
 	"github.com/servicelater/servicelater/backend/internal/expr"
 	"github.com/servicelater/servicelater/backend/internal/ruleruns"
@@ -92,6 +93,36 @@ func (r scriptReader) InGroup(ctx context.Context, name, userID string) (bool, e
 		return false, nil
 	}
 	return r.q.IsMemberOfGroupNamed(ctx, dbgen.IsMemberOfGroupNamedParams{Name: strings.TrimSpace(name), UserID: id})
+}
+
+func (r scriptReader) Row(ctx context.Context, table, id string) (*expr.Row, error) {
+	rid, err := uuid.Parse(strings.TrimSpace(id))
+	if err != nil {
+		return nil, nil
+	}
+	row, err := r.q.GetRow(ctx, dbgen.GetRowParams{TableName: table, ID: rid})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &expr.Row{ID: row.ID.String(), Name: row.Display, Fields: DecodeFields(row.Fields)}, nil
+}
+
+func (r scriptReader) FindRow(ctx context.Context, table, name string) (*expr.Row, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil, nil
+	}
+	row, err := r.q.GetRowByDisplay(ctx, dbgen.GetRowByDisplayParams{TableName: table, Display: name})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &expr.Row{ID: row.ID.String(), Name: row.Display, Fields: DecodeFields(row.Fields)}, nil
 }
 
 func (r scriptReader) Get(ctx context.Context, ref string) (*expr.Record, error) {
@@ -265,7 +296,50 @@ func (s *Service) ApplyScript(ctx context.Context, q *dbgen.Queries, a Actor, ca
 			return &ScriptError{Reference: c.Record, Err: err}
 		}
 	}
+	for _, sh := range res.Shares {
+		id, err := idOf(sh.Record)
+		if err != nil {
+			return err
+		}
+		if err := s.Share(ctx, q, a, id, sh.Group, sh.Access); err != nil {
+			return &ScriptError{Reference: sh.Record, Err: err}
+		}
+	}
 	return nil
+}
+
+// Share shares a record with a group (by id or name, any case), to read or to work on, or changes how; access ""
+// stops sharing it (docs/apps-platform.md §9.9). The actor must hold records:update for the record's type.
+func (s *Service) Share(ctx context.Context, q *dbgen.Queries, a Actor, task uuid.UUID, group, access string) error {
+	t, err := q.GetTask(ctx, task)
+	if err != nil {
+		return err
+	}
+	if !a.CanRecord(authz.Update, t.Type) {
+		return needs("sharing "+t.Type+" records", t.Type, authz.Update)
+	}
+	gid, err := uuid.Parse(strings.TrimSpace(group))
+	if err != nil {
+		g, err := q.GetGroupByName(ctx, strings.TrimSpace(group))
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Invalid(fmt.Sprintf("there is no group %q", group))
+		} else if err != nil {
+			return err
+		}
+		gid = g.ID
+	} else if _, err := q.GetGroup(ctx, gid); errors.Is(err, pgx.ErrNoRows) {
+		return Invalid("there is no group with that id")
+	} else if err != nil {
+		return err
+	}
+	switch access {
+	case "":
+		_, err = q.UnshareTask(ctx, dbgen.UnshareTaskParams{TaskID: task, GroupID: gid})
+		return err
+	case "read", "work":
+		return q.ShareTask(ctx, dbgen.ShareTaskParams{TaskID: task, GroupID: gid, Access: access})
+	}
+	return Invalid("access must be read or work")
 }
 
 func scriptComment(ctx context.Context, q *dbgen.Queries, a Actor, task uuid.UUID, body string, internal bool) error {

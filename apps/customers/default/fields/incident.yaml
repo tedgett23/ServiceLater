@@ -1,0 +1,15 @@
+# The company the record belongs to: its requester's, unless someone sets another.
+kind: fields
+record_type: incident
+section: Customer
+fields:
+  customers_company:
+    type: reference
+    to: "table:companies"
+    label: Company
+  # Which company the record was last shared for, so changing its company moves the sharing (not shown).
+  customers_shared_for:
+    type: text
+    label: Shared for
+    visible_when: "false"
+    history: false

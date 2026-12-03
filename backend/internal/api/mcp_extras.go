@@ -221,7 +221,9 @@ const automationGuide = "# Writing ServiceLater automation\n\n" +
 	"the active person with that address, any case, or None; None too without users:read, which an app's manifest must " +
 	"list for its workflows and async rules), `find_group(name)` (id, name, restricted, or None; any case) and " +
 	"`in_group(name, user_id)` (check it before setting an assignee with an assignment group: the assignee must be in " +
-	"it). The record being saved is `record`. Scripts cannot reach the network, " +
+	"it), `row(table, id)` and `find_row(table, name)` (a row of an app's table: id, name, fields dict, or None; needs " +
+	"data:read:<table>) and `share(record, group, access=\"read\")` (share with a group by id or name, \"read\" or " +
+	"\"work\", None to stop; needs records:update:<type>; not in before rules). The record being saved is `record`. Scripts cannot reach the network, " +
 	"files or the database directly. A new or changed script needs scripts:edit.\n\n" +
 	"A workflow's script step may also `create(type, title, description=\"\", fields={}, created_at=None, parent=None, " +
 	"assignment_group=None, assignee_id=None)`: " +

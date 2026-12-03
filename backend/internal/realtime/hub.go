@@ -102,8 +102,8 @@ type Hub struct {
 	MaxPerUser int
 	Limit      func() int
 	// Audience says whether a record is routed to a restricted group and, if so, who besides those holding
-	// restricted:read may hear about it (the group's members and the assignee). Nil treats every record as
-	// unrestricted (tests that do not need it).
+	// restricted:read may hear about it (the group's members and the assignee). Without a lookup every ordinary hint is
+	// restricted to its requester.
 	Audience func(ctx context.Context, taskID uuid.UUID) (Audience, error)
 
 	mu      sync.Mutex
@@ -235,23 +235,24 @@ type Audience struct {
 // members, its assignee and those who hold restricted:read; members of the groups it is shared with always hear. If
 // the audience cannot be looked up, only the requester hears.
 func (h *Hub) recordAudience(taskID uuid.UUID, recordType string, requester uuid.UUID) func(*client) bool {
-	base := func(c *client) bool { return visibleTo(c, recordType, requester) }
+	onlyRequester := func(c *client) bool { return c.userID == requester }
 	if h.Audience == nil {
-		return base
+		return onlyRequester
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	a, err := h.Audience(ctx, taskID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// Deleted before a queued update was handled. The delete event has its own audience.
+		return func(*client) bool { return false }
+	}
 	if err != nil {
 		slog.Error("realtime: cannot tell who may hear about a record; telling only its requester", "record", taskID, "err", err)
-		return func(c *client) bool { return c.userID == requester }
-	}
-	if !a.Restricted {
-		return func(c *client) bool { return base(c) || a.Shared[c.userID] }
+		return onlyRequester
 	}
 	return func(c *client) bool {
 		return c.userID == requester || a.Shared[c.userID] ||
-			(c.perms.CanRecord(authz.Read, recordType) && (a.Allowed[c.userID] || c.perms.Has(authz.RestrictedRead)))
+			(c.perms.CanRecord(authz.Read, recordType) && (!a.Restricted || a.Allowed[c.userID] || c.perms.Has(authz.RestrictedRead)))
 	}
 }
 
@@ -343,9 +344,6 @@ func AudienceFrom(pool *pgxpool.Pool) func(context.Context, uuid.UUID) (Audience
 		var out Audience
 		err := db.WithSystem(ctx, pool, func(tx pgx.Tx) error {
 			row, err := dbgen.New(tx).TaskAudience(ctx, taskID)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return nil // gone (deleted): nothing to hide
-			}
 			if err != nil {
 				return err
 			}

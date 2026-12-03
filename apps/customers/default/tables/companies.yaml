@@ -1,0 +1,30 @@
+# The customer companies. Readable by agents (data:read:*); admins add and change them (data:write:*).
+kind: table
+name: companies
+label: Company
+plural: Companies
+description: "Customer companies: who their records are shared with."
+display: name
+fields:
+  name:
+    type: text
+    label: Name
+    max_length: 200
+  domains:
+    type: text
+    label: Email domains
+    help: "The domains its people's addresses use, separated by commas (example.com, example.co.uk)."
+    max_length: 500
+  managers_group:
+    type: reference
+    to: group
+    label: Managers
+    help: Members can read every record of the company and comment on it.
+  it_group:
+    type: reference
+    to: group
+    label: IT team
+    help: Members can work on the company's records, as an agent would, for those records only.
+  notes:
+    type: textarea
+    label: Notes

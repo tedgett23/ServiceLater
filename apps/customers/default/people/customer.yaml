@@ -1,0 +1,8 @@
+# Each person's company: a new record they file takes it.
+kind: person_fields
+section: Customer
+fields:
+  customers_company:
+    type: reference
+    to: "table:companies"
+    label: Company

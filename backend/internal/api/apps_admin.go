@@ -35,10 +35,13 @@ type installedAppDTO struct {
 	Dependencies []apps.Dependency `json:"dependencies"`
 	// FirstParty apps ship with ServiceLater and are installed at every start: they are updated by upgrading
 	// ServiceLater, never from here.
-	FirstParty  bool      `json:"first_party"`
-	InstalledBy string    `json:"installed_by"`
-	InstalledAt time.Time `json:"installed_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	FirstParty bool `json:"first_party"`
+	// AlwaysInstalled first-party apps are installed at every start and cannot be removed; the others (optional,
+	// installed from GET /apps/available) can.
+	AlwaysInstalled bool      `json:"always_installed"`
+	InstalledBy     string    `json:"installed_by"`
+	InstalledAt     time.Time `json:"installed_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
 }
 
 // appPlanDTO is what installing an app does, or did.
@@ -102,7 +105,7 @@ func (h *handlers) listInstalledApps(w http.ResponseWriter, r *http.Request) {
 	out := make([]installedAppDTO, 0, len(list))
 	for _, a := range list {
 		d := installedAppDTO{Name: a.Name, Version: a.Version, Description: a.Description, Author: a.Author, Definitions: a.Definitions,
-			Local: a.Local, Permissions: a.Permissions, Dependencies: a.Dependencies, FirstParty: firstParty(a.Name),
+			Local: a.Local, Permissions: a.Permissions, Dependencies: a.Dependencies, FirstParty: firstParty(a.Name), AlwaysInstalled: firstParty(a.Name) && apps.AlwaysInstalled(a.Name),
 			InstalledBy: a.InstalledBy, InstalledAt: a.InstalledAt, UpdatedAt: a.UpdatedAt}
 		if d.Permissions == nil {
 			d.Permissions = []string{}
@@ -256,7 +259,7 @@ func (h *handlers) uninstallApp(w http.ResponseWriter, r *http.Request) {
 	case !slices.ContainsFunc(h.apps.Apps(), func(a apps.Installed) bool { return a.Name == name }):
 		writeError(w, http.StatusNotFound, "not found")
 		return
-	case firstParty(name):
+	case firstParty(name) && apps.AlwaysInstalled(name):
 		writeError(w, http.StatusConflict, name+" comes with ServiceLater and is installed again at every start, so it cannot be removed here")
 		return
 	case r.URL.Query().Get("confirm") != name:
@@ -273,4 +276,62 @@ func (h *handlers) uninstallApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// availableAppDTO is a first-party app that ships with ServiceLater but is not installed.
+type availableAppDTO struct {
+	Name        string `json:"name"`
+	Version     string `json:"version"`
+	Description string `json:"description"`
+}
+
+// GET /apps/available (apps:manage): the apps that come with ServiceLater and are not installed (customers, say):
+// optional, installed from here, and then kept up to date with ServiceLater at every start.
+func (h *handlers) listAvailableApps(w http.ResponseWriter, r *http.Request) {
+	names, err := apps.BundledNames()
+	if err != nil {
+		writeDBError(w, err)
+		return
+	}
+	out := []availableAppDTO{}
+	for _, name := range names {
+		if slices.ContainsFunc(h.apps.Apps(), func(a apps.Installed) bool { return a.Name == name }) {
+			continue
+		}
+		b, err := apps.LoadBundled(name)
+		if err != nil {
+			continue
+		}
+		m, err := apps.ParseManifestYAML(b.Files["app.yaml"])
+		if err != nil {
+			continue
+		}
+		out = append(out, availableAppDTO{Name: m.Name, Version: m.Version, Description: m.Description})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": out})
+}
+
+// POST /apps/available/{name} (apps:manage): install an app that comes with ServiceLater, with this instance's local
+// layer. Its permissions are approved by shipping with ServiceLater; the plan installed is returned.
+func (h *handlers) installAvailableApp(w http.ResponseWriter, r *http.Request) {
+	name := chi.URLParam(r, "name")
+	if !firstParty(name) {
+		writeError(w, http.StatusNotFound, "no app of that name comes with ServiceLater: see GET /apps/available")
+		return
+	}
+	res := apps.SyncBundled(r.Context(), h.pool, []string{name}, apps.LocalRoot())
+	if len(res) != 1 {
+		writeError(w, http.StatusInternalServerError, "the app was not installed")
+		return
+	}
+	if res[0].Err != nil {
+		writeError(w, http.StatusUnprocessableEntity, res[0].Err.Error())
+		return
+	}
+	h.perms.Forget()
+	if err := h.apps.Load(r.Context()); err != nil {
+		writeDBError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toAppPlan(res[0].Plan))
 }

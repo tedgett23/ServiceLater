@@ -238,6 +238,8 @@ func NewRouter(d Deps) http.Handler {
 				r.Post("/", h.createApp)
 				r.Post("/plan", h.planApp)
 				r.Post("/install", h.installApp)
+				r.Get("/available", h.listAvailableApps)
+				r.Post("/available/{name}", h.installAvailableApp)
 				r.Post("/manifest/convert", h.convertManifest)
 				r.Get("/{name}", h.getApp)
 				r.Delete("/{name}", h.uninstallApp)

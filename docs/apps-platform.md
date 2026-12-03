@@ -911,7 +911,12 @@ to looping and record editing**; HTTP is the dedicated `http.request` step, neve
   `find_group(name)` gives the group of that name, **whatever its case** (names are unique that way), as `id`, `name`
   and `restricted`, or `None`; everyone may read groups, so it needs no permission. `in_group(name, user_id)` says
   whether the person is a member, which a script checks before setting an assignee with an assignment group (the
-  assignee must be in it). Not `group()`: that is the expressions' list of members. `update(record, {...}, comment=None, at=None)` (a `"status"` in the fields moves it through
+  assignee must be in it). Not `group()`: that is the expressions' list of members. Tables and sharing (built
+  2026-12-03): `row(table, id)` and `find_row(table, name)` give a row of an app's table (§8.5) as `id`, `name` and
+  `fields` (a dict), or `None` (none, or whoever the script runs as lacks `data:read:<table>`); `share(record, group,
+  access="read")` shares a record with a group (its id or name) to `"read"` or `"work"` on, or with `access=None` stops
+  sharing it (§9.9), queued like `update()` and applied after the comments; whoever it runs as needs
+  `records:update:<type>`. Not in before rules (the record may not exist yet). The customers app uses them. `update(record, {...}, comment=None, at=None)` (a `"status"` in the fields moves it through
   its lifecycle; `at="2026-03-02T09:00:00Z"` says when the change happened, for an app holding
   `records:backdate:<type>`, under the rules in §7.8 "Importing history"; not in before rules), `comment(record, text, internal=False)` and `abort(message)` only queue: the caller makes the
   changes through `records.Service` (`ApplyScript`), so rules, permissions, the form, history and loop protection all
@@ -1923,6 +1928,18 @@ adds fields to another app's record type (§8.1), without people becoming an app
 - Not yet: guards do not see them; a person does not see their own on /account; scripts have no person built-in.
 - Tests: `internal/api/person_fields_test.go`, e2e `tables.spec.ts`.
 
+### 8.7 The customers app (built 2026-12-03)
+
+Phase E: companies as an app, not core (the user's call), first-party but optional (`apps/customers`, not in
+`DefaultBundled`; installed from Admin → Apps → Available from ServiceLater, then upgraded with ServiceLater at every
+start). It is only definitions over the generic pieces: a `companies` table (§8.5) with a Managers group and an IT team
+group (references to groups, §8.1); a company on people (§8.6) and on incidents and requests (added fields); a before
+rule per type filling the company from `record.requester_fields`; and an async rule per type whose script
+(`scripts/sharing.star`, `row()` and `share()`) shares the record with its company's groups, managers to read and the IT
+team to work on it (§9.9), and moves the sharing when the company changes (the hidden `customers_shared_for` field
+remembers which company it was shared for). Customers in neither group see only their own records; agents see all.
+Changing a company's groups applies to records filed or moved from then on. See `apps/customers/README.md`.
+
 ## 9. Data model and ownership
 
 Definitions are config, not user data. They live in Postgres so they can change without a restart (§5.5 of the
@@ -2242,15 +2259,15 @@ group shared at read; a customer's own IT people a group shared at work.
 - **Data**: `task_shares` (record, group, access; `00030_record_shares`), deleted with the record or the group.
   Shared, changed and unshared by whoever holds `records:update` for the record's type (RLS and Go). Each change is in
   the record's history (field `share`, "Shared with Acme IT (to work on)").
-- **The rule**: `app_task_share(id)` (SECURITY DEFINER, the caller's level) joins the read policy (`app_sees_task`)
-  and the update policies of tasks, incidents, changes and attachments; `app_user_sees_task(..., id)` for notification
-  recipients; `records.WorksBy` in Go (`mayUpdate`, the offered moves, attaching files, `can_update` on the record);
-  a work share makes someone assignable to that record (`assignableTo`). Live updates reach share members
-  (`Audience.Shared`), and the query views see what the API does (`query.records`).
-- **Speed**: `app_begin` records which of the person's groups have any shares (`app.share_groups`); for nearly everyone
-  that is none and the read policy never looks at shares. People who read no record type (end users, customer
-  managers) list their own and shared records by index (`ticketFilter.OwnOrShared`). At 500,000 incidents an end
-  user's list takes 18 ms, a manager's with 2,000 shared 22 ms (`TestTheQueueAtScale`); agents are unchanged.
+- **Ordinary reads** use `app_record_visible` (migration 00031). Row-level security supplies the transaction's
+  identity, `query.records` supplies the signed query identity, and mentions and notifications supply the recipient.
+  Each uses the effective permissions for that identity. The transaction-local saving exception belongs to
+  `app_sees_task`. Record writes use `records.WorksBy` and the update policies. The WebSocket hub fetches the
+  audience once per event and checks connected clients in memory. `TestRecordReadVisibility` exercises all paths.
+- **Queue performance.** For a reader without type-wide access, the queue finds candidate IDs through the requester
+  index and `app_shared_task_ids()`, then applies normal row-level security. The latter function reads the caller's
+  group memberships and the group index on shares, which includes the task ID. Point reads can use the existing
+  primary key on shares. Run `TestTheQueueAtScale` to compare page timings on a large fixture.
 - **API**: single records carry `can_update` and `shares`; `GET /tickets/{id}/shares`, `PUT|DELETE
   /tickets/{id}/shares/{groupId}` (`{"access": "read"|"work"}`); MCP `share_record`, `unshare_record`. Changing and
   moving a record have no route-level permission any more: `records.Service` checks each record (a hidden record is a

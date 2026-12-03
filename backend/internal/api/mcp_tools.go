@@ -637,6 +637,11 @@ var mcpTools = []mcpTool{
 	// ---- Apps made here ----
 	{Name: "list_apps", Title: "Installed apps", ReadOnly: true, Any: []string{authz.AppsManage}, Method: http.MethodGet, Path: "/apps",
 		Description: "The installed apps: versions, permissions, dependencies, and whether they come with ServiceLater."},
+	{Name: "list_available_apps", Title: "Apps that come with ServiceLater", ReadOnly: true, Any: []string{authz.AppsManage}, Method: http.MethodGet, Path: "/apps/available",
+		Description: "Apps that come with ServiceLater but are not installed (customers, say): optional, installed with install_available_app."},
+	{Name: "install_available_app", Title: "Install an app that comes with ServiceLater", Any: []string{authz.AppsManage}, Method: http.MethodPost, Path: "/apps/available/{name}",
+		Description: "Install one of list_available_apps' apps. It then upgrades with ServiceLater at every start. Returns what it added.",
+		Args:        map[string]any{"name": str("The app's name.")}, Required: []string{"name"}},
 	{Name: "get_app", Title: "An app", ReadOnly: true, Any: []string{authz.AppsManage}, Method: http.MethodGet, Path: "/apps/{name}",
 		Description: "An installed app and everything it defines (kind and name), with which were changed or added here.",
 		Args:        map[string]any{"name": str("The app's name.")}, Required: []string{"name"}},

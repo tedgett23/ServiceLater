@@ -1124,7 +1124,7 @@ FROM users u, tasks t
 WHERE t.id = $1
   AND (u.name ILIKE '%' || $2::text || '%' ESCAPE '\' OR u.email ILIKE '%' || $2::text || '%' ESCAPE '\')
   AND u.app_name IS NULL AND u.deactivated_at IS NULL
-  AND app_user_sees_task(u.id, t.type, t.requester_id, t.assignee_id, t.assignment_group_id)
+  AND app_user_sees_task(u.id, t.type, t.requester_id, t.assignee_id, t.assignment_group_id, t.id)
   AND (NOT $3::boolean OR app_user_can(u.id, 'comments:internal'))
 ORDER BY u.name, u.id
 LIMIT 6
@@ -1169,7 +1169,7 @@ SELECT u.id, u.name
 FROM users u, tasks t
 WHERE t.id = $1 AND u.id = ANY ($2::uuid[])
   AND u.app_name IS NULL AND u.deactivated_at IS NULL
-  AND app_user_sees_task(u.id, t.type, t.requester_id, t.assignee_id, t.assignment_group_id)
+  AND app_user_sees_task(u.id, t.type, t.requester_id, t.assignee_id, t.assignment_group_id, t.id)
   AND (NOT $3::boolean OR app_user_can(u.id, 'comments:internal'))
 ORDER BY u.name, u.id
 `
@@ -1395,7 +1395,7 @@ func (q *Queries) SuggestRecords(ctx context.Context, arg SuggestRecordsParams) 
 
 const taskAudience = `-- name: TaskAudience :one
 SELECT COALESCE(g.restricted, false)::bool AS restricted, t.assignee_id,
-       COALESCE(ARRAY(SELECT m.user_id FROM group_members m WHERE m.group_id = g.id), '{}')::uuid[] AS members,
+       COALESCE(ARRAY(SELECT m.user_id FROM group_members m WHERE g.restricted AND m.group_id = g.id), '{}')::uuid[] AS members,
        COALESCE(ARRAY(SELECT DISTINCT m.user_id FROM task_shares s JOIN group_members m ON m.group_id = s.group_id
                       WHERE s.task_id = t.id), '{}')::uuid[] AS shared_with
 FROM tasks t LEFT JOIN groups g ON g.id = t.assignment_group_id

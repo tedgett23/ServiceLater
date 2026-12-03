@@ -82,6 +82,9 @@ func Run(ctx context.Context, cfg config.Config) error {
 		if err != nil {
 			return err
 		}
+		if bundled, err = apps.StartupApps(ctx, pool, bundled); err != nil {
+			return err
+		}
 		apps.LogSync(apps.SyncBundled(ctx, pool, bundled, cfg.AppsLocalDir))
 
 		if cfg.Has(config.RoleAPI) {

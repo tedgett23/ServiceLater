@@ -120,8 +120,7 @@ func ticketIDQuery(f ticketFilter) (string, pgx.NamedArgs) {
 		add("t.state_category IN ('open', 'waiting')", "", nil)
 	}
 	if f.OwnOrShared {
-		add(`(t.requester_id = app_current_user_id() OR t.id = ANY(ARRAY(SELECT s.task_id FROM task_shares s
-			WHERE s.group_id = ANY(string_to_array(trim(both ',' FROM coalesce(current_setting('app.share_groups', true), '')), ',')::uuid[]))))`, "", nil)
+		add("(t.requester_id = app_current_user_id() OR t.id = ANY ((SELECT app_shared_task_ids())::uuid[]))", "", nil)
 	}
 	if f.Unassigned {
 		add("t.assignee_id IS NULL", "", nil)
