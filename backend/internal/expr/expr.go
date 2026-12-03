@@ -52,10 +52,14 @@ type Record struct {
 	AssigneeID    *string `cel:"assignee_id"`
 	AssigneeName  *string `cel:"assignee_name"`
 	// AssignmentGroup is the name of the team the ticket is routed to; rules and workflows set it by name.
-	AssignmentGroupID *string   `cel:"assignment_group_id"`
-	AssignmentGroup   *string   `cel:"assignment_group"`
-	CreatedAt         time.Time `cel:"created_at"`
-	UpdatedAt         time.Time `cel:"updated_at"`
+	AssignmentGroupID *string `cel:"assignment_group_id"`
+	AssignmentGroup   *string `cel:"assignment_group"`
+	// OrganizationID and Organization (its name) are the organization (customer) the record belongs to; unset for
+	// the provider's own. A new record takes its requester's.
+	OrganizationID *string   `cel:"organization_id"`
+	Organization   *string   `cel:"organization"`
+	CreatedAt      time.Time `cel:"created_at"`
+	UpdatedAt      time.Time `cel:"updated_at"`
 	// Resolution is an incident's own column. It reads as empty for types that have none, so a guard written for
 	// `task` never fails to evaluate: the record is flat, whichever table a field lives in.
 	Resolution string `cel:"resolution"`
@@ -384,6 +388,10 @@ type RecordReader interface {
 	// may read (data:read:<table>).
 	Row(ctx context.Context, table, id string) (*Row, error)
 	FindRow(ctx context.Context, table, name string) (*Row, error)
+	// Organization finds an organization by id, and FindOrganization by its name (any case); nil when there is none
+	// the reader sees. The Row's fields are the fields apps add to organizations.
+	Organization(ctx context.Context, id string) (*Row, error)
+	FindOrganization(ctx context.Context, name string) (*Row, error)
 }
 
 // Row is a row of an app's table (docs/apps-platform.md §8.5) as a script's row() and find_row() give it.

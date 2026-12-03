@@ -1,0 +1,22 @@
+# What a customer organization has beyond its name: the domains its people's addresses use, and its two groups.
+kind: organization_fields
+section: Customer
+fields:
+  customers_domains:
+    type: text
+    label: Email domains
+    help: "The domains its people's addresses use, separated by commas (example.com, example.co.uk)."
+    max_length: 500
+  customers_managers_group:
+    type: reference
+    to: group
+    label: Managers
+    help: Members can read every record of the organization and comment on it.
+  customers_it_group:
+    type: reference
+    to: group
+    label: IT team
+    help: Members can work on the organization's records, as an agent would, for those records only.
+  customers_notes:
+    type: textarea
+    label: Notes

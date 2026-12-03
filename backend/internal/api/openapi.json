@@ -4660,6 +4660,14 @@
             "description": "Unique whatever its case; expressions refer to a group by it.",
             "type": "string"
           },
+          "organization_id": {
+            "description": "The organization (customer) it belongs to; null for the provider's own. Someone in an organization sees only its groups and the provider's.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "restricted": {
             "description": "Keeps the records routed to it to its members (and their requesters, assignees and those who hold restricted:read): other staff do not see them.",
             "type": "boolean"
@@ -4676,6 +4684,7 @@
           "id",
           "member_count",
           "name",
+          "organization_id",
           "restricted",
           "updated_at"
         ],
@@ -4718,6 +4727,14 @@
             "description": "Unique whatever its case; expressions refer to a group by it.",
             "type": "string"
           },
+          "organization_id": {
+            "description": "The organization (customer) it belongs to; null for the provider's own. Someone in an organization sees only its groups and the provider's.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "restricted": {
             "description": "Keeps the records routed to it to its members (and their requesters, assignees and those who hold restricted:read): other staff do not see them.",
             "type": "boolean"
@@ -4741,6 +4758,7 @@
           "member_count",
           "members",
           "name",
+          "organization_id",
           "restricted",
           "roles",
           "updated_at"
@@ -6427,6 +6445,156 @@
         },
         "type": "object"
       },
+      "OrgMember": {
+        "properties": {
+          "deactivated_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "email": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "deactivated_at",
+          "email",
+          "id",
+          "name",
+          "role"
+        ],
+        "type": "object"
+      },
+      "Organization": {
+        "description": "An organization.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "fields": {
+            "additionalProperties": {},
+            "description": "The values of the fields apps add to organizations (GET /organizations/fields), by name.",
+            "type": "object"
+          },
+          "groups": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "people": {
+            "description": "And Groups are how many active people and groups belong to it (lists).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "ref_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The names to show for its reference fields' values, by id (single organizations).",
+            "type": "object"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "created_at",
+          "fields",
+          "groups",
+          "id",
+          "name",
+          "people",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "OrganizationDetail": {
+        "description": "An organization with who belongs to it.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "fields": {
+            "additionalProperties": {},
+            "description": "The values of the fields apps add to organizations (GET /organizations/fields), by name.",
+            "type": "object"
+          },
+          "group_list": {
+            "description": "Its groups.",
+            "items": {
+              "$ref": "#/components/schemas/GroupRef"
+            },
+            "type": "array"
+          },
+          "groups": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "members": {
+            "description": "Its people (at most 500), for those who may read the directory's details (users:read).",
+            "items": {
+              "$ref": "#/components/schemas/OrgMember"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "people": {
+            "description": "And Groups are how many active people and groups belong to it (lists).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "ref_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The names to show for its reference fields' values, by id (single organizations).",
+            "type": "object"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "created_at",
+          "fields",
+          "group_list",
+          "groups",
+          "id",
+          "members",
+          "name",
+          "people",
+          "updated_at"
+        ],
+        "type": "object"
+      },
       "Part": {
         "properties": {
           "etag": {
@@ -6535,6 +6703,14 @@
           "name": {
             "type": "string"
           },
+          "organization_id": {
+            "description": "The organization (customer) they belong to; null for the provider's own people. Someone in an organization sees only its people and the provider's.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "role": {
             "description": "Admin, agent or end_user.",
             "enum": [
@@ -6556,6 +6732,7 @@
           "id",
           "manager_id",
           "name",
+          "organization_id",
           "role"
         ],
         "type": "object"
@@ -10565,6 +10742,19 @@
             "format": "int64",
             "type": "integer"
           },
+          "organization_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "organization_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "parent_id": {
             "format": "uuid",
             "type": [
@@ -10689,6 +10879,8 @@
           "number",
           "open_incidents",
           "open_tasks",
+          "organization_id",
+          "organization_name",
           "parent_id",
           "prefix",
           "priority",
@@ -10841,6 +11033,14 @@
           "name": {
             "type": "string"
           },
+          "organization_id": {
+            "description": "The organization (customer) they belong to; null for the provider's own people. Someone in an organization sees only its people and the provider's.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "permissions": {
             "description": "Everything they may do, from their base role and every role they hold directly or through a group: what a service account's API keys can be narrowed to.",
             "items": {
@@ -10886,6 +11086,7 @@
           "manager_name",
           "mfa",
           "name",
+          "organization_id",
           "permissions",
           "role",
           "roles"
@@ -23208,7 +23409,7 @@
         "operationId": "listDefinitions",
         "parameters": [
           {
-            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields, sla, table or person_fields.",
+            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields, sla, table, person_fields or organization_fields.",
             "in": "path",
             "name": "kind",
             "required": true,
@@ -23223,7 +23424,8 @@
                 "fields",
                 "sla",
                 "table",
-                "person_fields"
+                "person_fields",
+                "organization_fields"
               ],
               "type": "string"
             }
@@ -23331,7 +23533,7 @@
         "operationId": "convertDefinition",
         "parameters": [
           {
-            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields, sla, table or person_fields.",
+            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields, sla, table, person_fields or organization_fields.",
             "in": "path",
             "name": "kind",
             "required": true,
@@ -23346,7 +23548,8 @@
                 "fields",
                 "sla",
                 "table",
-                "person_fields"
+                "person_fields",
+                "organization_fields"
               ],
               "type": "string"
             }
@@ -23472,7 +23675,7 @@
         "operationId": "getDefinition",
         "parameters": [
           {
-            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields, sla, table or person_fields.",
+            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields, sla, table, person_fields or organization_fields.",
             "in": "path",
             "name": "kind",
             "required": true,
@@ -23487,7 +23690,8 @@
                 "fields",
                 "sla",
                 "table",
-                "person_fields"
+                "person_fields",
+                "organization_fields"
               ],
               "type": "string"
             }
@@ -23611,7 +23815,7 @@
         "operationId": "putDefinition",
         "parameters": [
           {
-            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields, sla, table or person_fields.",
+            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields, sla, table, person_fields or organization_fields.",
             "in": "path",
             "name": "kind",
             "required": true,
@@ -23626,7 +23830,8 @@
                 "fields",
                 "sla",
                 "table",
-                "person_fields"
+                "person_fields",
+                "organization_fields"
               ],
               "type": "string"
             }
@@ -23762,7 +23967,7 @@
         "operationId": "checkDefinition",
         "parameters": [
           {
-            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields, sla, table or person_fields.",
+            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields, sla, table, person_fields or organization_fields.",
             "in": "path",
             "name": "kind",
             "required": true,
@@ -23777,7 +23982,8 @@
                 "fields",
                 "sla",
                 "table",
-                "person_fields"
+                "person_fields",
+                "organization_fields"
               ],
               "type": "string"
             }
@@ -23913,7 +24119,7 @@
         "operationId": "resetDefinition",
         "parameters": [
           {
-            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields, sla, table or person_fields.",
+            "description": "The kind of definition: lifecycle, role, notification, record_type, relationship, class, fields, sla, table, person_fields or organization_fields.",
             "in": "path",
             "name": "kind",
             "required": true,
@@ -23928,7 +24134,8 @@
                 "fields",
                 "sla",
                 "table",
-                "person_fields"
+                "person_fields",
+                "organization_fields"
               ],
               "type": "string"
             }
@@ -25538,7 +25745,7 @@
         ]
       },
       "post": {
-        "description": "With {\"name\": \"...\", \"description\": \"...\", \"restricted\": false}. Making it restricted needs roles:manage.\n\nRequires the `groups:manage` permission.",
+        "description": "With {\"name\": \"...\", \"description\": \"...\", \"restricted\": false, \"organization_id\"?}. Making it restricted needs roles:manage; putting it in an organization, organizations:manage.\n\nRequires the `groups:manage` permission.",
         "operationId": "createGroup",
         "requestBody": {
           "content": {
@@ -25550,6 +25757,14 @@
                   },
                   "name": {
                     "type": "string"
+                  },
+                  "organization_id": {
+                    "description": "Puts it in an organization (a customer's group); none: the provider's.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "restricted": {
                     "description": "Keeps the records routed to the group to its members.",
@@ -25913,6 +26128,14 @@
                     ]
                   },
                   "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "organization_id": {
+                    "description": "Moves it to an organization (organizations:manage); null: the provider's.",
+                    "format": "uuid",
                     "type": [
                       "string",
                       "null"
@@ -28650,6 +28873,653 @@
         ]
       }
     },
+    "/api/v1/organizations": {
+      "get": {
+        "description": "(signed in): the organizations the caller sees, by name (the provider's people: all; anyone else: their own), with how many people and groups belong to each.",
+        "operationId": "listOrganizations",
+        "parameters": [
+          {
+            "description": "How many to return (default 50, at most 200).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Text to look for: in titles and names, or as the search says.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "$ref": "#/components/schemas/Organization"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List organizations",
+        "tags": [
+          "organizations"
+        ]
+      },
+      "post": {
+        "description": "(organizations:manage) with {\"name\", \"fields\"?}: add an organization (a customer).\n\nRequires the `organizations:manage` permission.",
+        "operationId": "createOrganization",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "fields": {
+                    "additionalProperties": {},
+                    "description": "Values of the fields apps add to organizations, by name.",
+                    "type": "object"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Organization"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Create organization",
+        "tags": [
+          "organizations"
+        ],
+        "x-permissions": [
+          "organizations:manage"
+        ]
+      }
+    },
+    "/api/v1/organizations/fields": {
+      "get": {
+        "description": "(signed in): the fields installed apps add to organizations, set by set.",
+        "operationId": "listOrganizationFields",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PersonFields"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List organization fields",
+        "tags": [
+          "organizations"
+        ]
+      }
+    },
+    "/api/v1/organizations/{id}": {
+      "delete": {
+        "description": "(organizations:manage): remove an organization nobody, no group and no record belongs to (409 otherwise).\n\nRequires the `organizations:manage` permission.",
+        "operationId": "deleteOrganization",
+        "parameters": [
+          {
+            "description": "The organization's id (GET /organizations lists them).",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Delete organization",
+        "tags": [
+          "organizations"
+        ],
+        "x-permissions": [
+          "organizations:manage"
+        ]
+      },
+      "get": {
+        "description": "(signed in, an organization the caller sees): it, its groups and (users:read) its people.",
+        "operationId": "getOrganization",
+        "parameters": [
+          {
+            "description": "The organization's id (GET /organizations lists them).",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get organization",
+        "tags": [
+          "organizations"
+        ]
+      },
+      "patch": {
+        "description": "(organizations:manage) with {\"name\"?, \"fields\"?}: rename it, or change the fields given (null clears one).\n\nRequires the `organizations:manage` permission.",
+        "operationId": "updateOrganization",
+        "parameters": [
+          {
+            "description": "The organization's id (GET /organizations lists them).",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "fields": {
+                    "additionalProperties": {},
+                    "description": "Changes the fields apps add to organizations, by name; null clears one.",
+                    "type": "object"
+                  },
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Organization"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Update organization",
+        "tags": [
+          "organizations"
+        ],
+        "x-permissions": [
+          "organizations:manage"
+        ]
+      }
+    },
     "/api/v1/people/fields": {
       "get": {
         "description": "(signed in): the fields installed apps add to people, set by set, in order.",
@@ -29580,7 +30450,7 @@
         "operationId": "listReferenceOptions",
         "parameters": [
           {
-            "description": "What the reference field points at: person, group, or table:\u003cname\u003e (an app's table).",
+            "description": "What the reference field points at: person, group, organization, or table:\u003cname\u003e (an app's table).",
             "in": "query",
             "name": "to",
             "schema": {
@@ -37584,7 +38454,7 @@
     },
     "/api/v1/tickets": {
       "get": {
-        "description": "Type is one record type, or several separated by commas (an app section's). assignee and requester accept a user id or \"me\"; assignee also accepts \"none\". assignment_group accepts a group id, \"mine\" (any group the caller is in) or \"none\". open=true hides resolved and closed; category keeps the state categories listed (open, waiting, done, closed, separated by commas). priority is 1 to 4, or several separated by commas. breached=true keeps tickets with a breached SLA. created_after/created_before and updated_after/ updated_before are RFC 3339 times (after is inclusive, before is not). fields.\u003cname\u003e=\u003cvalue\u003e keeps records whose extra field has that value: true and false match a yes/no field, anything else matches text or a choice exactly (fields.known_error=true lists known errors). sort is created (the default), updated, number, priority, status, title, requester, assignee, group, type, due (breached first, then the soonest SLA due time) or fields.\u003cname\u003e; dir is asc or desc, by default newest, highest number and most urgent first, and A to Z for text. Ties are newest first.",
+        "description": "Type is one record type, or several separated by commas (an app section's). assignee and requester accept a user id or \"me\"; assignee also accepts \"none\". assignment_group accepts a group id, \"mine\" (any group the caller is in) or \"none\"; organization an organization id or \"none\" (the provider's own). open=true hides resolved and closed; category keeps the state categories listed (open, waiting, done, closed, separated by commas). priority is 1 to 4, or several separated by commas. breached=true keeps tickets with a breached SLA. created_after/created_before and updated_after/ updated_before are RFC 3339 times (after is inclusive, before is not). fields.\u003cname\u003e=\u003cvalue\u003e keeps records whose extra field has that value: true and false match a yes/no field, anything else matches text or a choice exactly (fields.known_error=true lists known errors). sort is created (the default), updated, number, priority, status, title, requester, assignee, group, organization, type, due (breached first, then the soonest SLA due time) or fields.\u003cname\u003e; dir is asc or desc, by default newest, highest number and most urgent first, and A to Z for text. Ties are newest first.",
         "operationId": "listTickets",
         "parameters": [
           {
@@ -37712,6 +38582,14 @@
             }
           },
           {
+            "description": "Only records of this organization (an id), or \"none\" for the provider's own.",
+            "in": "query",
+            "name": "organization",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "Only records filed for this person (an id or \"me\").",
             "in": "query",
             "name": "requester",
@@ -37720,7 +38598,7 @@
             }
           },
           {
-            "description": "What to sort by: created, updated, number, priority, status, title, requester, assignee, group, type, due (breached first, then soonest due) or fields.\u003cname\u003e.",
+            "description": "What to sort by: created, updated, number, priority, status, title, requester, assignee, group, organization, type, due (breached first, then soonest due) or fields.\u003cname\u003e.",
             "in": "query",
             "name": "sort",
             "schema": {
@@ -37933,6 +38811,14 @@
                       "type": "string"
                     },
                     "type": "array"
+                  },
+                  "organization_id": {
+                    "description": "Puts it in an organization other than its requester's (needs records:update:\u003ctype\u003e).",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "parent_id": {
                     "description": "Files it under another record (a task under a request).",
@@ -38888,6 +39774,14 @@
                     "additionalProperties": {},
                     "description": "Sets extra fields by name; null clears one. Fields not named are left alone.",
                     "type": "object"
+                  },
+                  "organization_id": {
+                    "description": "Moves it to another organization, null to the provider's own (needs records:update:\u003ctype\u003e).",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "priority": {
                     "format": "int32",
@@ -41857,7 +42751,7 @@
         ]
       },
       "patch": {
-        "description": "With {\"email\"?, \"name\"?, \"role\"?, \"deactivated\"?, \"manager_id\"?, \"fields\"?} (null: no manager). Deactivating signs them out everywhere and stops them signing in; their tickets and comments keep their name. Admins cannot demote or deactivate themselves, and there is always at least one active admin.\n\nRequires the `users:manage` permission.",
+        "description": "With {\"email\"?, \"name\"?, \"role\"?, \"deactivated\"?, \"manager_id\"?, \"fields\"?, \"organization_id\"?} (null: no manager, the provider's organization; changing the organization needs organizations:manage). Deactivating signs them out everywhere and stops them signing in; their tickets and comments keep their name. Admins cannot demote or deactivate themselves, and there is always at least one active admin.\n\nRequires the `users:manage` permission.",
         "operationId": "updateUser",
         "parameters": [
           {
@@ -41903,6 +42797,14 @@
                     ]
                   },
                   "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "organization_id": {
+                    "description": "Moves them to an organization (organizations:manage); null: the provider's.",
+                    "format": "uuid",
                     "type": [
                       "string",
                       "null"
@@ -45406,6 +46308,9 @@
     },
     {
       "name": "openapi"
+    },
+    {
+      "name": "organizations"
     },
     {
       "name": "people"

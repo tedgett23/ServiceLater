@@ -18,6 +18,7 @@ export function adminGroups(user: User | null | undefined): { label: string; pag
 			pages: [
 				can(user, P.usersManage) && { href: '/admin/users', label: 'Users' },
 				can(user, P.groupsManage) && { href: '/admin/groups', label: 'Groups' },
+				can(user, P.organizationsManage) && { href: '/admin/organizations', label: 'Organizations' },
 				{ href: '/admin/roles', label: 'Roles' }
 			]
 		},
@@ -41,6 +42,7 @@ export function adminGroups(user: User | null | undefined): { label: string; pag
 				(can(user, P.appsManage) || can(user, P.formsManage)) && { href: '/admin/record-types', label: 'Record types' },
 				can(user, P.appsManage) && { href: '/admin/tables', label: 'Tables' },
 				can(user, P.appsManage) && { href: '/admin/person-fields', label: 'People fields' },
+				can(user, P.appsManage) && { href: '/admin/organization-fields', label: 'Organization fields' },
 				(can(user, P.cmdbManage) || can(user, P.cmdbRead)) && { href: '/admin/classes', label: 'CMDB classes' },
 				(can(user, P.cmdbManage) || can(user, P.cmdbRead)) && { href: '/admin/relationships', label: 'Relationship types' },
 				can(user, P.settingsManage) && { href: '/admin/sign-in', label: 'Sign-in' },

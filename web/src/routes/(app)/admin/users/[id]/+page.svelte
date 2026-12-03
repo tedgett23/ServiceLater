@@ -7,6 +7,7 @@
 	import FieldInput from '$lib/components/FieldInput.svelte';
 	import PersonPicker from '$lib/components/PersonPicker.svelte';
 	import { groups } from '$lib/groups.svelte';
+	import { organizations } from '$lib/organizations.svelte';
 	import { can, P, roleLabel, type FieldValue, type PersonDetail, type PersonFieldSet, type Role, type RoleInfo } from '$lib/types';
 	import { ui } from '$lib/ui.svelte';
 
@@ -63,6 +64,7 @@
 			.then((s) => (personSets = s))
 			.catch(() => {});
 		void groups.reload().catch(() => {});
+		void organizations.ensure().catch(() => {});
 		void api<{ items: RoleInfo[] }>('/api/v1/roles')
 			.then((r) => (allRoles = r.items))
 			.catch(() => {});
@@ -201,6 +203,30 @@
 				/>
 			</div>
 		</section>
+		{/if}
+
+		{#if !person.service_account && (organizations.list.length > 0 || person.organization_id)}
+			<section class="block" aria-labelledby="org-h">
+				<h2 id="org-h">Organization</h2>
+				<p class="hint">
+					Someone in an organization (a customer) sees only its people and groups, and your own staff; their records take it.
+					None: one of your own.
+				</p>
+				<label class="field">
+					<span>Organization</span>
+					<select
+						value={person.organization_id ?? ''}
+						disabled={busy || !can(data.user, P.organizationsManage)}
+						onchange={(e) => {
+							const v = e.currentTarget.value;
+							void patch({ organization_id: v || null }, v ? `Now in ${organizations.name(v)}` : 'Now one of your own');
+						}}
+					>
+						<option value="">None (your own)</option>
+						{#each organizations.list as o (o.id)}<option value={o.id}>{o.name}</option>{/each}
+					</select>
+				</label>
+			</section>
 		{/if}
 
 		{#if !person.service_account}

@@ -44,7 +44,7 @@ const getMFA = `-- name: GetMFA :one
 SELECT user_id, key_id, nonce, ciphertext, last_step, recovery, enabled_at, created_at FROM user_mfa WHERE user_id = $1
 `
 
-// Two-step sign-in (00035_mfa). Run as the system only: the table is closed to the app role.
+// Two-step sign-in (00016_sign_in). Run as the system only: the table is closed to the app role.
 func (q *Queries) GetMFA(ctx context.Context, userID uuid.UUID) (UserMfa, error) {
 	row := q.db.QueryRow(ctx, getMFA, userID)
 	var i UserMfa

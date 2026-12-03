@@ -39,6 +39,9 @@ export interface Ticket {
 	/** The team the ticket is routed to. Its assignee, if any, is a member. */
 	assignment_group_id: string | null;
 	assignment_group_name: string | null;
+	/** The organization (customer) it belongs to, null for the provider's own; a new record takes its requester's. */
+	organization_id?: string | null;
+	organization_name?: string | null;
 	created_at: string;
 	updated_at: string;
 	/** A change's own fields; absent on other types. */
@@ -337,6 +340,7 @@ export const P = {
 	usersManage: 'users:manage',
 	usersRead: 'users:read',
 	groupsManage: 'groups:manage',
+	organizationsManage: 'organizations:manage',
 	restrictedRead: 'restricted:read',
 	rolesManage: 'roles:manage',
 	freezesManage: 'freezes:manage',
@@ -551,6 +555,8 @@ export interface Group {
 	restricted: boolean;
 	/** The business calendar the group works by, or null: SLAs that count the group's hours use it. */
 	calendar_id: string | null;
+	/** The organization (customer) it belongs to, null for the provider's own. */
+	organization_id?: string | null;
 	member_count: number;
 	created_at: string;
 	updated_at: string;
@@ -571,6 +577,8 @@ export interface Person extends User {
 	manager_id: string | null;
 	/** An integration's account: it cannot sign in, and calls the API with API keys. */
 	service_account?: boolean;
+	/** The organization (customer) they belong to, null for the provider's own people. */
+	organization_id?: string | null;
 }
 
 export interface PersonDetail extends Person {
@@ -603,6 +611,27 @@ export interface PersonFieldSet {
 	name: string;
 	section: string;
 	fields: FormField[];
+}
+
+/** An organization (a customer): people, groups and records may belong to one; none means the provider's own. */
+export interface Organization {
+	id: string;
+	name: string;
+	/** The fields apps add to organizations, by name. */
+	fields: Record<string, FieldValue>;
+	ref_labels?: Record<string, string>;
+	/** How many active people and groups belong to it. */
+	people: number;
+	groups: number;
+	created_at: string;
+	updated_at: string;
+}
+
+/** An organization with who belongs to it (GET /organizations/{id}). */
+export interface OrganizationDetail extends Organization {
+	/** Its people, for those who may read the directory's details. */
+	members: { id: string; name: string; email: string; role: Role; deactivated_at: string | null }[];
+	group_list: { id: string; name: string }[];
 }
 
 /** An API key of a service account, as listed: never the key itself. */

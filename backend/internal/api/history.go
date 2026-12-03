@@ -103,6 +103,8 @@ func (h *handlers) resolveHistory(ctx context.Context, q *dbgen.Queries, rows []
 			tasks = append(tasks, both("id")...)
 		case "problem_id":
 			tasks = append(tasks, both("")...)
+		case "organization_id":
+			refs = append(refs, both("")...)
 		case "":
 			if r.Action == "created" {
 				users = append(users, idsIn(r.New, "requester_id")...)
@@ -329,6 +331,17 @@ func (h *handlers) getTicketHistory(w http.ResponseWriter, r *http.Request) {
 				return "Assignment group", namedText(names.groups, "a group"), "text"
 			case "problem_id":
 				return "Problem", namedText(names.tasks, "a problem"), "text"
+			case "organization_id":
+				return "Organization", func(v any) string {
+					id, _ := v.(string)
+					if id == "" {
+						return ""
+					}
+					if name, ok := names.refs[id]; ok {
+						return name
+					}
+					return "an organization"
+				}, "text"
 			case "ci":
 				return "Affected item", idText(names.cis, "an item"), "text"
 			case "share":

@@ -5,6 +5,7 @@
 	import { api, ApiError } from '$lib/api';
 	import { calendarChoice } from '$lib/calendars';
 	import { groups } from '$lib/groups.svelte';
+	import { organizations } from '$lib/organizations.svelte';
 	import { can, P, roleLabel, type BusinessCalendar, type GroupDetail, type RoleInfo, type User } from '$lib/types';
 	import { ui } from '$lib/ui.svelte';
 
@@ -20,9 +21,16 @@
 	/** The calendar the group works by ('' for none). */
 	let calendar = $state('');
 	let calendars = $state<BusinessCalendar[]>([]);
+	/** The organization it belongs to ('' for your own). */
+	let org = $state('');
+	const orgChanged = $derived(!!group && org !== (group.organization_id ?? ''));
 	const dirty = $derived(
 		!!group &&
-			(name.trim() !== group.name || description !== group.description || restricted !== group.restricted || calendar !== (group.calendar_id ?? ''))
+			(name.trim() !== group.name ||
+				description !== group.description ||
+				restricted !== group.restricted ||
+				calendar !== (group.calendar_id ?? '') ||
+				orgChanged)
 	);
 
 	// Finding someone to add.
@@ -54,6 +62,7 @@
 			description = group.description;
 			restricted = group.restricted;
 			calendar = group.calendar_id ?? '';
+			org = group.organization_id ?? '';
 			loadError = '';
 		} catch (e) {
 			loadError = e instanceof ApiError && e.status === 404 ? 'That group does not exist.' : 'Could not load this group.';
@@ -62,6 +71,7 @@
 
 	onMount(() => {
 		void load();
+		void organizations.ensure().catch(() => {});
 		if (manageRoles)
 			void api<{ items: RoleInfo[] }>('/api/v1/roles')
 				.then((r) => (allRoles = r.items))
@@ -97,7 +107,11 @@
 		e.preventDefault();
 		if (!dirty) return;
 		void act(
-			() => api(`/api/v1/groups/${page.params.id}`, { method: 'PATCH', body: { name: name.trim(), description, restricted, calendar_id: calendar || null } }),
+			() =>
+				api(`/api/v1/groups/${page.params.id}`, {
+					method: 'PATCH',
+					body: { name: name.trim(), description, restricted, calendar_id: calendar || null, ...(orgChanged ? { organization_id: org || null } : {}) }
+				}),
 			'Group saved'
 		);
 	}
@@ -265,6 +279,19 @@
 					{#each calendars as c (c.id)}<option value={c.id}>{calendarChoice(c)}</option>{/each}
 				</select>
 			</label>
+			{#if organizations.list.length > 0}
+				<label class="field">
+					<span>Organization</span>
+					<select class="select" bind:value={org} disabled={!can(data.user, P.organizationsManage)}>
+						<option value="">None (your own)</option>
+						{#each organizations.list as o (o.id)}<option value={o.id}>{o.name}</option>{/each}
+					</select>
+				</label>
+				<p class="hint">
+					A customer’s group: its members see only their organization’s people and groups, and your own.{#if !can(data.user, P.organizationsManage)}
+						Changing this needs permission to manage organizations.{/if}
+				</p>
+			{/if}
 			<p class="hint">
 				SLAs that count the assignment group's own hours (set under <a href="/admin/slas">SLAs</a>) use these for records routed
 				here, from each record's next change.

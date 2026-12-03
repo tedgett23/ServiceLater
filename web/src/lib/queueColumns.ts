@@ -26,6 +26,7 @@ const core: Column[] = [
 	{ id: 'requester', label: 'Requested by', sort: 'requester', desc: false },
 	{ id: 'group', label: 'Assignment group', sort: 'group', desc: false },
 	{ id: 'assignee', label: 'Assigned to', sort: 'assignee', desc: false },
+	{ id: 'organization', label: 'Organization', sort: 'organization', desc: false },
 	{ id: 'created', label: 'Created', sort: 'created', desc: true },
 	{ id: 'updated', label: 'Updated', sort: 'updated', desc: true }
 ];

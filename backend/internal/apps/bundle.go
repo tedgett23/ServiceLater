@@ -122,6 +122,7 @@ var definitionDirs = map[string]struct{ kind, unsupported string }{
 	"classes":       {kind: "class"},
 	"tables":        {kind: "table"},
 	"people":        {kind: "person_fields"},
+	"organizations": {kind: "organization_fields"},
 	"relationships": {kind: "relationship"},
 	"catalog":       {kind: "catalog_item"},
 	"knowledge":     {unsupported: "knowledge articles are not supported yet"},
@@ -586,8 +587,12 @@ func compileDefinition(kind, file string, data []byte, forms formSet, scripts ma
 		body, _ := json.Marshal(c)
 		sum := sha256.Sum256(body)
 		return &Definition{Kind: kind, Name: c.Name, File: file, Body: body, Checksum: hex.EncodeToString(sum[:]), Class: c}
-	case "person_fields":
-		pf := parsePersonFields(file, strings.TrimSuffix(path.Base(file), path.Ext(file)), data, p)
+	case "person_fields", "organization_fields":
+		of := OfPeople
+		if kind == "organization_fields" {
+			of = OfOrganizations
+		}
+		pf := parsePersonFields(file, strings.TrimSuffix(path.Base(file), path.Ext(file)), of, data, p)
 		if pf == nil {
 			return nil
 		}

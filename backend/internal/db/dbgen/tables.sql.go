@@ -244,7 +244,7 @@ type ListRowsParams struct {
 	Lim       int32       `json:"lim"`
 }
 
-// Rows of apps' tables (00027_app_tables), as the reader may see them (data:read:<table>, by row-level security).
+// Rows of apps' tables (00007_records), as the reader may see them (data:read:<table>, by row-level security).
 // A table's rows by name, optionally those whose name contains q (any case).
 func (q *Queries) ListRows(ctx context.Context, arg ListRowsParams) ([]AppRow, error) {
 	rows, err := q.db.Query(ctx, listRows,

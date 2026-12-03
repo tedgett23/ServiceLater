@@ -36,20 +36,23 @@ func (h *host) predeclared() starlark.StringDict {
 		"count":    starlark.NewBuiltin("count", h.count),
 		// find_person and find_group, not person and group: group('name') is the expressions' list of members, and a
 		// find_ name says it looks something up and may find nothing (None).
-		"find_person": starlark.NewBuiltin("find_person", h.findPerson),
-		"find_group":  starlark.NewBuiltin("find_group", h.findGroup),
-		"in_group":    starlark.NewBuiltin("in_group", h.inGroup),
-		"row":         starlark.NewBuiltin("row", h.row),
-		"find_row":    starlark.NewBuiltin("find_row", h.findRow),
-		"share":       starlark.NewBuiltin("share", h.share),
-		"put_row":     starlark.NewBuiltin("put_row", h.putRow),
-		"put_group":   starlark.NewBuiltin("put_group", h.putGroup),
-		"put_person":  starlark.NewBuiltin("put_person", h.putPerson),
-		"add_member":  starlark.NewBuiltin("add_member", h.addMember),
-		"update":      starlark.NewBuiltin("update", h.update),
-		"create":      starlark.NewBuiltin("create", h.create),
-		"comment":     starlark.NewBuiltin("comment", h.comment),
-		"abort":       starlark.NewBuiltin("abort", h.abort),
+		"find_person":       starlark.NewBuiltin("find_person", h.findPerson),
+		"find_group":        starlark.NewBuiltin("find_group", h.findGroup),
+		"in_group":          starlark.NewBuiltin("in_group", h.inGroup),
+		"row":               starlark.NewBuiltin("row", h.row),
+		"find_row":          starlark.NewBuiltin("find_row", h.findRow),
+		"organization":      starlark.NewBuiltin("organization", h.organization),
+		"find_organization": starlark.NewBuiltin("find_organization", h.findOrganization),
+		"put_organization":  starlark.NewBuiltin("put_organization", h.putOrganization),
+		"share":             starlark.NewBuiltin("share", h.share),
+		"put_row":           starlark.NewBuiltin("put_row", h.putRow),
+		"put_group":         starlark.NewBuiltin("put_group", h.putGroup),
+		"put_person":        starlark.NewBuiltin("put_person", h.putPerson),
+		"add_member":        starlark.NewBuiltin("add_member", h.addMember),
+		"update":            starlark.NewBuiltin("update", h.update),
+		"create":            starlark.NewBuiltin("create", h.create),
+		"comment":           starlark.NewBuiltin("comment", h.comment),
+		"abort":             starlark.NewBuiltin("abort", h.abort),
 	}
 	for k, v := range modules {
 		d[k] = v
@@ -619,6 +622,55 @@ func (h *host) findRow(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tu
 	return h.rowValue(b.Name(), func() (*expr.Row, error) { return h.env.Reader.FindRow(h.ctx, table, name) })
 }
 
+// organization(id): the organization with that id (id, name, fields), or None; find_organization(name) by its name.
+func (h *host) organization(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var id string
+	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "id", &id); err != nil {
+		return nil, err
+	}
+	return h.rowValue(b.Name(), func() (*expr.Row, error) { return h.env.Reader.Organization(h.ctx, id) })
+}
+
+func (h *host) findOrganization(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var name string
+	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "name", &name); err != nil {
+		return nil, err
+	}
+	return h.rowValue(b.Name(), func() (*expr.Row, error) { return h.env.Reader.FindOrganization(h.ctx, name) })
+}
+
+// put_organization(name, fields={}): add an organization, or bring the one of that name (any case) up to date with
+// fields (the fields apps add to organizations). Needs organizations:manage.
+func (h *host) putOrganization(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var name string
+	var fields starlark.Value
+	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "name", &name, "fields?", &fields); err != nil {
+		return nil, err
+	}
+	if err := h.directory(b.Name()); err != nil {
+		return nil, err
+	}
+	f, err := fieldsArg(b.Name(), fields)
+	if err != nil {
+		return nil, err
+	}
+	h.res.Organizations = append(h.res.Organizations, OrganizationPut{Name: name, Fields: f})
+	return starlark.None, nil
+}
+
+// orgArg is an organization= argument: None leaves it, a name (or "" for the provider's) sets it.
+func orgArg(name string, v starlark.Value) (*string, error) {
+	switch o := v.(type) {
+	case nil, starlark.NoneType:
+		return nil, nil
+	case starlark.String:
+		s := string(o)
+		return &s, nil
+	default:
+		return nil, fmt.Errorf("%s(): organization is a name, \"\" (the provider's own) or None, got %s", name, v.Type())
+	}
+}
+
 func (h *host) rowValue(name string, read func() (*expr.Row, error)) (starlark.Value, error) {
 	if h.env.Reader == nil {
 		return nil, fmt.Errorf("%s() is not available here", name)
@@ -721,18 +773,24 @@ func (h *host) putRow(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tup
 	return starlark.None, nil
 }
 
-// put_group(name, description=None): add a group, or give the one of that name (any case) the description. Needs
-// groups:manage.
+// put_group(name, description=None, organization=None): add a group, or give the one of that name (any case) the
+// description, and the organization of that name ("": the provider's). Needs groups:manage (and organizations:manage
+// to move it).
 func (h *host) putGroup(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 	var name string
 	var desc starlark.Value = starlark.None
-	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "name", &name, "description?", &desc); err != nil {
+	var org starlark.Value
+	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "name", &name, "description?", &desc, "organization?", &org); err != nil {
 		return nil, err
 	}
 	if err := h.directory(b.Name()); err != nil {
 		return nil, err
 	}
-	g := GroupPut{Name: name}
+	o, err := orgArg(b.Name(), org)
+	if err != nil {
+		return nil, err
+	}
+	g := GroupPut{Name: name, Organization: o}
 	if s, ok := desc.(starlark.String); ok {
 		d := string(s)
 		g.Description = &d
@@ -744,13 +802,14 @@ func (h *host) putGroup(_ *starlark.Thread, b *starlark.Builtin, args starlark.T
 // put_person(email, name=None, active=None, role=None, fields={}, password=None): add a person by email, or bring the
 // one with that address up to date. role "agent" raises an end user to agent (never lowers anyone, never touches an
 // admin); active False deactivates, True reactivates; fields are the fields apps add to people; password is set only
-// for someone it creates. Needs users:manage.
+// for someone it creates; organization puts them in the organization of that name ("": the provider's). Needs
+// users:manage (and organizations:manage for organization).
 func (h *host) putPerson(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 	var email string
 	var name, role, password string
-	var active, fields starlark.Value
+	var active, fields, org starlark.Value
 	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "email", &email, "name?", &name, "active?", &active,
-		"role?", &role, "fields?", &fields, "password?", &password); err != nil {
+		"role?", &role, "fields?", &fields, "password?", &password, "organization?", &org); err != nil {
 		return nil, err
 	}
 	if err := h.directory(b.Name()); err != nil {
@@ -763,7 +822,11 @@ func (h *host) putPerson(_ *starlark.Thread, b *starlark.Builtin, args starlark.
 	if err != nil {
 		return nil, err
 	}
-	p := PersonPut{Email: email, Name: name, Role: role, Fields: f, Password: password}
+	o, err := orgArg(b.Name(), org)
+	if err != nil {
+		return nil, err
+	}
+	p := PersonPut{Email: email, Name: name, Role: role, Fields: f, Password: password, Organization: o}
 	if bv, ok := active.(starlark.Bool); ok {
 		a := bool(bv)
 		p.Active = &a

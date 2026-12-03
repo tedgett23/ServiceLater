@@ -318,16 +318,16 @@ func (h *handlers) countTickets(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// GET /tickets?type=&status=&priority=&category=&assignee=&requester=&assignment_group=&q=&breached=&created_after=&created_before=&updated_after=&updated_before=&sort=&dir=&limit=&offset=
+// GET /tickets?type=&status=&priority=&category=&assignee=&requester=&assignment_group=&organization=&q=&breached=&created_after=&created_before=&updated_after=&updated_before=&sort=&dir=&limit=&offset=
 // type is one record type, or several separated by commas (an app section's). assignee and requester accept a user
 // id or "me"; assignee also accepts "none". assignment_group accepts a group id,
-// "mine" (any group the caller is in) or "none". open=true hides resolved and closed; category keeps the state
+// "mine" (any group the caller is in) or "none"; organization an organization id or "none" (the provider's own). open=true hides resolved and closed; category keeps the state
 // categories listed (open, waiting, done, closed, separated by commas). priority is 1 to 4, or several separated by
 // commas. breached=true keeps tickets with a breached SLA. created_after/created_before and updated_after/
 // updated_before are RFC 3339 times (after is inclusive, before is not).
 // fields.<name>=<value> keeps records whose extra field has that value: true and false match a yes/no field, anything
 // else matches text or a choice exactly (fields.known_error=true lists known errors).
-// sort is created (the default), updated, number, priority, status, title, requester, assignee, group, type, due
+// sort is created (the default), updated, number, priority, status, title, requester, assignee, group, organization, type, due
 // (breached first, then the soonest SLA due time) or fields.<name>; dir is asc or desc, by default newest, highest
 // number and most urgent first, and A to Z for text. Ties are newest first.
 func (h *handlers) listTickets(w http.ResponseWriter, r *http.Request) {
@@ -430,6 +430,18 @@ func (h *handlers) listTickets(w http.ResponseWriter, r *http.Request) {
 		}
 		args.AssignmentGroupID = uuid.NullUUID{UUID: id, Valid: true}
 	}
+	switch o := qs.Get("organization"); o {
+	case "":
+	case "none":
+		args.NoOrganization = true
+	default:
+		id, err := uuid.Parse(o)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, `organization must be an organization id or "none"`)
+			return
+		}
+		args.OrganizationID = uuid.NullUUID{UUID: id, Valid: true}
+	}
 	for name, dst := range map[string]*uuid.NullUUID{"assignee": &args.AssigneeID, "requester": &args.RequesterID} {
 		s := qs.Get(name)
 		if s == "" {
@@ -468,6 +480,7 @@ func (h *handlers) listTickets(w http.ResponseWriter, r *http.Request) {
 	items := make([]ticketDTO, len(rows))
 	for i, t := range rows {
 		items[i] = toTicket(t.Task, t.TypePrefix, t.Reference, t.RequesterName, t.AssigneeName, t.AssignmentGroupName, "")
+		items[i].Ticket = items[i].WithOrganization(t.OrganizationName)
 		if t.SlaDueAt.Valid {
 			due := t.SlaDueAt.Time
 			items[i].SLADueAt = &due
@@ -513,7 +526,7 @@ func listSort(qs url.Values, args *ticketFilter) bool {
 			return false
 		}
 		sort = "field"
-	case !slices.Contains([]string{"created", "updated", "number", "priority", "status", "title", "requester", "assignee", "group", "type", "due"}, sort):
+	case !slices.Contains([]string{"created", "updated", "number", "priority", "status", "title", "requester", "assignee", "group", "organization", "type", "due"}, sort):
 		return false
 	}
 	args.Sort = sort
@@ -578,6 +591,8 @@ func (h *handlers) createTicket(w http.ResponseWriter, r *http.Request) {
 		ParentID *uuid.UUID `json:"parent_id"`
 		// AssignmentGroupID routes it to a team as it is filed.
 		AssignmentGroupID *uuid.UUID `json:"assignment_group_id"`
+		// OrganizationID puts it in an organization other than its requester's (needs records:update:<type>).
+		OrganizationID *uuid.UUID `json:"organization_id"`
 		// ProblemID links a new incident to the problem behind it, or a new change to the problem it fixes.
 		ProblemID *uuid.UUID `json:"problem_id"`
 		// Incidents links these incidents to a new problem, each an edit of that incident (as PATCH problem_id
@@ -606,7 +621,7 @@ func (h *handlers) createTicket(w http.ResponseWriter, r *http.Request) {
 		saved, err := h.svc.Create(r.Context(), q, actorOf(p), ruleruns.Cause{}, records.CreateInput{Type: req.Type,
 			Title: req.Title, Description: req.Description, Priority: req.Priority, RequesterID: req.RequesterID,
 			Change: req.Change.patch(), Fields: req.Fields, CIs: req.CIs, ParentID: req.ParentID, AssignmentGroupID: req.AssignmentGroupID,
-			ProblemID: req.ProblemID, CreatedAt: req.CreatedAt})
+			ProblemID: req.ProblemID, CreatedAt: req.CreatedAt, OrganizationID: req.OrganizationID})
 		if err != nil {
 			return err
 		}
@@ -666,6 +681,8 @@ func (h *handlers) updateTicket(w http.ResponseWriter, r *http.Request) {
 		Fields map[string]any `json:"fields"`
 		// ProblemID links an incident to the problem behind it, or a change to the problem it fixes; null unlinks it.
 		ProblemID nullable[uuid.UUID] `json:"problem_id"`
+		// OrganizationID moves it to another organization, null to the provider's own (needs records:update:<type>).
+		OrganizationID nullable[uuid.UUID] `json:"organization_id"`
 		// At says when the change happened (RFC 3339), for an import: it needs records:backdate:<type>, may not be in
 		// the future, and may not be before the record was created or last changed (unless the edit changes nothing).
 		At *time.Time `json:"at"`
@@ -676,7 +693,8 @@ func (h *handlers) updateTicket(w http.ResponseWriter, r *http.Request) {
 	patch := records.Patch{SetProblem: req.ProblemID.Set, ProblemID: req.ProblemID.Value, Title: req.Title, Description: req.Description, Priority: req.Priority, Resolution: req.Resolution,
 		Change: req.Change.patch(), Fields: req.Fields,
 		SetAssignee: req.AssigneeID.Set, AssigneeID: req.AssigneeID.Value,
-		SetAssignmentGroup: req.AssignmentGroupID.Set, AssignmentGroupID: req.AssignmentGroupID.Value, At: req.At}
+		SetAssignmentGroup: req.AssignmentGroupID.Set, AssignmentGroupID: req.AssignmentGroupID.Value, At: req.At,
+		SetOrganization: req.OrganizationID.Set, OrganizationID: req.OrganizationID.Value}
 	var out ticketDTO
 	if !h.tx(w, r, func(q *dbgen.Queries, p auth.Principal) error {
 		row, err := loadTicket(r, q)

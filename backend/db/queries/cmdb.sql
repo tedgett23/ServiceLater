@@ -141,7 +141,7 @@ ORDER BY lower(f.name), r.type, lower(t.name)
 LIMIT 100001;
 
 -- name: QuietCIChanges :exec
--- For a bulk change: the cis triggers send no event per row (migration 00036); NotifyCIBulk sends one at the end.
+-- For a bulk change: the cis triggers send no event per row (00010_cmdb); NotifyCIBulk sends one at the end.
 SELECT set_config('app.ci_bulk', 'on', true);
 
 -- name: NotifyCIBulk :exec

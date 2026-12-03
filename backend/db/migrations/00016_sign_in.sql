@@ -92,12 +92,23 @@ $$;
 CREATE FUNCTION app_begin_key(p_user uuid, p_scopes text[]) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
     AS $$
+DECLARE
+    perms text[] := app_permissions_of(p_user);
 BEGIN
-    PERFORM app_begin(p_user);
     IF p_scopes IS NOT NULL THEN
-        PERFORM set_config('app.permissions',
-            ',' || array_to_string(app_narrow_permissions(app_permissions_of(p_user), p_scopes), ',') || ',', true);
+        perms := app_narrow_permissions(perms, p_scopes);
     END IF;
+    PERFORM set_config('app.current_user_id', p_user::text, true);
+    PERFORM set_config('app.permissions', ',' || array_to_string(perms, ',') || ',', true);
+    PERFORM set_config('app.on_behalf_of', '', true);
+    PERFORM set_config('app.hidden_groups', app_hidden_groups_of(p_user, perms), true);
+    PERFORM set_config('app.saving', ',', true);
+    -- The person's groups that have any record shared with them: almost always none, and then the read policy never
+    -- looks at shares (app_sees_task).
+    PERFORM set_config('app.share_groups', ',' || coalesce((SELECT string_agg(m.group_id::text, ',')
+        FROM group_members m WHERE m.user_id = p_user AND EXISTS (SELECT 1 FROM task_shares s WHERE s.group_id = m.group_id)), '') || ',', true);
+    -- The person's organization ('' for the provider's own people): what they may see of the directory.
+    PERFORM set_config('app.organization', coalesce((SELECT organization_id::text FROM users WHERE id = p_user), ''), true);
 END
 $$;
 -- +goose StatementEnd
@@ -108,11 +119,25 @@ $$;
 CREATE FUNCTION app_can_cover(p_perm text) RETURNS boolean
     LANGUAGE sql STABLE
     AS $$
-    SELECT app_can(p_perm)
+    SELECT p_perm LIKE '!private:%'
+        OR app_can(p_perm)
         OR (p_perm LIKE 'records:%:%' AND app_can('records:' || split_part(p_perm, ':', 2) || ':*')
             AND NOT app_can('!private:' || split_part(p_perm, ':', 3)))
 $$;
 -- +goose StatementEnd
+
+-- Whether the caller may do everything someone may (security review M1): changing another person's password or
+-- address needs this or roles:manage, so a people manager cannot take over an admin while an import app can still
+-- give the end users it creates a password.
+-- +goose StatementBegin
+CREATE FUNCTION app_covers_user(p_user uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
+    AS $$
+    SELECT NOT EXISTS (SELECT 1 FROM unnest(app_permissions_of(p_user)) AS p(perm) WHERE NOT app_can_cover(p.perm))
+$$;
+-- +goose StatementEnd
+REVOKE ALL ON FUNCTION app_covers_user(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION app_covers_user(uuid) TO servicelater_app;
 
 -- Making a key: by those who manage people, for an active service account, and never for more than the maker can do
 -- themselves (or a group manager could mint a key for an account that holds roles:manage). Returns the key's id.
@@ -199,7 +224,8 @@ CREATE TABLE sso_providers (
     groups_claim    text NOT NULL DEFAULT '' CHECK (groups_claim ~ '^[A-Za-z0-9_.:/-]{0,100}$'),
     enabled         boolean NOT NULL DEFAULT true,
     created_at      timestamptz NOT NULL DEFAULT now(),
-    updated_at      timestamptz NOT NULL DEFAULT now()
+    updated_at      timestamptz NOT NULL DEFAULT now(),
+    auto_link_privileged boolean NOT NULL DEFAULT false
 );
 ALTER TABLE sso_providers ENABLE ROW LEVEL SECURITY;
 CREATE POLICY sso_providers_all ON sso_providers FOR ALL TO servicelater_app
@@ -234,7 +260,61 @@ ALTER TABLE user_identities ENABLE ROW LEVEL SECURITY;
 CREATE POLICY user_identities_select ON user_identities FOR SELECT TO servicelater_app
     USING (app_can('users:manage') OR app_can('settings:manage') OR user_id = app_current_user_id());
 
+-- Two-step sign-in (security review M5): a person's authenticator secret, sealed with the server's secrets key (the
+-- key is never in the database), the last time step used (a code works once), and the hashes of their one-time
+-- recovery codes. enabled_at is null while they are setting it up. Owner-only, like user_credentials: RLS on, no
+-- policies, nothing granted to the app role; only db.WithSystem in the auth service reads or writes it.
+CREATE TABLE user_mfa (
+    user_id        uuid PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+    key_id         text NOT NULL,
+    nonce          bytea NOT NULL,
+    ciphertext     bytea NOT NULL,
+    last_step      bigint NOT NULL DEFAULT 0,
+    recovery       text[] NOT NULL DEFAULT '{}',
+    enabled_at     timestamptz,
+    created_at     timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE user_mfa ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON user_mfa FROM servicelater_app;
+
+-- Changing a provider or its mappings changes which identities and roles it can assert.
+CREATE POLICY sso_providers_insert_roles_manage ON sso_providers AS RESTRICTIVE FOR INSERT TO servicelater_app
+    WITH CHECK (app_can('roles:manage'));
+CREATE POLICY sso_providers_update_roles_manage ON sso_providers AS RESTRICTIVE FOR UPDATE TO servicelater_app
+    USING (app_can('roles:manage')) WITH CHECK (app_can('roles:manage'));
+CREATE POLICY sso_providers_delete_roles_manage ON sso_providers AS RESTRICTIVE FOR DELETE TO servicelater_app
+    USING (app_can('roles:manage'));
+CREATE POLICY sso_group_maps_insert_roles_manage ON sso_group_maps AS RESTRICTIVE FOR INSERT TO servicelater_app
+    WITH CHECK (app_can('roles:manage'));
+CREATE POLICY sso_group_maps_update_roles_manage ON sso_group_maps AS RESTRICTIVE FOR UPDATE TO servicelater_app
+    USING (app_can('roles:manage')) WITH CHECK (app_can('roles:manage'));
+CREATE POLICY sso_group_maps_delete_roles_manage ON sso_group_maps AS RESTRICTIVE FOR DELETE TO servicelater_app
+    USING (app_can('roles:manage'));
+
+-- Subjects only identify an account within the issuer and client that issued them.
+-- Keep provider IDs with existing links tied to that identity namespace.
+-- +goose StatementBegin
+CREATE FUNCTION sso_guard_identity_namespace() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
+    AS $$
+BEGIN
+    IF (OLD.issuer, OLD.client_id) IS DISTINCT FROM (NEW.issuer, NEW.client_id)
+       AND EXISTS (SELECT FROM user_identities WHERE provider_id = OLD.id) THEN
+        RAISE EXCEPTION 'create a new provider to change the issuer or client ID of a provider with linked accounts'
+            USING ERRCODE = '22023';
+    END IF;
+    RETURN NEW;
+END
+$$;
+-- +goose StatementEnd
+CREATE TRIGGER sso_guard_identity_namespace BEFORE UPDATE ON sso_providers
+    FOR EACH ROW EXECUTE FUNCTION sso_guard_identity_namespace();
+
 -- +goose Down
+DROP TRIGGER sso_guard_identity_namespace ON sso_providers;
+DROP FUNCTION sso_guard_identity_namespace();
+DROP FUNCTION app_covers_user(uuid);
+DROP TABLE user_mfa;
 DROP TABLE user_identities;
 DROP TABLE sso_group_maps;
 DROP TABLE sso_providers;

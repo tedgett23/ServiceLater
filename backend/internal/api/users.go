@@ -38,6 +38,9 @@ type personDTO struct {
 	ManagerID *uuid.UUID `json:"manager_id"`
 	// ServiceAccount is set for an integration's account: it cannot sign in, and calls the API with API keys.
 	ServiceAccount bool `json:"service_account,omitempty"`
+	// OrganizationID is the organization (customer) they belong to; null for the provider's own people. Someone in an
+	// organization sees only its people and the provider's.
+	OrganizationID *uuid.UUID `json:"organization_id"`
 }
 
 func toPerson(u dbgen.User) personDTO {
@@ -48,6 +51,10 @@ func toPerson(u dbgen.User) personDTO {
 	if u.ManagerID.Valid {
 		id := u.ManagerID.UUID
 		p.ManagerID = &id
+	}
+	if u.OrganizationID.Valid {
+		id := u.OrganizationID.UUID
+		p.OrganizationID = &id
 	}
 	return p
 }
@@ -309,7 +316,8 @@ func userGroups(r *http.Request, q *dbgen.Queries, id uuid.UUID) ([]groupRefDTO,
 	return out, err
 }
 
-// PATCH /users/{id} (admin) with {"email"?, "name"?, "role"?, "deactivated"?, "manager_id"?, "fields"?} (null: no manager). Deactivating signs them out
+// PATCH /users/{id} (admin) with {"email"?, "name"?, "role"?, "deactivated"?, "manager_id"?, "fields"?, "organization_id"?}
+// (null: no manager, the provider's organization; changing the organization needs organizations:manage). Deactivating signs them out
 // everywhere and stops them signing in; their tickets and comments keep their name. Admins cannot demote or
 // deactivate themselves, and there is always at least one active admin.
 func (h *handlers) updateUser(w http.ResponseWriter, r *http.Request) {
@@ -327,6 +335,8 @@ func (h *handlers) updateUser(w http.ResponseWriter, r *http.Request) {
 		ManagerID nullable[uuid.UUID] `json:"manager_id"`
 		// Fields changes the fields apps add to people (GET /people/fields), by name; null clears one.
 		Fields map[string]any `json:"fields"`
+		// OrganizationID moves them to an organization (organizations:manage); null: the provider's.
+		OrganizationID nullable[uuid.UUID] `json:"organization_id"`
 	}
 	if !decode(w, r, &req) {
 		return
@@ -396,6 +406,17 @@ func (h *handlers) updateUser(w http.ResponseWriter, r *http.Request) {
 		u, err := q.UpdateUser(r.Context(), args)
 		if err != nil {
 			return userConflict(err)
+		}
+		if req.OrganizationID.Set {
+			if err := setOrganization(r.Context(), q, p, req.OrganizationID.Value, func(org uuid.NullUUID) error {
+				return q.SetUserOrganization(r.Context(), dbgen.SetUserOrganizationParams{ID: id, OrganizationID: org})
+			}); err != nil {
+				return err
+			}
+			u.OrganizationID = uuid.NullUUID{}
+			if v := req.OrganizationID.Value; v != nil {
+				u.OrganizationID = uuid.NullUUID{UUID: *v, Valid: true}
+			}
 		}
 		out = toPerson(u)
 		if len(req.Fields) > 0 {

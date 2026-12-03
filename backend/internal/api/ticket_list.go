@@ -36,6 +36,9 @@ type ticketFilter struct {
 	AssignmentGroupID uuid.NullUUID
 	NoGroup           bool
 	MyGroups          bool
+	// OrganizationID keeps one organization's records; NoOrganization the provider's own.
+	OrganizationID uuid.NullUUID
+	NoOrganization bool
 	// Search is a title's text, already escaped for LIKE (likeEscape).
 	Search   pgtype.Text
 	Breached bool
@@ -63,11 +66,12 @@ var sortClauses = map[string][2]string{
 	"priority": {"t.priority ASC", "t.priority DESC"},
 	"status": {"(CASE t.state_category WHEN 'open' THEN '1' WHEN 'waiting' THEN '2' WHEN 'done' THEN '3' ELSE '4' END) || t.status ASC NULLS LAST",
 		"(CASE t.state_category WHEN 'open' THEN '1' WHEN 'waiting' THEN '2' WHEN 'done' THEN '3' ELSE '4' END) || t.status DESC NULLS LAST"},
-	"title":     {"lower(t.title) ASC NULLS LAST", "lower(t.title) DESC NULLS LAST"},
-	"requester": {"lower(r.name) ASC NULLS LAST", "lower(r.name) DESC NULLS LAST"},
-	"assignee":  {"lower(a.name) ASC NULLS LAST", "lower(a.name) DESC NULLS LAST"},
-	"group":     {"lower(g.name) ASC NULLS LAST", "lower(g.name) DESC NULLS LAST"},
-	"type":      {"t.type ASC", "t.type DESC"},
+	"title":        {"lower(t.title) ASC NULLS LAST", "lower(t.title) DESC NULLS LAST"},
+	"requester":    {"lower(r.name) ASC NULLS LAST", "lower(r.name) DESC NULLS LAST"},
+	"assignee":     {"lower(a.name) ASC NULLS LAST", "lower(a.name) DESC NULLS LAST"},
+	"group":        {"lower(g.name) ASC NULLS LAST", "lower(g.name) DESC NULLS LAST"},
+	"organization": {"lower(og.name) ASC NULLS LAST", "lower(og.name) DESC NULLS LAST"},
+	"type":         {"t.type ASC", "t.type DESC"},
 	// Breached first, then the soonest due; the direction does not apply.
 	"due":   {"NOT COALESCE(sla.breached, false), sla.due_at ASC NULLS LAST", "NOT COALESCE(sla.breached, false), sla.due_at ASC NULLS LAST"},
 	"field": {"t.fields -> @sort_field ASC NULLS LAST", "t.fields -> @sort_field DESC NULLS LAST"},
@@ -131,6 +135,12 @@ func ticketIDQuery(f ticketFilter) (string, pgx.NamedArgs) {
 	if f.NoGroup {
 		add("t.assignment_group_id IS NULL", "", nil)
 	}
+	if f.OrganizationID.Valid {
+		add("t.organization_id = @organization_id", "organization_id", f.OrganizationID.UUID)
+	}
+	if f.NoOrganization {
+		add("t.organization_id IS NULL", "", nil)
+	}
 	if f.MyGroups {
 		add("t.assignment_group_id IN (SELECT m.group_id FROM group_members m WHERE m.user_id = app_current_user_id())", "", nil)
 	}
@@ -173,6 +183,8 @@ func ticketIDQuery(f ticketFilter) (string, pgx.NamedArgs) {
 		b.WriteString(" LEFT JOIN users a ON a.id = t.assignee_id")
 	case "group":
 		b.WriteString(" LEFT JOIN groups g ON g.id = t.assignment_group_id")
+	case "organization":
+		b.WriteString(" LEFT JOIN organizations og ON og.id = t.organization_id")
 	case "due":
 		b.WriteString(` LEFT JOIN LATERAL (
     SELECT min(s.due_at) FILTER (WHERE s.stage = 'running' AND s.breached_at IS NULL) AS due_at,

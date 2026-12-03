@@ -7,7 +7,8 @@
 CREATE TABLE record_history (
     id           bigserial PRIMARY KEY,
     -- setting: a change to the history settings themselves, so a gap can be told from a quiet record.
-    subject      text NOT NULL CHECK (subject IN ('task', 'ci', 'setting')),
+    -- row: a row of an app's table (§8.5); person: the fields apps add to people (§8.6).
+    subject      text NOT NULL CHECK (subject IN ('task', 'ci', 'setting', 'row', 'person')),
     subject_id   uuid NOT NULL,
     -- When it happened: now, or the time a save gave (an import, app_effective_at); recorded_at is when it was written.
     at           timestamptz NOT NULL DEFAULT app_effective_at(),
@@ -30,7 +31,9 @@ REVOKE USAGE ON SEQUENCE record_history_id_seq FROM servicelater_app;
 CREATE POLICY record_history_select ON record_history FOR SELECT TO servicelater_app USING (
     (subject = 'task' AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = subject_id))
     OR (subject = 'ci' AND app_can('cmdb:read'))
-    OR (subject = 'setting' AND app_can('settings:manage')));
+    OR (subject = 'setting' AND app_can('settings:manage'))
+    OR (subject = 'row' AND EXISTS (SELECT 1 FROM app_rows r WHERE r.id = subject_id))
+    OR (subject = 'person' AND (subject_id = app_current_user_id() OR app_can('users:read'))));
 
 -- Choosing what is recorded: the history.record_types and history.cmdb settings, and fields an app marks
 -- history: false (kept here by the installer, from the app's forms and classes: kind is the record type or class,
@@ -76,6 +79,12 @@ CREATE FUNCTION app_history(p_subject text, p_id uuid, p_action text, p_field te
 DECLARE
     kind text;
 BEGIN
+    -- A record being filed by a quiet import (app.quiet_task) gets its history from app_import_history instead, at the
+    -- times it gives: only while it has none, so this can never silence the history of a record that already exists.
+    IF p_subject = 'task' AND p_id::text = current_setting('app.quiet_task', true)
+       AND NOT EXISTS (SELECT 1 FROM record_history h WHERE h.subject = 'task' AND h.subject_id = p_id) THEN
+        RETURN;
+    END IF;
     IF p_subject = 'task' THEN
         SELECT t.type INTO kind FROM tasks t WHERE t.id = p_id;
     ELSIF p_subject = 'ci' THEN
@@ -131,6 +140,7 @@ BEGIN
     PERFORM app_history_change('task', NEW.id, 'requester_id', to_jsonb(OLD.requester_id), to_jsonb(NEW.requester_id));
     PERFORM app_history_change('task', NEW.id, 'assignee_id', to_jsonb(OLD.assignee_id), to_jsonb(NEW.assignee_id));
     PERFORM app_history_change('task', NEW.id, 'assignment_group_id', to_jsonb(OLD.assignment_group_id), to_jsonb(NEW.assignment_group_id));
+    PERFORM app_history_change('task', NEW.id, 'organization_id', to_jsonb(OLD.organization_id), to_jsonb(NEW.organization_id));
     PERFORM app_history_fields('task', NEW.id, OLD.fields, NEW.fields);
     RETURN NULL;
 END $$;
@@ -288,7 +298,117 @@ $$;
 CREATE TRIGGER task_slas_calendar_history AFTER UPDATE OF calendar ON task_slas
     FOR EACH ROW WHEN (OLD.calendar IS DISTINCT FROM NEW.calendar) EXECUTE FUNCTION task_slas_calendar_history();
 
+-- Quiet imports (docs/apps-platform.md §7.8): records.Service.CreateQuiet files a record as it ended up, and gives it
+-- its history here (the usual history triggers stay quiet for it, app.quiet_task).
+-- The history of a record a quiet import just filed, as [{at, action, field, old, new}], in one call. Only for a
+-- record with no history yet (one being filed: every existing record has at least its creation), as someone who may
+-- say when changes happened to its type (records:backdate), at times from its creation to now.
+-- +goose StatementBegin
+CREATE FUNCTION app_import_history(p_task uuid, p_entries jsonb) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
+    AS $$
+DECLARE
+    t record;
+    e jsonb;
+    at timestamptz;
+BEGIN
+    SELECT x.id, x.type, x.created_at INTO t FROM tasks x WHERE x.id = p_task;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'there is no record %', p_task USING ERRCODE = '22023';
+    END IF;
+    IF EXISTS (SELECT 1 FROM record_history h WHERE h.subject = 'task' AND h.subject_id = p_task) THEN
+        RAISE EXCEPTION 'only a record being filed can be given its history' USING ERRCODE = '42501';
+    END IF;
+    IF NOT app_can_record('backdate', t.type) THEN
+        RAISE EXCEPTION 'importing history needs the records:backdate:% permission', t.type USING ERRCODE = '42501';
+    END IF;
+    FOR e IN SELECT * FROM jsonb_array_elements(p_entries) LOOP
+        at := (e ->> 'at')::timestamptz;
+        IF at < t.created_at OR at > now() + interval '1 minute' THEN
+            RAISE EXCEPTION 'a change at % is before the record was created or in the future', at USING ERRCODE = '23514';
+        END IF;
+        IF e ->> 'action' NOT IN ('created', 'changed') THEN
+            RAISE EXCEPTION 'an imported change is created or changed' USING ERRCODE = '22023';
+        END IF;
+        IF app_history_on('task', t.type, coalesce(e ->> 'field', '')) THEN
+            INSERT INTO record_history (subject, subject_id, at, actor_id, on_behalf_of, action, field, old, new)
+            VALUES ('task', p_task, at, app_current_user_id(), app_on_behalf_of(), e ->> 'action', coalesce(e ->> 'field', ''),
+                    e -> 'old', e -> 'new');
+        END IF;
+    END LOOP;
+END $$;
+-- +goose StatementEnd
+REVOKE ALL ON FUNCTION app_import_history(uuid, jsonb) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION app_import_history(uuid, jsonb) TO servicelater_app;
+
+-- History of apps' table rows (subject row), as of CMDB items: created and deleted with their name, each field as it
+-- changes.
+-- +goose StatementBegin
+CREATE FUNCTION app_rows_history() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
+    AS $$
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        PERFORM app_history('row', NEW.id, 'created', '', NULL, jsonb_build_object('table', NEW.table_name, 'display', NEW.display));
+    ELSIF TG_OP = 'DELETE' THEN
+        PERFORM app_history('row', OLD.id, 'deleted', '', jsonb_build_object('table', OLD.table_name, 'display', OLD.display), NULL);
+    ELSE
+        PERFORM app_history_change('row', NEW.id, 'display', to_jsonb(OLD.display), to_jsonb(NEW.display));
+        PERFORM app_history_fields('row', NEW.id, OLD.fields, NEW.fields);
+    END IF;
+    RETURN NULL;
+END $$;
+-- +goose StatementEnd
+CREATE TRIGGER app_rows_history AFTER INSERT OR UPDATE OR DELETE ON app_rows FOR EACH ROW EXECUTE FUNCTION app_rows_history();
+
+-- History of the fields apps add to people (subject person).
+-- Each field as it changes (a person's first fields are changes from nothing).
+-- +goose StatementBegin
+CREATE FUNCTION person_fields_history() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
+    AS $$
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        PERFORM app_history_fields('person', NEW.user_id, '{}'::jsonb, NEW.fields);
+    ELSE
+        PERFORM app_history_fields('person', NEW.user_id, OLD.fields, NEW.fields);
+    END IF;
+    RETURN NULL;
+END $$;
+-- +goose StatementEnd
+CREATE TRIGGER person_fields_history AFTER INSERT OR UPDATE ON person_fields FOR EACH ROW EXECUTE FUNCTION person_fields_history();
+
+-- History: sharing and unsharing, always recorded (field share, the group's id and the access as the value).
+-- +goose StatementBegin
+CREATE FUNCTION task_shares_history() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
+    AS $$
+BEGIN
+    IF TG_OP = 'DELETE' AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id = OLD.task_id) THEN
+        RETURN NULL; -- the record itself is going: its deletion is what is recorded
+    END IF;
+    IF TG_OP = 'INSERT' THEN
+        PERFORM app_history('task', NEW.task_id, 'linked', 'share', NULL, jsonb_build_object('group_id', NEW.group_id, 'access', NEW.access));
+    ELSIF TG_OP = 'DELETE' THEN
+        PERFORM app_history('task', OLD.task_id, 'unlinked', 'share', jsonb_build_object('group_id', OLD.group_id, 'access', OLD.access), NULL);
+    ELSIF NEW.access IS DISTINCT FROM OLD.access THEN
+        PERFORM app_history('task', NEW.task_id, 'changed', 'share', jsonb_build_object('group_id', OLD.group_id, 'access', OLD.access),
+            jsonb_build_object('group_id', NEW.group_id, 'access', NEW.access));
+    END IF;
+    PERFORM task_notify(coalesce(NEW.task_id, OLD.task_id));
+    RETURN NULL;
+END $$;
+-- +goose StatementEnd
+CREATE TRIGGER task_shares_history AFTER INSERT OR UPDATE OR DELETE ON task_shares FOR EACH ROW EXECUTE FUNCTION task_shares_history();
+
 -- +goose Down
+DROP TRIGGER task_shares_history ON task_shares;
+DROP FUNCTION task_shares_history();
+DROP TRIGGER person_fields_history ON person_fields;
+DROP FUNCTION person_fields_history();
+DROP TRIGGER app_rows_history ON app_rows;
+DROP FUNCTION app_rows_history();
+DROP FUNCTION app_import_history(uuid, jsonb);
 DROP TRIGGER task_slas_calendar_history ON task_slas;
 DROP FUNCTION task_slas_calendar_history();
 DROP TRIGGER settings_history ON settings;

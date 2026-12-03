@@ -96,7 +96,7 @@ BEGIN
            AND (u.id IS DISTINCT FROM behalf OR current_setting('app.workflow_step', true) = 'on')
            AND u.app_name IS NULL
            AND u.deactivated_at IS NULL
-           AND app_user_sees_task(u.id, t.type, t.requester_id, t.assignee_id, t.assignment_group_id)
+           AND app_user_sees_task(u.id, t.type, t.requester_id, t.assignee_id, t.assignment_group_id, t.id)
     LOOP
         INSERT INTO notifications (user_id, kind, task_id, app, template, actor_id)
         VALUES (recipient, 'template', p_task, p_app, p_template, coalesce(behalf, actor));
@@ -146,7 +146,7 @@ BEGIN
            AND (u.id IS DISTINCT FROM behalf OR current_setting('app.workflow_step', true) = 'on')
            AND u.app_name IS NULL
            AND u.deactivated_at IS NULL
-           AND app_user_sees_task(u.id, t.type, t.requester_id, t.assignee_id, t.assignment_group_id)
+           AND app_user_sees_task(u.id, t.type, t.requester_id, t.assignee_id, t.assignment_group_id, t.id)
            AND (NOT is_internal OR app_user_can(u.id, 'comments:internal'))
     LOOP
         INSERT INTO notifications (user_id, kind, task_id, comment_id, app, template, actor_id)

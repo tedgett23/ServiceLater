@@ -118,6 +118,9 @@ type CreateInput struct {
 	AssigneeID *uuid.UUID
 	// ProblemID links a new incident to the problem behind it.
 	ProblemID *uuid.UUID
+	// OrganizationID puts it in an organization other than its requester's (needs records:update:<type>); nil: the
+	// requester's.
+	OrganizationID *uuid.UUID
 	// CatalogItem orders a request from the catalog: the item's form asks the questions (Fields), its title is the
 	// request's, and its workflow starts once the request is filed. Title is then ignored.
 	CatalogItem string
@@ -205,6 +208,9 @@ type Patch struct {
 	// SetProblem links an incident to ProblemID, or unlinks it when ProblemID is nil.
 	SetProblem bool
 	ProblemID  *uuid.UUID
+	// SetOrganization moves it to OrganizationID, or to the provider's when nil (needs records:update:<type>).
+	SetOrganization bool
+	OrganizationID  *uuid.UUID
 	// At says when the change happened, for an actor holding records:backdate:<type> (an import); nil is now. It is
 	// not a change itself: a patch of only At is empty.
 	At *time.Time
@@ -213,7 +219,7 @@ type Patch struct {
 // Empty reports whether the patch changes nothing.
 func (p Patch) Empty() bool {
 	return p.Title == nil && p.Description == nil && p.Priority == nil && !p.SetAssignee && !p.SetAssignmentGroup &&
-		p.Resolution == nil && p.Change.empty() && len(p.Fields) == 0 && !p.SetCIs && !p.SetProblem
+		p.Resolution == nil && p.Change.empty() && len(p.Fields) == 0 && !p.SetCIs && !p.SetProblem && !p.SetOrganization
 }
 
 // touched lists the fields a person's patch writes, by form field name, for the read-only check.
@@ -262,6 +268,9 @@ func PatchBetween(t, want Ticket) Patch {
 	}
 	if !sameUUID(want.AssignmentGroupID, t.AssignmentGroupID) {
 		p.SetAssignmentGroup, p.AssignmentGroupID = true, want.AssignmentGroupID
+	}
+	if !sameUUID(want.OrganizationID, t.OrganizationID) {
+		p.SetOrganization, p.OrganizationID = true, want.OrganizationID
 	}
 	if want.Resolution != t.Resolution {
 		p.Resolution = &want.Resolution
@@ -365,6 +374,20 @@ func (s *Service) draftCreate(ctx context.Context, q *dbgen.Queries, a Actor, in
 	category, _ := lc.Category(lc.Initial)
 	next := Ticket{Type: tt.Type, Title: strings.TrimSpace(in.Title), Description: in.Description, Priority: prio,
 		RequesterID: requester, Status: lc.Initial, StateCategory: string(category)}
+	if in.OrganizationID != nil {
+		if !a.CanRecord(authz.Update, tt.Type) {
+			return createDraft{}, needs("filing a "+strings.ToLower(tt.Label)+" for another organization", tt.Type, authz.Update)
+		}
+		o, err := q.GetOrganization(ctx, *in.OrganizationID)
+		if err != nil {
+			return createDraft{}, Invalid("there is no such organization")
+		}
+		next.OrganizationID, next.Organization = &o.ID, &o.Name
+	} else if org, err := q.RequesterOrganization(ctx, requester); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return createDraft{}, err
+	} else if err == nil && org.ID.Valid {
+		next.OrganizationID, next.Organization = &org.ID.UUID, &org.Name.String
+	}
 	if tt.Type == "change" {
 		next.Change = &Change{ChangeType: "normal"}
 		if !in.Change.empty() {
@@ -498,7 +521,8 @@ func (s *Service) Create(ctx context.Context, q *dbgen.Queries, a Actor, cause r
 	t, err := q.CreateTask(ctx, dbgen.CreateTaskParams{
 		ID: uuid.NullUUID{UUID: newID, Valid: true}, Type: next.Type, Title: strings.TrimSpace(next.Title), Description: next.Description, Priority: next.Priority, RequesterID: requester,
 		Status: lc.Initial, StateCategory: string(category), AssignmentGroupID: nullUUID(next.AssignmentGroupID),
-		AssigneeID: nullUUID(inserted.AssigneeID), Fields: EncodeFields(next.Fields), ParentID: nullUUID(next.ParentID)})
+		AssigneeID: nullUUID(inserted.AssigneeID), Fields: EncodeFields(next.Fields), ParentID: nullUUID(next.ParentID),
+		OrganizationID: nullUUID(next.OrganizationID)})
 	if err != nil {
 		return Ticket{}, err
 	}
@@ -596,6 +620,19 @@ func (s *Service) Update(ctx context.Context, q *dbgen.Queries, a Actor, cause r
 				return Ticket{}, Invalid("assignee is deactivated")
 			}
 			next.AssigneeID = p.AssigneeID
+		}
+	}
+	if p.SetOrganization && !sameUUID(p.OrganizationID, cur.OrganizationID) {
+		if !a.CanRecord(authz.Update, cur.Type) {
+			return Ticket{}, needs("moving it to another organization", cur.Type, authz.Update)
+		}
+		next.OrganizationID, next.Organization = nil, nil
+		if p.OrganizationID != nil {
+			o, err := q.GetOrganization(ctx, *p.OrganizationID)
+			if err != nil {
+				return Ticket{}, Invalid("there is no such organization")
+			}
+			next.OrganizationID, next.Organization = &o.ID, &o.Name
 		}
 	}
 	if p.SetAssignmentGroup {
@@ -938,6 +975,20 @@ func FromRecord(ctx context.Context, q *dbgen.Queries, base Ticket, res *expr.Re
 			out.AssignmentGroupID, out.AssignmentGroup = &g.ID, &g.Name
 		}
 	}
+	// And an organization by its name, the same way ("" or none: the provider's own).
+	if !sameString(res.Organization, base.Organization) {
+		out.OrganizationID, out.Organization = nil, nil
+		if res.Organization != nil && *res.Organization != "" {
+			o, err := q.GetOrganizationByName(ctx, *res.Organization)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return base, Invalid(fmt.Sprintf("a rule set the organization to %q, and there is no such organization", *res.Organization))
+			}
+			if err != nil {
+				return base, err
+			}
+			out.OrganizationID, out.Organization = &o.ID, &o.Name
+		}
+	}
 	out.Title, out.Description, out.Resolution = res.Title, res.Description, res.Resolution
 	out.Fields = cloneFields(res.Fields)
 	if base.Change != nil {
@@ -1025,6 +1076,10 @@ func changes(cur, final Ticket) (args dbgen.UpdateTaskParams, any bool) {
 		if final.AssignmentGroupID != nil {
 			args.AssignmentGroupID.UUID, args.AssignmentGroupID.Valid = *final.AssignmentGroupID, true
 		}
+	}
+	if !sameUUID(cur.OrganizationID, final.OrganizationID) {
+		args.SetOrganization, any = true, true
+		args.OrganizationID = nullUUID(final.OrganizationID)
 	}
 	if !sameFields(cur.Fields, final.Fields) {
 		args.Fields, any = EncodeFields(final.Fields), true
@@ -1178,6 +1233,7 @@ func withRuleFields(base, from Ticket) Ticket {
 	base.Title, base.Description, base.Priority = strings.TrimSpace(from.Title), from.Description, from.Priority
 	base.AssigneeID, base.Resolution, base.Change = from.AssigneeID, from.Resolution, from.Change.clone()
 	base.AssignmentGroupID, base.AssignmentGroup = from.AssignmentGroupID, from.AssignmentGroup
+	base.OrganizationID, base.Organization = from.OrganizationID, from.Organization
 	base.Fields, base.ProblemID = from.Fields, from.ProblemID
 	return base
 }

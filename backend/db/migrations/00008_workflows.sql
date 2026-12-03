@@ -43,7 +43,10 @@ CREATE TABLE workflow_executions (
     finished_at     timestamptz,
     -- The due time a scheduled run started for, so a schedule can leave a time out while its last run is still going
     -- (overlap: skip, docs/apps-platform.md §7.8): a sync running longer than its interval would start a second copy.
-    scheduled_for   timestamptz
+    scheduled_for   timestamptz,
+    -- The repeat step (§7.8): which pass the run is on, and steps_run when it began (the per-pass step backstop).
+    iteration       integer NOT NULL DEFAULT 0,
+    iteration_seq   integer NOT NULL DEFAULT 0
 );
 CREATE INDEX workflow_executions_created_idx ON workflow_executions (created_at DESC);
 CREATE INDEX workflow_executions_record_idx ON workflow_executions (record_id, created_at DESC);
@@ -75,7 +78,11 @@ CREATE TABLE workflow_steps (
     error        text NOT NULL DEFAULT '',
     duration_ms  integer NOT NULL DEFAULT 0,
     created_at   timestamptz NOT NULL DEFAULT now(),
-    UNIQUE (execution_id, seq)
+    UNIQUE (execution_id, seq),
+    -- What the step saw and did (§7.7): vars_out the variables it changed (a removed one as null), vars_in all of
+    -- them on the first step of a pass; large values trimmed (workflowengine/stepdata.go).
+    vars_in      jsonb,
+    vars_out     jsonb
 );
 
 -- An approval step's requests, one row per approver it asked (§7.2), or per group: each group named in `groups` has one
@@ -324,6 +331,7 @@ BEGIN
     fields := '{"id": ["x.id", "id"], "status": ["x.status", "text"], "state_category": ["x.state_category", "text"],
                 "requester_id": ["x.requester_id", "id"], "assignee_id": ["x.assignee_id", "id"],
                 "assignment_group_id": ["x.assignment_group_id", "id"], "parent_id": ["x.parent_id", "id"],
+                "organization_id": ["x.organization_id", "id"],
                 "created_at": ["x.created_at", "time"], "updated_at": ["x.updated_at", "time"]}';
     IF p_type = 'change' THEN
         fields := fields || '{"change_type": ["c.change_type", "text"], "planned_start": ["c.planned_start", "time"],

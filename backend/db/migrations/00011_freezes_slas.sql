@@ -84,7 +84,7 @@ BEGIN
         src := format('tasks x LEFT JOIN changes c ON c.task_id = x.id AND c.type = x.type WHERE x.type = %L', p_target);
         fields := '{"id": ["x.id", "id"], "status": ["x.status", "text"], "state_category": ["x.state_category", "text"],
                     "requester_id": ["x.requester_id", "id"], "assignee_id": ["x.assignee_id", "id"],
-                    "assignment_group_id": ["x.assignment_group_id", "id"]}';
+                    "assignment_group_id": ["x.assignment_group_id", "id"], "organization_id": ["x.organization_id", "id"]}';
         IF p_target = 'change' THEN
             fields := fields || '{"change_type": ["c.change_type", "text"], "planned_start": ["c.planned_start", "time"],
                                   "planned_end": ["c.planned_end", "time"]}';

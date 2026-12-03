@@ -1,6 +1,7 @@
 <script lang="ts">
 	import PersonPicker from './PersonPicker.svelte';
 	import { groups } from '$lib/groups.svelte';
+	import { organizations } from '$lib/organizations.svelte';
 	import { priorityLabel } from '$lib/format';
 	import { filterKey, queue, type QueueFilter } from '$lib/queue.svelte';
 	import { sortLabels, type Column } from '$lib/queueColumns';
@@ -19,6 +20,7 @@
 		open = open === which ? null : which;
 		if (open === 'filter') {
 			void groups.ensure();
+			void organizations.ensure().catch(() => {});
 			if (!editing) pick(kinds[0]?.id ?? 'priority');
 		}
 	}
@@ -85,6 +87,7 @@
 					{ id: 'assignee', label: 'Assigned to' },
 					{ id: 'group', label: 'Assignment group' },
 					{ id: 'requester', label: 'Requested by' },
+					...(organizations.list.length ? [{ id: 'organization', label: 'Organization' }] : []),
 					{ id: 'breached', label: 'SLA breached' }
 				]
 			: []),
@@ -111,6 +114,7 @@
 		if (!f) {
 			if (kind === 'assignee' || kind === 'requester') draft.value = 'me';
 			if (kind === 'group') draft.value = 'mine';
+			if (kind === 'organization') draft.value = organizations.list[0]?.id ?? 'none';
 			if (kind.startsWith('field:')) {
 				const c = columns.find((x) => x.id === `fields.${kind.slice(6)}`);
 				draft.value = c?.field?.type === 'boolean' ? 'true' : (c?.field?.options?.[0]?.value ?? '');
@@ -118,7 +122,8 @@
 			return;
 		}
 		if (f.kind === 'priority' || f.kind === 'state') draft.values = [...f.values];
-		else if (f.kind === 'assignee' || f.kind === 'group' || f.kind === 'requester') draft = { ...draft, value: f.value, name: f.name };
+		else if (f.kind === 'assignee' || f.kind === 'group' || f.kind === 'requester' || f.kind === 'organization')
+			draft = { ...draft, value: f.value, name: f.name };
 		else if (f.kind === 'created' || f.kind === 'updated') draft = { ...draft, after: f.after ?? '', before: f.before ?? '' };
 		else if (f.kind === 'field') draft.value = f.value;
 	}
@@ -138,6 +143,10 @@
 			if (!draft.value || draft.value === 'person') return null;
 			const name = person(draft.value) || (k === 'group' ? (groups.list.find((g) => g.id === draft.value)?.name ?? '') : draft.name);
 			return { kind: k, value: draft.value, name };
+		}
+		if (k === 'organization') {
+			if (!draft.value) return null;
+			return { kind: k, value: draft.value, name: draft.value === 'none' ? '' : organizations.name(draft.value) };
 		}
 		if (k === 'breached') return { kind: 'breached' };
 		if (k === 'created' || k === 'updated') return draft.after || draft.before ? { kind: k, after: draft.after || undefined, before: draft.before || undefined } : null;
@@ -169,6 +178,8 @@
 				return f.value === 'none' ? 'No assignment group' : `Group: ${f.name}`;
 			case 'requester':
 				return `Requested by ${f.name}`;
+			case 'organization':
+				return f.value === 'none' ? 'No organization' : `Organization: ${f.name}`;
 			case 'breached':
 				return 'SLA breached';
 			case 'created':
@@ -305,6 +316,14 @@
 						<option value="mine">My groups</option>
 						<option value="none">No group</option>
 						{#each groups.list as g (g.id)}<option value={g.id}>{g.name}</option>{/each}
+					</select>
+				</label>
+			{:else if editing === 'organization'}
+				<label class="field">
+					<span>Organization</span>
+					<select bind:value={draft.value}>
+						<option value="none">None (your own)</option>
+						{#each organizations.list as o (o.id)}<option value={o.id}>{o.name}</option>{/each}
 					</select>
 				</label>
 			{:else if editing === 'breached'}

@@ -7,13 +7,13 @@
 -- The id is chosen by the save path, which marks it as being saved first (app_mark_saving): a record filed into a
 -- restricted group the filer is not in must still come back to them.
 -- name: CreateTask :one
-INSERT INTO tasks (id, type, title, description, priority, requester_id, status, state_category, assignment_group_id, assignee_id, fields, parent_id)
+INSERT INTO tasks (id, type, title, description, priority, requester_id, status, state_category, assignment_group_id, assignee_id, fields, parent_id, organization_id)
 VALUES (COALESCE(sqlc.narg('id')::uuid, gen_random_uuid()), sqlc.arg('type'), sqlc.arg('title'), sqlc.arg('description'), sqlc.arg('priority'), sqlc.arg('requester_id'),
         sqlc.arg('status'), sqlc.arg('state_category'), sqlc.narg('assignment_group_id'), sqlc.narg('assignee_id'),
-        COALESCE(sqlc.narg('fields')::jsonb, '{}'::jsonb), sqlc.narg('parent_id'))
+        COALESCE(sqlc.narg('fields')::jsonb, '{}'::jsonb), sqlc.narg('parent_id'), sqlc.narg('organization_id'))
 RETURNING *;
 
--- A record the caller is saving stays visible to them for the rest of the transaction (migration 00044).
+-- A record the caller is saving stays visible to them for the rest of the transaction (app_mark_saving, 00007_records).
 -- name: MarkSaving :exec
 SELECT app_mark_saving(sqlc.arg('id')::uuid);
 
@@ -93,8 +93,8 @@ SELECT count(*) FROM tasks WHERE type = $1;
 -- A ticket as clients see it: the task, display names, the type's prefix, and the type's own columns. Plain joins,
 -- not a view: views run with their owner's rights and skip RLS. Each type with an extension table adds one LEFT JOIN.
 -- name: GetTicketView :one
-SELECT sqlc.embed(t), tt.prefix AS type_prefix, (tt.prefix || t.number::text)::text AS reference, r.name AS requester_name, a.name AS assignee_name,
-       g.name AS assignment_group_name, COALESCE(i.resolution, '')::text AS resolution,
+SELECT sqlc.embed(t), tt.prefix AS type_prefix, (tt.prefix || t.number::text)::text AS reference, COALESCE(r.name, '')::text AS requester_name, a.name AS assignee_name,
+       g.name AS assignment_group_name, og.name AS organization_name, COALESCE(i.resolution, '')::text AS resolution,
        c.change_type, COALESCE(c.risk, '')::text AS risk, COALESCE(c.impact, '')::text AS impact,
        c.planned_start, c.planned_end, COALESCE(c.implementation_plan, '')::text AS implementation_plan,
        COALESCE(c.backout_plan, '')::text AS backout_plan, COALESCE(c.test_plan, '')::text AS test_plan,
@@ -106,9 +106,12 @@ SELECT sqlc.embed(t), tt.prefix AS type_prefix, (tt.prefix || t.number::text)::t
          WHERE x.problem_id = t.id AND y.state_category IN ('open', 'waiting')) AS open_incidents
 FROM tasks t
 JOIN task_types tt ON tt.type = t.type
-JOIN users r ON r.id = t.requester_id
+-- LEFT: someone in another organization (a record moved between customers) is not in the reader's directory; the
+-- record still shows, without their name.
+LEFT JOIN users r ON r.id = t.requester_id
 LEFT JOIN users a ON a.id = t.assignee_id
 LEFT JOIN groups g ON g.id = t.assignment_group_id
+LEFT JOIN organizations og ON og.id = t.organization_id
 LEFT JOIN incidents i ON i.task_id = t.id
 LEFT JOIN changes c ON c.task_id = t.id
 LEFT JOIN requests rq ON rq.task_id = t.id
@@ -127,8 +130,8 @@ WHERE t.id = $1;
 -- Each row carries its SLA summary: the soonest due time of its running clocks, and whether any clock in force has
 -- breached. Rows the reader may not see are left out by row-level security.
 -- name: ListTicketsByIDs :many
-SELECT sqlc.embed(t), tt.prefix AS type_prefix, (tt.prefix || t.number::text)::text AS reference, r.name AS requester_name, a.name AS assignee_name,
-       g.name AS assignment_group_name, sla.due_at::timestamptz AS sla_due_at, COALESCE(sla.breached, false)::bool AS sla_breached,
+SELECT sqlc.embed(t), tt.prefix AS type_prefix, (tt.prefix || t.number::text)::text AS reference, COALESCE(r.name, '')::text AS requester_name, a.name AS assignee_name,
+       g.name AS assignment_group_name, og.name AS organization_name, sla.due_at::timestamptz AS sla_due_at, COALESCE(sla.breached, false)::bool AS sla_breached,
        -- A problem's open incidents and the changes made to fix it (the CASE keeps other rows from counting).
        (CASE WHEN t.type = 'problem' THEN (SELECT count(*) FROM incidents x JOIN tasks y ON y.id = x.task_id
               WHERE x.problem_id = t.id AND y.state_category IN ('open', 'waiting')) ELSE 0 END)::bigint AS open_incidents,
@@ -136,9 +139,12 @@ SELECT sqlc.embed(t), tt.prefix AS type_prefix, (tt.prefix || t.number::text)::t
               WHERE x.problem_id = t.id) ELSE 0 END)::bigint AS linked_changes
 FROM tasks t
 JOIN task_types tt ON tt.type = t.type
-JOIN users r ON r.id = t.requester_id
+-- LEFT: someone in another organization (a record moved between customers) is not in the reader's directory; the
+-- record still shows, without their name.
+LEFT JOIN users r ON r.id = t.requester_id
 LEFT JOIN users a ON a.id = t.assignee_id
 LEFT JOIN groups g ON g.id = t.assignment_group_id
+LEFT JOIN organizations og ON og.id = t.organization_id
 LEFT JOIN LATERAL (
     SELECT min(s.due_at) FILTER (WHERE s.stage = 'running' AND s.breached_at IS NULL) AS due_at,
            bool_or(s.breached_at IS NOT NULL) AS breached
@@ -155,6 +161,7 @@ UPDATE tasks SET
     assignee_id = CASE WHEN sqlc.arg('set_assignee')::bool THEN sqlc.narg('assignee_id') ELSE assignee_id END,
     assignment_group_id = CASE WHEN sqlc.arg('set_assignment_group')::bool THEN sqlc.narg('assignment_group_id')
                                ELSE assignment_group_id END,
+    organization_id = CASE WHEN sqlc.arg('set_organization')::bool THEN sqlc.narg('organization_id') ELSE organization_id END,
     -- The whole object: the save works out the fields from the form and writes the result.
     fields      = COALESCE(sqlc.narg('fields')::jsonb, fields)
 WHERE id = sqlc.arg('id')

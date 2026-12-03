@@ -1,4 +1,4 @@
--- Two-step sign-in (00035_mfa). Run as the system only: the table is closed to the app role.
+-- Two-step sign-in (00016_sign_in). Run as the system only: the table is closed to the app role.
 
 -- name: GetMFA :one
 SELECT * FROM user_mfa WHERE user_id = $1;

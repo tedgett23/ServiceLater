@@ -165,11 +165,11 @@ func (q *Queries) CreateRequest(ctx context.Context, arg CreateRequestParams) er
 
 const createTask = `-- name: CreateTask :one
 
-INSERT INTO tasks (id, type, title, description, priority, requester_id, status, state_category, assignment_group_id, assignee_id, fields, parent_id)
+INSERT INTO tasks (id, type, title, description, priority, requester_id, status, state_category, assignment_group_id, assignee_id, fields, parent_id, organization_id)
 VALUES (COALESCE($1::uuid, gen_random_uuid()), $2, $3, $4, $5, $6,
         $7, $8, $9, $10,
-        COALESCE($11::jsonb, '{}'::jsonb), $12)
-RETURNING id, type, number, title, description, status, state_category, priority, requester_id, assignee_id, assignment_group_id, parent_id, fields, created_at, updated_at
+        COALESCE($11::jsonb, '{}'::jsonb), $12, $13)
+RETURNING id, type, number, title, description, status, state_category, priority, requester_id, assignee_id, assignment_group_id, parent_id, fields, created_at, updated_at, organization_id
 `
 
 type CreateTaskParams struct {
@@ -185,6 +185,7 @@ type CreateTaskParams struct {
 	AssigneeID        uuid.NullUUID `json:"assignee_id"`
 	Fields            []byte        `json:"fields"`
 	ParentID          uuid.NullUUID `json:"parent_id"`
+	OrganizationID    uuid.NullUUID `json:"organization_id"`
 }
 
 // Tasks are the shared base of every record type; a type with typed columns adds an extension table
@@ -208,6 +209,7 @@ func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (Task, e
 		arg.AssigneeID,
 		arg.Fields,
 		arg.ParentID,
+		arg.OrganizationID,
 	)
 	var i Task
 	err := row.Scan(
@@ -226,6 +228,7 @@ func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (Task, e
 		&i.Fields,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.OrganizationID,
 	)
 	return i, err
 }
@@ -300,7 +303,7 @@ func (q *Queries) GetLiveTaskTypeByPrefix(ctx context.Context, prefix string) (T
 }
 
 const getTask = `-- name: GetTask :one
-SELECT id, type, number, title, description, status, state_category, priority, requester_id, assignee_id, assignment_group_id, parent_id, fields, created_at, updated_at FROM tasks WHERE id = $1
+SELECT id, type, number, title, description, status, state_category, priority, requester_id, assignee_id, assignment_group_id, parent_id, fields, created_at, updated_at, organization_id FROM tasks WHERE id = $1
 `
 
 func (q *Queries) GetTask(ctx context.Context, id uuid.UUID) (Task, error) {
@@ -322,12 +325,13 @@ func (q *Queries) GetTask(ctx context.Context, id uuid.UUID) (Task, error) {
 		&i.Fields,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.OrganizationID,
 	)
 	return i, err
 }
 
 const getTaskByReference = `-- name: GetTaskByReference :one
-SELECT t.id, t.type, t.number, t.title, t.description, t.status, t.state_category, t.priority, t.requester_id, t.assignee_id, t.assignment_group_id, t.parent_id, t.fields, t.created_at, t.updated_at FROM tasks t JOIN task_types tt ON tt.type = t.type WHERE tt.prefix = $1 AND t.number = $2
+SELECT t.id, t.type, t.number, t.title, t.description, t.status, t.state_category, t.priority, t.requester_id, t.assignee_id, t.assignment_group_id, t.parent_id, t.fields, t.created_at, t.updated_at, t.organization_id FROM tasks t JOIN task_types tt ON tt.type = t.type WHERE tt.prefix = $1 AND t.number = $2
 `
 
 type GetTaskByReferenceParams struct {
@@ -355,12 +359,13 @@ func (q *Queries) GetTaskByReference(ctx context.Context, arg GetTaskByReference
 		&i.Fields,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.OrganizationID,
 	)
 	return i, err
 }
 
 const getTaskByTypeNumber = `-- name: GetTaskByTypeNumber :one
-SELECT id, type, number, title, description, status, state_category, priority, requester_id, assignee_id, assignment_group_id, parent_id, fields, created_at, updated_at FROM tasks WHERE type = $1 AND number = $2
+SELECT id, type, number, title, description, status, state_category, priority, requester_id, assignee_id, assignment_group_id, parent_id, fields, created_at, updated_at, organization_id FROM tasks WHERE type = $1 AND number = $2
 `
 
 type GetTaskByTypeNumberParams struct {
@@ -387,12 +392,13 @@ func (q *Queries) GetTaskByTypeNumber(ctx context.Context, arg GetTaskByTypeNumb
 		&i.Fields,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.OrganizationID,
 	)
 	return i, err
 }
 
 const getTaskForUpdate = `-- name: GetTaskForUpdate :one
-SELECT id, type, number, title, description, status, state_category, priority, requester_id, assignee_id, assignment_group_id, parent_id, fields, created_at, updated_at FROM tasks WHERE id = $1 FOR UPDATE
+SELECT id, type, number, title, description, status, state_category, priority, requester_id, assignee_id, assignment_group_id, parent_id, fields, created_at, updated_at, organization_id FROM tasks WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetTaskForUpdate(ctx context.Context, id uuid.UUID) (Task, error) {
@@ -414,6 +420,7 @@ func (q *Queries) GetTaskForUpdate(ctx context.Context, id uuid.UUID) (Task, err
 		&i.Fields,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.OrganizationID,
 	)
 	return i, err
 }
@@ -461,8 +468,8 @@ func (q *Queries) GetTaskTypeByPrefix(ctx context.Context, prefix string) (TaskT
 }
 
 const getTicketView = `-- name: GetTicketView :one
-SELECT t.id, t.type, t.number, t.title, t.description, t.status, t.state_category, t.priority, t.requester_id, t.assignee_id, t.assignment_group_id, t.parent_id, t.fields, t.created_at, t.updated_at, tt.prefix AS type_prefix, (tt.prefix || t.number::text)::text AS reference, r.name AS requester_name, a.name AS assignee_name,
-       g.name AS assignment_group_name, COALESCE(i.resolution, '')::text AS resolution,
+SELECT t.id, t.type, t.number, t.title, t.description, t.status, t.state_category, t.priority, t.requester_id, t.assignee_id, t.assignment_group_id, t.parent_id, t.fields, t.created_at, t.updated_at, t.organization_id, tt.prefix AS type_prefix, (tt.prefix || t.number::text)::text AS reference, COALESCE(r.name, '')::text AS requester_name, a.name AS assignee_name,
+       g.name AS assignment_group_name, og.name AS organization_name, COALESCE(i.resolution, '')::text AS resolution,
        c.change_type, COALESCE(c.risk, '')::text AS risk, COALESCE(c.impact, '')::text AS impact,
        c.planned_start, c.planned_end, COALESCE(c.implementation_plan, '')::text AS implementation_plan,
        COALESCE(c.backout_plan, '')::text AS backout_plan, COALESCE(c.test_plan, '')::text AS test_plan,
@@ -474,9 +481,10 @@ SELECT t.id, t.type, t.number, t.title, t.description, t.status, t.state_categor
          WHERE x.problem_id = t.id AND y.state_category IN ('open', 'waiting')) AS open_incidents
 FROM tasks t
 JOIN task_types tt ON tt.type = t.type
-JOIN users r ON r.id = t.requester_id
+LEFT JOIN users r ON r.id = t.requester_id
 LEFT JOIN users a ON a.id = t.assignee_id
 LEFT JOIN groups g ON g.id = t.assignment_group_id
+LEFT JOIN organizations og ON og.id = t.organization_id
 LEFT JOIN incidents i ON i.task_id = t.id
 LEFT JOIN changes c ON c.task_id = t.id
 LEFT JOIN requests rq ON rq.task_id = t.id
@@ -495,6 +503,7 @@ type GetTicketViewRow struct {
 	RequesterName       string             `json:"requester_name"`
 	AssigneeName        pgtype.Text        `json:"assignee_name"`
 	AssignmentGroupName pgtype.Text        `json:"assignment_group_name"`
+	OrganizationName    pgtype.Text        `json:"organization_name"`
 	Resolution          string             `json:"resolution"`
 	ChangeType          pgtype.Text        `json:"change_type"`
 	Risk                string             `json:"risk"`
@@ -516,6 +525,8 @@ type GetTicketViewRow struct {
 
 // A ticket as clients see it: the task, display names, the type's prefix, and the type's own columns. Plain joins,
 // not a view: views run with their owner's rights and skip RLS. Each type with an extension table adds one LEFT JOIN.
+// LEFT: someone in another organization (a record moved between customers) is not in the reader's directory; the
+// record still shows, without their name.
 // The problem, by two joins on plain columns: joined on COALESCE(...), row-level security made the planner read every
 // task to find it (a load got slower with every record; 58 ms at 23,000).
 func (q *Queries) GetTicketView(ctx context.Context, id uuid.UUID) (GetTicketViewRow, error) {
@@ -537,11 +548,13 @@ func (q *Queries) GetTicketView(ctx context.Context, id uuid.UUID) (GetTicketVie
 		&i.Task.Fields,
 		&i.Task.CreatedAt,
 		&i.Task.UpdatedAt,
+		&i.Task.OrganizationID,
 		&i.TypePrefix,
 		&i.Reference,
 		&i.RequesterName,
 		&i.AssigneeName,
 		&i.AssignmentGroupName,
+		&i.OrganizationName,
 		&i.Resolution,
 		&i.ChangeType,
 		&i.Risk,
@@ -578,7 +591,7 @@ func (q *Queries) ImportHistory(ctx context.Context, arg ImportHistoryParams) er
 }
 
 const listChildTasks = `-- name: ListChildTasks :many
-SELECT t.id, t.type, t.number, t.title, t.description, t.status, t.state_category, t.priority, t.requester_id, t.assignee_id, t.assignment_group_id, t.parent_id, t.fields, t.created_at, t.updated_at, tt.prefix AS type_prefix, (tt.prefix || t.number::text)::text AS reference, a.name AS assignee_name, g.name AS assignment_group_name
+SELECT t.id, t.type, t.number, t.title, t.description, t.status, t.state_category, t.priority, t.requester_id, t.assignee_id, t.assignment_group_id, t.parent_id, t.fields, t.created_at, t.updated_at, t.organization_id, tt.prefix AS type_prefix, (tt.prefix || t.number::text)::text AS reference, a.name AS assignee_name, g.name AS assignment_group_name
 FROM tasks t
 JOIN task_types tt ON tt.type = t.type
 LEFT JOIN users a ON a.id = t.assignee_id
@@ -621,6 +634,7 @@ func (q *Queries) ListChildTasks(ctx context.Context, parentID uuid.NullUUID) ([
 			&i.Task.Fields,
 			&i.Task.CreatedAt,
 			&i.Task.UpdatedAt,
+			&i.Task.OrganizationID,
 			&i.TypePrefix,
 			&i.Reference,
 			&i.AssigneeName,
@@ -845,7 +859,7 @@ func (q *Queries) ListPlannedWindows(ctx context.Context, arg ListPlannedWindows
 }
 
 const listProblemChanges = `-- name: ListProblemChanges :many
-SELECT t.id, t.type, t.number, t.title, t.description, t.status, t.state_category, t.priority, t.requester_id, t.assignee_id, t.assignment_group_id, t.parent_id, t.fields, t.created_at, t.updated_at, (tt.prefix || t.number::text)::text AS reference, a.name AS assignee_name, g.name AS assignment_group_name
+SELECT t.id, t.type, t.number, t.title, t.description, t.status, t.state_category, t.priority, t.requester_id, t.assignee_id, t.assignment_group_id, t.parent_id, t.fields, t.created_at, t.updated_at, t.organization_id, (tt.prefix || t.number::text)::text AS reference, a.name AS assignee_name, g.name AS assignment_group_name
 FROM changes c
 JOIN tasks t ON t.id = c.task_id
 JOIN task_types tt ON tt.type = t.type
@@ -889,6 +903,7 @@ func (q *Queries) ListProblemChanges(ctx context.Context, problemID uuid.NullUUI
 			&i.Task.Fields,
 			&i.Task.CreatedAt,
 			&i.Task.UpdatedAt,
+			&i.Task.OrganizationID,
 			&i.Reference,
 			&i.AssigneeName,
 			&i.AssignmentGroupName,
@@ -904,7 +919,7 @@ func (q *Queries) ListProblemChanges(ctx context.Context, problemID uuid.NullUUI
 }
 
 const listProblemIncidents = `-- name: ListProblemIncidents :many
-SELECT t.id, t.type, t.number, t.title, t.description, t.status, t.state_category, t.priority, t.requester_id, t.assignee_id, t.assignment_group_id, t.parent_id, t.fields, t.created_at, t.updated_at, (tt.prefix || t.number::text)::text AS reference, a.name AS assignee_name, g.name AS assignment_group_name
+SELECT t.id, t.type, t.number, t.title, t.description, t.status, t.state_category, t.priority, t.requester_id, t.assignee_id, t.assignment_group_id, t.parent_id, t.fields, t.created_at, t.updated_at, t.organization_id, (tt.prefix || t.number::text)::text AS reference, a.name AS assignee_name, g.name AS assignment_group_name
 FROM incidents i
 JOIN tasks t ON t.id = i.task_id
 JOIN task_types tt ON tt.type = t.type
@@ -948,6 +963,7 @@ func (q *Queries) ListProblemIncidents(ctx context.Context, problemID uuid.NullU
 			&i.Task.Fields,
 			&i.Task.CreatedAt,
 			&i.Task.UpdatedAt,
+			&i.Task.OrganizationID,
 			&i.Reference,
 			&i.AssigneeName,
 			&i.AssignmentGroupName,
@@ -1024,8 +1040,8 @@ func (q *Queries) ListTaskTypes(ctx context.Context) ([]TaskType, error) {
 }
 
 const listTicketsByIDs = `-- name: ListTicketsByIDs :many
-SELECT t.id, t.type, t.number, t.title, t.description, t.status, t.state_category, t.priority, t.requester_id, t.assignee_id, t.assignment_group_id, t.parent_id, t.fields, t.created_at, t.updated_at, tt.prefix AS type_prefix, (tt.prefix || t.number::text)::text AS reference, r.name AS requester_name, a.name AS assignee_name,
-       g.name AS assignment_group_name, sla.due_at::timestamptz AS sla_due_at, COALESCE(sla.breached, false)::bool AS sla_breached,
+SELECT t.id, t.type, t.number, t.title, t.description, t.status, t.state_category, t.priority, t.requester_id, t.assignee_id, t.assignment_group_id, t.parent_id, t.fields, t.created_at, t.updated_at, t.organization_id, tt.prefix AS type_prefix, (tt.prefix || t.number::text)::text AS reference, COALESCE(r.name, '')::text AS requester_name, a.name AS assignee_name,
+       g.name AS assignment_group_name, og.name AS organization_name, sla.due_at::timestamptz AS sla_due_at, COALESCE(sla.breached, false)::bool AS sla_breached,
        -- A problem's open incidents and the changes made to fix it (the CASE keeps other rows from counting).
        (CASE WHEN t.type = 'problem' THEN (SELECT count(*) FROM incidents x JOIN tasks y ON y.id = x.task_id
               WHERE x.problem_id = t.id AND y.state_category IN ('open', 'waiting')) ELSE 0 END)::bigint AS open_incidents,
@@ -1033,9 +1049,10 @@ SELECT t.id, t.type, t.number, t.title, t.description, t.status, t.state_categor
               WHERE x.problem_id = t.id) ELSE 0 END)::bigint AS linked_changes
 FROM tasks t
 JOIN task_types tt ON tt.type = t.type
-JOIN users r ON r.id = t.requester_id
+LEFT JOIN users r ON r.id = t.requester_id
 LEFT JOIN users a ON a.id = t.assignee_id
 LEFT JOIN groups g ON g.id = t.assignment_group_id
+LEFT JOIN organizations og ON og.id = t.organization_id
 LEFT JOIN LATERAL (
     SELECT min(s.due_at) FILTER (WHERE s.stage = 'running' AND s.breached_at IS NULL) AS due_at,
            bool_or(s.breached_at IS NOT NULL) AS breached
@@ -1052,6 +1069,7 @@ type ListTicketsByIDsRow struct {
 	RequesterName       string             `json:"requester_name"`
 	AssigneeName        pgtype.Text        `json:"assignee_name"`
 	AssignmentGroupName pgtype.Text        `json:"assignment_group_name"`
+	OrganizationName    pgtype.Text        `json:"organization_name"`
 	SlaDueAt            pgtype.Timestamptz `json:"sla_due_at"`
 	SlaBreached         bool               `json:"sla_breached"`
 	OpenIncidents       int64              `json:"open_incidents"`
@@ -1063,6 +1081,8 @@ type ListTicketsByIDsRow struct {
 // the rest only for the page). It works on tasks alone, whatever their type, so it never needs the extension tables.
 // Each row carries its SLA summary: the soonest due time of its running clocks, and whether any clock in force has
 // breached. Rows the reader may not see are left out by row-level security.
+// LEFT: someone in another organization (a record moved between customers) is not in the reader's directory; the
+// record still shows, without their name.
 func (q *Queries) ListTicketsByIDs(ctx context.Context, ids []uuid.UUID) ([]ListTicketsByIDsRow, error) {
 	rows, err := q.db.Query(ctx, listTicketsByIDs, ids)
 	if err != nil {
@@ -1088,11 +1108,13 @@ func (q *Queries) ListTicketsByIDs(ctx context.Context, ids []uuid.UUID) ([]List
 			&i.Task.Fields,
 			&i.Task.CreatedAt,
 			&i.Task.UpdatedAt,
+			&i.Task.OrganizationID,
 			&i.TypePrefix,
 			&i.Reference,
 			&i.RequesterName,
 			&i.AssigneeName,
 			&i.AssignmentGroupName,
+			&i.OrganizationName,
 			&i.SlaDueAt,
 			&i.SlaBreached,
 			&i.OpenIncidents,
@@ -1112,7 +1134,7 @@ const markSaving = `-- name: MarkSaving :exec
 SELECT app_mark_saving($1::uuid)
 `
 
-// A record the caller is saving stays visible to them for the rest of the transaction (migration 00044).
+// A record the caller is saving stays visible to them for the rest of the transaction (app_mark_saving, 00007_records).
 func (q *Queries) MarkSaving(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, markSaving, id)
 	return err
@@ -1309,7 +1331,7 @@ func (q *Queries) StillSees(ctx context.Context, id uuid.UUID) (bool, error) {
 }
 
 const suggestRecords = `-- name: SuggestRecords :many
-SELECT t.id, t.type, t.number, t.title, t.description, t.status, t.state_category, t.priority, t.requester_id, t.assignee_id, t.assignment_group_id, t.parent_id, t.fields, t.created_at, t.updated_at, (tt.prefix || t.number::text)::text AS reference, a.name AS assignee_name, g.name AS assignment_group_name,
+SELECT t.id, t.type, t.number, t.title, t.description, t.status, t.state_category, t.priority, t.requester_id, t.assignee_id, t.assignment_group_id, t.parent_id, t.fields, t.created_at, t.updated_at, t.organization_id, (tt.prefix || t.number::text)::text AS reference, a.name AS assignee_name, g.name AS assignment_group_name,
        shared.yes::bool AS shared_item,
        (app_match_score($1::text, t.title) + CASE WHEN shared.yes THEN 0.5 ELSE 0 END)::float8 AS score
 FROM tasks t
@@ -1377,6 +1399,7 @@ func (q *Queries) SuggestRecords(ctx context.Context, arg SuggestRecordsParams) 
 			&i.Task.Fields,
 			&i.Task.CreatedAt,
 			&i.Task.UpdatedAt,
+			&i.Task.OrganizationID,
 			&i.Reference,
 			&i.AssigneeName,
 			&i.AssignmentGroupName,
@@ -1509,10 +1532,11 @@ UPDATE tasks SET
     assignee_id = CASE WHEN $4::bool THEN $5 ELSE assignee_id END,
     assignment_group_id = CASE WHEN $6::bool THEN $7
                                ELSE assignment_group_id END,
+    organization_id = CASE WHEN $8::bool THEN $9 ELSE organization_id END,
     -- The whole object: the save works out the fields from the form and writes the result.
-    fields      = COALESCE($8::jsonb, fields)
-WHERE id = $9
-RETURNING id, type, number, title, description, status, state_category, priority, requester_id, assignee_id, assignment_group_id, parent_id, fields, created_at, updated_at
+    fields      = COALESCE($10::jsonb, fields)
+WHERE id = $11
+RETURNING id, type, number, title, description, status, state_category, priority, requester_id, assignee_id, assignment_group_id, parent_id, fields, created_at, updated_at, organization_id
 `
 
 type UpdateTaskParams struct {
@@ -1523,6 +1547,8 @@ type UpdateTaskParams struct {
 	AssigneeID         uuid.NullUUID `json:"assignee_id"`
 	SetAssignmentGroup bool          `json:"set_assignment_group"`
 	AssignmentGroupID  uuid.NullUUID `json:"assignment_group_id"`
+	SetOrganization    bool          `json:"set_organization"`
+	OrganizationID     uuid.NullUUID `json:"organization_id"`
 	Fields             []byte        `json:"fields"`
 	ID                 uuid.UUID     `json:"id"`
 }
@@ -1536,6 +1562,8 @@ func (q *Queries) UpdateTask(ctx context.Context, arg UpdateTaskParams) (Task, e
 		arg.AssigneeID,
 		arg.SetAssignmentGroup,
 		arg.AssignmentGroupID,
+		arg.SetOrganization,
+		arg.OrganizationID,
 		arg.Fields,
 		arg.ID,
 	)
@@ -1556,12 +1584,13 @@ func (q *Queries) UpdateTask(ctx context.Context, arg UpdateTaskParams) (Task, e
 		&i.Fields,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.OrganizationID,
 	)
 	return i, err
 }
 
 const updateTaskStatus = `-- name: UpdateTaskStatus :one
-UPDATE tasks SET status = $2, state_category = $3 WHERE id = $1 RETURNING id, type, number, title, description, status, state_category, priority, requester_id, assignee_id, assignment_group_id, parent_id, fields, created_at, updated_at
+UPDATE tasks SET status = $2, state_category = $3 WHERE id = $1 RETURNING id, type, number, title, description, status, state_category, priority, requester_id, assignee_id, assignment_group_id, parent_id, fields, created_at, updated_at, organization_id
 `
 
 type UpdateTaskStatusParams struct {
@@ -1589,6 +1618,7 @@ func (q *Queries) UpdateTaskStatus(ctx context.Context, arg UpdateTaskStatusPara
 		&i.Fields,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.OrganizationID,
 	)
 	return i, err
 }

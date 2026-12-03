@@ -1,5 +1,55 @@
 -- +goose Up
--- People, their credentials and sessions, the working hours teams keep, and the teams (groups) themselves.
+-- Organizations, people, their credentials and sessions, the working hours teams keep, the teams (groups) themselves,
+-- and the fields apps add to people.
+
+-- Organizations (docs/apps-platform.md §8.8; the user's call 2026-12-03): the core boundary between customers. A
+-- person, a group and a record may belong to an organization; none means the provider (your own staff), so an
+-- instance with one organization never sees any of this. Someone in an organization sees only their organization's
+-- people, groups and memberships, and the provider's staff; the provider's people (and app principals) see
+-- everyone. Records keep their own rule (requester and shares): a record's organization says whose it is, and apps
+-- (customers) share by it. Apps add fields to organizations (organization_fields, kept in fields).
+CREATE TABLE organizations (
+    id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    name       text NOT NULL CONSTRAINT organizations_name_length CHECK (length(name) BETWEEN 1 AND 200),
+    fields     jsonb NOT NULL DEFAULT '{}'::jsonb
+        CONSTRAINT organizations_fields_object CHECK (jsonb_typeof(fields) = 'object' AND pg_column_size(fields) <= 65536),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX organizations_name_key ON organizations (lower(name));
+
+-- +goose StatementBegin
+CREATE FUNCTION organizations_touch() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    NEW.updated_at := now();
+    RETURN NEW;
+END $$;
+-- +goose StatementEnd
+CREATE TRIGGER organizations_touch BEFORE UPDATE ON organizations FOR EACH ROW EXECUTE FUNCTION organizations_touch();
+
+-- The caller's organization, null for the provider's people (app_begin_key sets it per transaction).
+-- +goose StatementBegin
+CREATE FUNCTION app_current_org() RETURNS uuid
+    LANGUAGE sql STABLE
+    AS $$ SELECT NULLIF(current_setting('app.organization', true), '')::uuid $$;
+-- +goose StatementEnd
+
+-- Whether the caller may see what belongs to an organization (null: the provider's, which everyone sees).
+-- +goose StatementBegin
+CREATE FUNCTION app_org_visible(p_org uuid) RETURNS boolean
+    LANGUAGE sql STABLE
+    AS $$ SELECT app_current_org() IS NULL OR p_org IS NULL OR p_org = app_current_org() $$;
+-- +goose StatementEnd
+
+ALTER TABLE organizations ENABLE ROW LEVEL SECURITY;
+CREATE POLICY organizations_select ON organizations FOR SELECT TO servicelater_app
+    USING (app_current_user_id() IS NOT NULL AND (app_current_org() IS NULL OR id = app_current_org()));
+CREATE POLICY organizations_insert ON organizations FOR INSERT TO servicelater_app WITH CHECK (app_can('organizations:manage'));
+CREATE POLICY organizations_update ON organizations FOR UPDATE TO servicelater_app
+    USING (app_can('organizations:manage')) WITH CHECK (app_can('organizations:manage'));
+CREATE POLICY organizations_delete ON organizations FOR DELETE TO servicelater_app USING (app_can('organizations:manage'));
 
 CREATE TABLE users (
     id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -26,14 +76,19 @@ CREATE TABLE users (
     -- follows them between browsers.
     theme               text NOT NULL DEFAULT 'auto' CONSTRAINT users_theme CHECK (theme IN ('auto', 'light', 'dark')),
     created_at          timestamptz NOT NULL DEFAULT now(),
-    CONSTRAINT users_app_principal_check CHECK (app_name IS NULL OR role = 'end_user')
+    CONSTRAINT users_app_principal_check CHECK (app_name IS NULL OR role = 'end_user'),
+    -- The organization (customer) they belong to; null: the provider's own people, who see everyone. No ON DELETE: an
+    -- organization anyone belongs to cannot be removed.
+    organization_id     uuid REFERENCES organizations (id)
 );
 CREATE INDEX users_manager_idx ON users (manager_id) WHERE manager_id IS NOT NULL;
 
 -- The directory: anyone signed in reads people (assignee and requester names, pickers, approvers). Nobody else's
 -- secrets live here: passwords are in user_credentials.
 ALTER TABLE users ENABLE ROW LEVEL SECURITY;
-CREATE POLICY users_select ON users FOR SELECT TO servicelater_app USING (app_current_user_id() IS NOT NULL);
+-- The directory: someone in an organization sees its people and the provider's (and themselves).
+CREATE POLICY users_select ON users FOR SELECT TO servicelater_app
+    USING (app_current_user_id() IS NOT NULL AND (app_org_visible(organization_id) OR id = app_current_user_id()));
 CREATE POLICY users_insert ON users FOR INSERT TO servicelater_app WITH CHECK (app_can('users:manage'));
 CREATE POLICY users_update ON users FOR UPDATE TO servicelater_app
     USING (id = app_current_user_id() OR app_can('users:manage'))
@@ -124,6 +179,9 @@ BEGIN
     IF NOT app_can('users:manage') THEN
         RAISE EXCEPTION 'only an admin may set a password' USING ERRCODE = '42501';
     END IF;
+    IF p_user_id IS DISTINCT FROM app_current_user_id() AND NOT app_can('roles:manage') AND NOT app_covers_user(p_user_id) THEN
+        RAISE EXCEPTION 'changing the password of someone who may do more than you needs roles:manage' USING ERRCODE = '42501';
+    END IF;
     IF EXISTS (SELECT 1 FROM service_accounts WHERE user_id = p_user_id) THEN
         RAISE EXCEPTION 'a service account signs in with API keys, not a password' USING ERRCODE = '22023';
     END IF;
@@ -206,7 +264,9 @@ CREATE TABLE groups (
     -- works by cannot be deleted.
     calendar_id uuid REFERENCES business_calendars (id),
     created_at  timestamptz NOT NULL DEFAULT now(),
-    updated_at  timestamptz NOT NULL DEFAULT now()
+    updated_at  timestamptz NOT NULL DEFAULT now(),
+    -- The organization (customer) it belongs to; null: the provider's.
+    organization_id uuid REFERENCES organizations (id)
 );
 -- Expressions name a group (group('CAB')), so a name is unique whatever its case.
 CREATE UNIQUE INDEX groups_name_key ON groups (lower(name));
@@ -224,13 +284,17 @@ CREATE INDEX group_members_user_idx ON group_members (user_id);
 -- a group that holds a role, or of a restricted group, also needs roles:manage: otherwise managing groups would be a
 -- way to hand out roles or a view of restricted records.
 ALTER TABLE groups ENABLE ROW LEVEL SECURITY;
-CREATE POLICY groups_select ON groups FOR SELECT TO servicelater_app USING (app_current_user_id() IS NOT NULL);
+CREATE POLICY groups_select ON groups FOR SELECT TO servicelater_app
+    USING (app_current_user_id() IS NOT NULL AND app_org_visible(organization_id));
 CREATE POLICY groups_insert ON groups FOR INSERT TO servicelater_app WITH CHECK (app_can('groups:manage'));
 CREATE POLICY groups_update ON groups FOR UPDATE TO servicelater_app USING (app_can('groups:manage')) WITH CHECK (app_can('groups:manage'));
 CREATE POLICY groups_delete ON groups FOR DELETE TO servicelater_app USING (app_can('groups:manage'));
 
 ALTER TABLE group_members ENABLE ROW LEVEL SECURITY;
-CREATE POLICY group_members_select ON group_members FOR SELECT TO servicelater_app USING (app_current_user_id() IS NOT NULL);
+CREATE POLICY group_members_select ON group_members FOR SELECT TO servicelater_app
+    USING (app_current_user_id() IS NOT NULL AND (app_current_org() IS NULL
+        OR (app_org_visible((SELECT g.organization_id FROM groups g WHERE g.id = group_id))
+            AND app_org_visible((SELECT u.organization_id FROM users u WHERE u.id = user_id)))));
 
 -- +goose StatementBegin
 CREATE FUNCTION groups_touch() RETURNS trigger
@@ -244,7 +308,41 @@ $$;
 -- +goose StatementEnd
 CREATE TRIGGER groups_touch BEFORE UPDATE ON groups FOR EACH ROW EXECUTE FUNCTION groups_touch();
 
+-- Fields apps add to people (docs/apps-platform.md §8.6): the customers app's company on each person, say. People
+-- are core (users); what apps add lives beside them, one row per person with fields as JSON, checked against the
+-- installed apps' person_fields definitions in Go. A person reads their own; readers of the directory's details
+-- (users:read) read anyone's; users:manage changes them. Changes are in the history as subject person.
+CREATE TABLE person_fields (
+    user_id    uuid PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+    fields     jsonb NOT NULL DEFAULT '{}'::jsonb
+        CONSTRAINT person_fields_object CHECK (jsonb_typeof(fields) = 'object' AND pg_column_size(fields) <= 65536),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE person_fields ENABLE ROW LEVEL SECURITY;
+CREATE POLICY person_fields_select ON person_fields FOR SELECT TO servicelater_app
+    USING (user_id = app_current_user_id() OR app_can('users:read'));
+CREATE POLICY person_fields_insert ON person_fields FOR INSERT TO servicelater_app WITH CHECK (app_can('users:manage'));
+CREATE POLICY person_fields_update ON person_fields FOR UPDATE TO servicelater_app
+    USING (app_can('users:manage')) WITH CHECK (app_can('users:manage'));
+CREATE POLICY person_fields_delete ON person_fields FOR DELETE TO servicelater_app USING (app_can('users:manage'));
+
+-- +goose StatementBegin
+CREATE FUNCTION person_fields_touch() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    NEW.updated_at := now();
+    RETURN NEW;
+END $$;
+-- +goose StatementEnd
+CREATE TRIGGER person_fields_touch BEFORE UPDATE ON person_fields FOR EACH ROW EXECUTE FUNCTION person_fields_touch();
+
+CREATE INDEX users_organization_idx ON users (organization_id) WHERE organization_id IS NOT NULL;
+CREATE INDEX groups_organization_idx ON groups (organization_id) WHERE organization_id IS NOT NULL;
+
 -- +goose Down
+DROP TABLE person_fields;
+DROP FUNCTION person_fields_touch();
 DROP TABLE group_members;
 DROP TABLE groups;
 DROP FUNCTION groups_touch();
@@ -257,4 +355,8 @@ DROP TABLE rate_limits;
 DROP TABLE sessions;
 DROP TABLE user_credentials;
 DROP TABLE users;
+DROP TABLE organizations;
+DROP FUNCTION organizations_touch();
+DROP FUNCTION app_org_visible(uuid);
+DROP FUNCTION app_current_org();
 DROP FUNCTION users_keep_an_admin();

@@ -53,7 +53,7 @@ var predeclared = map[string]bool{
 	"record": true, "vars": true, "user": true, "now": true, "config": true,
 	"children": true, "get": true, "count": true, "update": true, "comment": true, "abort": true, "create": true,
 	"find_person": true, "find_group": true, "in_group": true, "row": true, "find_row": true, "share": true,
-	"put_row": true, "put_group": true, "put_person": true, "add_member": true,
+	"put_row": true, "organization": true, "find_organization": true, "put_organization": true, "put_group": true, "put_person": true, "add_member": true,
 	"json": true, "math": true, "time": true,
 }
 
@@ -437,6 +437,14 @@ type RowPut struct {
 type GroupPut struct {
 	Name        string
 	Description *string `json:",omitempty"`
+	// Organization puts it in the organization of that name ("": the provider's); nil leaves it.
+	Organization *string `json:",omitempty"`
+}
+
+// OrganizationPut is an organization a script asked for (put_organization).
+type OrganizationPut struct {
+	Name   string
+	Fields map[string]any `json:",omitempty"`
 }
 
 type PersonPut struct {
@@ -447,6 +455,8 @@ type PersonPut struct {
 	Fields map[string]any `json:",omitempty"`
 	// Password is set only for someone created.
 	Password string `json:"-"`
+	// Organization puts them in the organization of that name ("": the provider's); nil leaves it.
+	Organization *string `json:",omitempty"`
 }
 
 type MemberPut struct{ Group, Person string }
@@ -460,10 +470,11 @@ type Result struct {
 	// Shares are applied after the comments.
 	Shares []Share
 	// Directory data, applied first: rows, groups, people, memberships.
-	Rows    []RowPut
-	Groups  []GroupPut
-	People  []PersonPut
-	Members []MemberPut
+	Rows          []RowPut
+	Organizations []OrganizationPut
+	Groups        []GroupPut
+	People        []PersonPut
+	Members       []MemberPut
 	// Vars are a workflow step's new variables; Next the exit it took (empty: the step's next).
 	Vars    map[string]any
 	Next    string
@@ -472,7 +483,7 @@ type Result struct {
 
 // Changes is how many changes the run asked for, of every kind: what a caller checks before applying any.
 func (r *Result) Changes() int {
-	return len(r.Creates) + len(r.Updates) + len(r.Comments) + len(r.Shares) + len(r.Rows) + len(r.Groups) +
+	return len(r.Creates) + len(r.Updates) + len(r.Comments) + len(r.Shares) + len(r.Rows) + len(r.Organizations) + len(r.Groups) +
 		len(r.People) + len(r.Members)
 }
 

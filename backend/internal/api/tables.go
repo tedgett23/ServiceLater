@@ -673,7 +673,7 @@ func (h *handlers) listReferenceOptions(w http.ResponseWriter, r *http.Request) 
 	const most = 20
 	table := ""
 	switch {
-	case to == apps.RefPerson, to == apps.RefGroup:
+	case to == apps.RefPerson, to == apps.RefGroup, to == apps.RefOrganization:
 	case strings.HasPrefix(to, apps.RefTablePrefix):
 		table = apps.RefTable(to)
 		if p, _ := auth.PrincipalFrom(r.Context()); h.apps.Table(table) == nil || !p.Perms.CanData(authz.DataRead, table) {
@@ -681,7 +681,7 @@ func (h *handlers) listReferenceOptions(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	default:
-		writeError(w, http.StatusBadRequest, "to must be person, group or table:<name>")
+		writeError(w, http.StatusBadRequest, "to must be person, group, organization or table:<name>")
 		return
 	}
 	out := []referenceOptionDTO{}
@@ -706,6 +706,16 @@ func (h *handlers) listReferenceOptions(w http.ResponseWriter, r *http.Request) 
 				case strings.Contains(strings.ToLower(u.Name), strings.ToLower(search)):
 					out = append(out, referenceOptionDTO{ID: u.ID, Label: u.Name})
 				}
+			}
+			return err
+		case apps.RefOrganization:
+			args := dbgen.ListOrganizationsParams{Lim: most}
+			if search != "" {
+				args.Q = pgtype.Text{String: likeEscape(search), Valid: true}
+			}
+			orgs, err := q.ListOrganizations(r.Context(), args)
+			for _, o := range orgs {
+				out = append(out, referenceOptionDTO{ID: o.ID, Label: o.Name})
 			}
 			return err
 		case apps.RefGroup:

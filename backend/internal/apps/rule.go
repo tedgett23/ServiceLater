@@ -47,6 +47,8 @@ var ruleNameRE = regexp.MustCompile(`^[a-z][a-z0-9-]{1,62}$`)
 var SettableFields = map[string]string{
 	"title": "text", "description": "text", "priority": "number", "assignee_id": "text", "resolution": "text",
 	"assignment_group": "text", "risk": "text", "impact": "text",
+	// organization is set by name, like assignment_group ("" for the provider's own).
+	"organization": "text",
 }
 
 // FieldOwners are the settable fields that live in one record type's own table, so only rules and workflows for

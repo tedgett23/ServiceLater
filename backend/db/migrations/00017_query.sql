@@ -82,12 +82,7 @@ BEGIN
         RAISE EXCEPTION 'you may not run queries' USING ERRCODE = '42501';
     END IF;
     perms := ',' || array_to_string(p, ',') || ',';
-    hidden := CASE WHEN 'restricted:read' = ANY (p) THEN ','
-                   ELSE ',' || coalesce((SELECT string_agg(g.id::text, ',') FROM groups g
-                                          WHERE g.restricted
-                                            AND NOT EXISTS (SELECT 1 FROM group_members m
-                                                             WHERE m.group_id = g.id AND m.user_id = parts[1]::uuid)), '') || ','
-              END;
+    hidden := app_hidden_groups_of(user_id, p);
 END
 $$;
 -- +goose StatementEnd
@@ -152,14 +147,12 @@ COMMENT ON COLUMN query.record_types.retired_at IS 'When its app was removed; nu
 CREATE VIEW query.records WITH (security_barrier) AS
     SELECT t.id, tt.prefix || t.number::text AS reference, t.type, t.number, t.title, t.description, t.status,
            t.state_category, t.priority, t.requester_id, t.assignee_id, t.assignment_group_id, t.parent_id, t.fields,
-           t.created_at, t.updated_at
+           t.created_at, t.updated_at, t.organization_id
     FROM app_query_identity() me
-    JOIN tasks t ON t.requester_id = me.user_id
-        OR ((position(',records:read:' || t.type || ',' IN me.perms) > 0
-             OR (position(',records:read:*,' IN me.perms) > 0 AND position(',!private:' || t.type || ',' IN me.perms) = 0))
-            AND (t.assignment_group_id IS NULL
-                 OR t.assignee_id = me.user_id
-                 OR position(',' || t.assignment_group_id::text || ',' IN me.hidden) = 0))
+    JOIN tasks t ON app_record_visible(me.user_id, t.requester_id, t.assignee_id, t.assignment_group_id,
+        app_record_permission(me.perms, 'read', t.type), me.hidden,
+        EXISTS (SELECT FROM task_shares s JOIN group_members m ON m.group_id = s.group_id
+                WHERE s.task_id = t.id AND m.user_id = me.user_id))
     JOIN task_types tt ON tt.type = t.type;
 COMMENT ON VIEW query.records IS 'Records of every type that you can see: incidents, changes, requests, problems, tasks and app types. Join incidents, changes or requests on record_id for their own columns.';
 COMMENT ON COLUMN query.records.id IS 'The record''s id; other views name it record_id.';
@@ -178,6 +171,7 @@ COMMENT ON COLUMN query.records.parent_id IS 'For a task, the request it is part
 COMMENT ON COLUMN query.records.fields IS 'The extra fields its form declares, as a JSON object: fields->>''category''.';
 COMMENT ON COLUMN query.records.created_at IS 'When it was filed.';
 COMMENT ON COLUMN query.records.updated_at IS 'When it last changed.';
+COMMENT ON COLUMN query.records.organization_id IS 'The organization (customer) it belongs to (organizations.id); null for your own.';
 
 CREATE VIEW query.incidents WITH (security_barrier) AS
     SELECT i.task_id AS record_id, i.resolution, i.problem_id
@@ -261,11 +255,15 @@ COMMENT ON COLUMN query.slas.stopped_at IS 'When it stopped; null while running 
 
 CREATE VIEW query.people WITH (security_barrier) AS
     SELECT u.id, u.name, u.email, u.role, u.manager_id, u.deactivated_at,
-           EXISTS (SELECT 1 FROM service_accounts s WHERE s.user_id = u.id) AS service_account, u.created_at
+           EXISTS (SELECT 1 FROM service_accounts s WHERE s.user_id = u.id) AS service_account, u.created_at,
+           u.organization_id
     FROM app_query_identity() me
-    JOIN users u ON u.id = me.user_id OR position(',users:read,' IN me.perms) > 0
+    JOIN users v ON v.id = me.user_id
+    JOIN users u ON u.id = me.user_id
+        OR (position(',users:read,' IN me.perms) > 0
+            AND (v.organization_id IS NULL OR u.organization_id IS NULL OR u.organization_id = v.organization_id))
     WHERE u.app_name IS NULL;
-COMMENT ON VIEW query.people IS 'People: everyone if you may read the directory, otherwise only you. Records name them by id (requester_id, assignee_id...).';
+COMMENT ON VIEW query.people IS 'People: everyone if you may read the directory (someone in an organization: its people and your provider''s), otherwise only you. Records name them by id (requester_id, assignee_id...).';
 COMMENT ON COLUMN query.people.id IS 'Their id.';
 COMMENT ON COLUMN query.people.name IS 'Their name.';
 COMMENT ON COLUMN query.people.email IS 'Their email address.';
@@ -274,21 +272,27 @@ COMMENT ON COLUMN query.people.manager_id IS 'Their manager (people.id); null wh
 COMMENT ON COLUMN query.people.deactivated_at IS 'When they were deactivated; null while active.';
 COMMENT ON COLUMN query.people.service_account IS 'Whether this is a service account (signs in with API keys only).';
 COMMENT ON COLUMN query.people.created_at IS 'When they were added.';
+COMMENT ON COLUMN query.people.organization_id IS 'The organization (customer) they belong to (organizations.id); null for the provider''s own people.';
 
 CREATE VIEW query.groups WITH (security_barrier) AS
-    SELECT g.id, g.name, g.description, g.restricted, g.created_at
-    FROM app_query_identity() me, groups g;
-COMMENT ON VIEW query.groups IS 'Groups (teams) records are routed to.';
+    SELECT g.id, g.name, g.description, g.restricted, g.created_at, g.organization_id
+    FROM app_query_identity() me
+    JOIN users v ON v.id = me.user_id
+    JOIN groups g ON v.organization_id IS NULL OR g.organization_id IS NULL OR g.organization_id = v.organization_id;
+COMMENT ON VIEW query.groups IS 'Groups (teams) records are routed to (someone in an organization: its groups and the provider''s).';
 COMMENT ON COLUMN query.groups.id IS 'The group''s id.';
 COMMENT ON COLUMN query.groups.name IS 'Its name.';
 COMMENT ON COLUMN query.groups.description IS 'What it does.';
 COMMENT ON COLUMN query.groups.restricted IS 'Whether records routed to it are kept to its members.';
 COMMENT ON COLUMN query.groups.created_at IS 'When it was made.';
+COMMENT ON COLUMN query.groups.organization_id IS 'The organization (customer) it belongs to (organizations.id); null for the provider''s own.';
 
 CREATE VIEW query.group_members WITH (security_barrier) AS
     SELECT m.group_id, m.user_id, m.added_at
-    FROM app_query_identity() me, group_members m;
-COMMENT ON VIEW query.group_members IS 'Who is in which group.';
+    FROM query.groups g
+    JOIN group_members m ON m.group_id = g.id
+    JOIN query.people p ON p.id = m.user_id;
+COMMENT ON VIEW query.group_members IS 'Who is in which group, of the groups and people you can see.';
 COMMENT ON COLUMN query.group_members.group_id IS 'The group (groups.id).';
 COMMENT ON COLUMN query.group_members.user_id IS 'The member (people.id).';
 COMMENT ON COLUMN query.group_members.added_at IS 'When they joined it.';
@@ -440,7 +444,21 @@ CREATE FUNCTION app_saved_view_dependents(p_name text)
 $$;
 -- +goose StatementEnd
 
+-- Organizations as the API shows them.
+CREATE VIEW query.organizations WITH (security_barrier) AS
+    SELECT o.id, o.name, o.fields, o.created_at
+    FROM app_query_identity() me
+    JOIN users v ON v.id = me.user_id
+    JOIN organizations o ON v.organization_id IS NULL OR o.id = v.organization_id;
+COMMENT ON VIEW query.organizations IS 'Organizations (customers): all of them for the provider''s people, otherwise only your own. People, groups and records belong to one; none means the provider.';
+COMMENT ON COLUMN query.organizations.id IS 'Its id; records, people and groups name it as organization_id.';
+COMMENT ON COLUMN query.organizations.name IS 'Its name.';
+COMMENT ON COLUMN query.organizations.fields IS 'The fields apps add to organizations, as a JSON object.';
+COMMENT ON COLUMN query.organizations.created_at IS 'When it was added.';
+
+
 -- +goose Down
+DROP VIEW query.organizations;
 DROP FUNCTION app_saved_view_dependents(text);
 DROP TABLE saved_views;
 DROP VIEW query.history;

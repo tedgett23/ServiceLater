@@ -33,10 +33,13 @@ type groupDTO struct {
 	Restricted bool `json:"restricted"`
 	// CalendarID is the business calendar the group works by, or null: SLAs that count "the assignment group's
 	// calendar" use it for records routed here.
-	CalendarID  *uuid.UUID `json:"calendar_id"`
-	MemberCount int64      `json:"member_count"`
-	CreatedAt   time.Time  `json:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
+	CalendarID *uuid.UUID `json:"calendar_id"`
+	// OrganizationID is the organization (customer) it belongs to; null for the provider's own. Someone in an
+	// organization sees only its groups and the provider's.
+	OrganizationID *uuid.UUID `json:"organization_id"`
+	MemberCount    int64      `json:"member_count"`
+	CreatedAt      time.Time  `json:"created_at"`
+	UpdatedAt      time.Time  `json:"updated_at"`
 }
 
 // memberDTO is one person in a group.
@@ -63,6 +66,9 @@ func toGroup(g dbgen.Group, members int64) groupDTO {
 	out := groupDTO{ID: g.ID, Name: g.Name, Description: g.Description, Restricted: g.Restricted, MemberCount: members, CreatedAt: g.CreatedAt.Time, UpdatedAt: g.UpdatedAt.Time}
 	if g.CalendarID.Valid {
 		out.CalendarID = &g.CalendarID.UUID
+	}
+	if g.OrganizationID.Valid {
+		out.OrganizationID = &g.OrganizationID.UUID
 	}
 	return out
 }
@@ -99,7 +105,7 @@ func (h *handlers) listGroups(w http.ResponseWriter, r *http.Request) {
 	if !h.tx(w, r, func(q *dbgen.Queries, _ auth.Principal) error {
 		rows, err := q.ListGroups(r.Context())
 		for _, g := range rows {
-			out = append(out, toGroup(dbgen.Group{ID: g.ID, Name: g.Name, Description: g.Description, Restricted: g.Restricted, CreatedAt: g.CreatedAt, UpdatedAt: g.UpdatedAt, CalendarID: g.CalendarID}, g.MemberCount))
+			out = append(out, toGroup(dbgen.Group{ID: g.ID, Name: g.Name, Description: g.Description, Restricted: g.Restricted, CreatedAt: g.CreatedAt, UpdatedAt: g.UpdatedAt, CalendarID: g.CalendarID, OrganizationID: g.OrganizationID}, g.MemberCount))
 		}
 		return err
 	}) {
@@ -116,14 +122,16 @@ func restrictGuard(p auth.Principal) error {
 	return nil
 }
 
-// POST /groups (admin) with {"name": "...", "description": "...", "restricted": false}. Making it restricted needs
-// roles:manage.
+// POST /groups (admin) with {"name": "...", "description": "...", "restricted": false, "organization_id"?}. Making it
+// restricted needs roles:manage; putting it in an organization, organizations:manage.
 func (h *handlers) createGroup(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Name        string `json:"name"`
 		Description string `json:"description"`
 		// Restricted keeps the records routed to the group to its members.
 		Restricted bool `json:"restricted"`
+		// OrganizationID puts it in an organization (a customer's group); none: the provider's.
+		OrganizationID *uuid.UUID `json:"organization_id"`
 	}
 	if !decode(w, r, &req) {
 		return
@@ -143,8 +151,19 @@ func (h *handlers) createGroup(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		g, err := q.CreateGroup(r.Context(), dbgen.CreateGroupParams{Name: name, Description: req.Description, Restricted: req.Restricted})
+		if err != nil {
+			return groupConflict(err)
+		}
+		if req.OrganizationID != nil {
+			if err := setOrganization(r.Context(), q, p, req.OrganizationID, func(org uuid.NullUUID) error {
+				return q.SetGroupOrganization(r.Context(), dbgen.SetGroupOrganizationParams{ID: g.ID, OrganizationID: org})
+			}); err != nil {
+				return err
+			}
+			g.OrganizationID = uuid.NullUUID{UUID: *req.OrganizationID, Valid: true}
+		}
 		out = toGroup(g, 0)
-		return groupConflict(err)
+		return nil
 	}) {
 		return
 	}
@@ -164,7 +183,7 @@ func (h *handlers) getGroup(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		out.groupDTO = toGroup(dbgen.Group{ID: g.ID, Name: g.Name, Description: g.Description, Restricted: g.Restricted, CreatedAt: g.CreatedAt, UpdatedAt: g.UpdatedAt, CalendarID: g.CalendarID}, g.MemberCount)
+		out.groupDTO = toGroup(dbgen.Group{ID: g.ID, Name: g.Name, Description: g.Description, Restricted: g.Restricted, CreatedAt: g.CreatedAt, UpdatedAt: g.UpdatedAt, CalendarID: g.CalendarID, OrganizationID: g.OrganizationID}, g.MemberCount)
 		out.Members = []memberDTO{}
 		if p.Perms.Has(authz.UsersRead) {
 			if out.Members, err = groupMembers(r, q, id); err != nil {
@@ -206,6 +225,8 @@ func (h *handlers) updateGroup(w http.ResponseWriter, r *http.Request) {
 		Restricted *bool `json:"restricted"`
 		// CalendarID is the business calendar the group works by; null for none.
 		CalendarID nullable[uuid.UUID] `json:"calendar_id"`
+		// OrganizationID moves it to an organization (organizations:manage); null: the provider's.
+		OrganizationID nullable[uuid.UUID] `json:"organization_id"`
 	}
 	if !decode(w, r, &req) {
 		return
@@ -255,9 +276,16 @@ func (h *handlers) updateGroup(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 		}
+		if req.OrganizationID.Set {
+			if err := setOrganization(r.Context(), q, p, req.OrganizationID.Value, func(org uuid.NullUUID) error {
+				return q.SetGroupOrganization(r.Context(), dbgen.SetGroupOrganizationParams{ID: id, OrganizationID: org})
+			}); err != nil {
+				return err
+			}
+		}
 		cur, err := q.GetGroup(r.Context(), g.ID)
 		out = toGroup(dbgen.Group{ID: cur.ID, Name: cur.Name, Description: cur.Description, CreatedAt: cur.CreatedAt, UpdatedAt: cur.UpdatedAt,
-			Restricted: cur.Restricted, CalendarID: cur.CalendarID}, cur.MemberCount)
+			Restricted: cur.Restricted, CalendarID: cur.CalendarID, OrganizationID: cur.OrganizationID}, cur.MemberCount)
 		return err
 	}) {
 		return

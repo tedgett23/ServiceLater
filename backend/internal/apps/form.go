@@ -34,15 +34,16 @@ var FormFieldTypes = []string{FieldText, FieldTextarea, FieldNumber, FieldBoolea
 
 // Reference targets: what a reference field's to: names.
 const (
-	RefPerson      = "person"
-	RefGroup       = "group"
-	RefTablePrefix = "table:"
+	RefPerson       = "person"
+	RefGroup        = "group"
+	RefOrganization = "organization"
+	RefTablePrefix  = "table:"
 )
 
 // validTarget says to: names something a reference may point at (a table's name is checked at install).
 func validTarget(to string) bool {
 	switch to {
-	case RefPerson, RefGroup:
+	case RefPerson, RefGroup, RefOrganization:
 		return true
 	}
 	return strings.HasPrefix(to, RefTablePrefix) && cmdbNameRE.MatchString(RefTable(to))
@@ -591,7 +592,7 @@ func (fd *FormField) validateExtra(owner string, reserved func(string) bool, at,
 	}
 	switch {
 	case fd.Type == FieldReference && !validTarget(fd.To):
-		p.add(file, "%s: a reference needs to: person, group or table:<name> (an app's table), got %q", at, fd.To)
+		p.add(file, "%s: a reference needs to: person, group, organization or table:<name> (an app's table), got %q", at, fd.To)
 	case fd.Type != FieldReference && fd.To != "":
 		p.add(file, "%s: only a reference has to:", at)
 	}

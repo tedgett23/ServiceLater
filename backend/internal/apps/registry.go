@@ -211,13 +211,16 @@ func (r *Registry) Load(ctx context.Context) error {
 				next.classes[c.Name] = &c
 				continue
 			}
-			if d.Kind == "person_fields" {
+			if d.Kind == "person_fields" || d.Kind == "organization_fields" {
 				var pf PersonFields
 				if err := json.Unmarshal(d.Body, &pf); err != nil {
 					slog.Error("skipping unreadable person fields", "app", d.AppName, "name", d.Name, "err", err)
 					continue
 				}
 				pf.App, pf.Version = d.AppName, versions[d.AppName]
+				if pf.Of == "" {
+					pf.Of = OfPeople
+				}
 				next.people = append(next.people, &pf)
 				continue
 			}
@@ -406,8 +409,27 @@ func builtinForm(recordType string) *Form {
 func (r *Registry) Class(name string) *Class { return r.snap.Load().classes[name] }
 
 // PersonFields are the fields installed apps add to people, by app.
-func (r *Registry) PersonFields() []*PersonFields {
-	out := slices.Clone(r.snap.Load().people)
+func (r *Registry) PersonFields() []*PersonFields { return r.addedFields(OfPeople) }
+
+// OrganizationFields are the fields installed apps add to organizations, by app.
+func (r *Registry) OrganizationFields() []*PersonFields { return r.addedFields(OfOrganizations) }
+
+// OrganizationFieldList is every field apps add to organizations, in order.
+func (r *Registry) OrganizationFieldList() []FormField {
+	var out []FormField
+	for _, pf := range r.OrganizationFields() {
+		out = append(out, pf.Fields...)
+	}
+	return out
+}
+
+func (r *Registry) addedFields(of string) []*PersonFields {
+	var out []*PersonFields
+	for _, pf := range r.snap.Load().people {
+		if pf.Of == of {
+			out = append(out, pf)
+		}
+	}
 	slices.SortFunc(out, func(a, b *PersonFields) int { return strings.Compare(a.App+"/"+a.Name, b.App+"/"+b.Name) })
 	return out
 }

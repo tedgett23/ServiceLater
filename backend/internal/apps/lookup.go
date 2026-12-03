@@ -85,7 +85,7 @@ func formFieldKind(target, field string) string {
 // taskLookupFields are the fields every record type can be counted by: each has an index on tasks.
 var taskLookupFields = map[string]string{
 	"id": lookupID, "status": lookupText, "state_category": lookupText,
-	"requester_id": lookupID, "assignee_id": lookupID, "assignment_group_id": lookupID,
+	"requester_id": lookupID, "assignee_id": lookupID, "assignment_group_id": lookupID, "organization_id": lookupID,
 }
 
 // LookupTargets are what a lookup can count, and the fields each can be filtered by. The SQL function

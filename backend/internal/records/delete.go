@@ -15,7 +15,7 @@ import (
 
 // Delete removes a record for good: with records:delete:<type>, and only once nothing points at it (its tasks, the
 // incidents and changes linked to it as a problem), else a conflict naming them. Its comments, links, files, clocks
-// and notifications go with it; the trigger tasks_deleted (00021_record_deletions) keeps what was deleted in
+// and notifications go with it; the trigger tasks_deleted (00007_records) keeps what was deleted in
 // record_deletions, cancels the record's runs and tells those watching. Rules do not run: no app reacts to a delete.
 func (s *Service) Delete(ctx context.Context, q *dbgen.Queries, a Actor, id uuid.UUID) error {
 	row, err := q.GetTaskForUpdate(ctx, id)

@@ -68,14 +68,15 @@ kept too. People read their own (`GET /api/v1/query/runs`); `settings:manage` re
 
 | View | Rows | Who sees them |
 |---|---|---|
-| `records` | every record (incidents, changes, requests, problems, tasks, app types), with `reference`, status, `state_category`, priority, people and group ids, `fields` (jsonb) | the requester, or `records:read:<type>` unless it is routed to a restricted group hidden from them (`app_sees_task`) |
+| `records` | every record (incidents, changes, requests, problems, tasks, app types), with `reference`, status, `state_category`, priority, people and group ids, `fields` (jsonb), `organization_id` | the requester, or `records:read:<type>` unless it is routed to a restricted group hidden from them (`app_sees_task`) |
 | `incidents`, `changes`, `requests` | each type's own columns, by `record_id` | as `records` |
 | `comments` | comments by `record_id` | as `records`; internal notes only with `comments:internal` |
 | `attachments` | finished uploads' names, types and sizes (not the files) | as `records` |
 | `slas` | SLA clocks, with the label they started with | as `records` |
 | `history` | field-by-field changes (`subject` task, ci or setting) | a record's as `records`, an item's with `cmdb:read`, a setting's with `settings:manage` |
-| `people` | people (never app principals), with `service_account` | everyone with `users:read`, otherwise only themselves |
-| `groups`, `group_members` | teams and who is in them | everyone who may query, as in the app |
+| `people` | people (never app principals), with `service_account` and `organization_id` | everyone with `users:read` (someone in an organization: its people and the provider's), otherwise only themselves |
+| `groups`, `group_members` | teams (with `organization_id`) and who is in them | everyone who may query, as in the app (someone in an organization: its groups and the provider's) |
+| `organizations` | customers, with the `fields` apps add | the provider's people all of them, anyone else their own |
 | `cis`, `ci_relationships`, `record_cis` | items, how they relate, which records affect them | `cmdb:read` (and the record, for links) |
 | `articles`, `record_articles` | knowledge articles, with `reference` | published ones by audience, others with `knowledge:write` or `knowledge:publish` |
 | `record_types` | the types, with `prefix` and `retired_at` | everyone who may query |

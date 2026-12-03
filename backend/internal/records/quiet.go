@@ -131,7 +131,7 @@ func (s *Service) CreateQuiet(ctx context.Context, q *dbgen.Queries, a Actor, in
 		ID: uuid.NullUUID{UUID: newID, Valid: true}, Type: final.Type, Title: strings.TrimSpace(final.Title), Description: final.Description,
 		Priority: final.Priority, RequesterID: d.requester, Status: final.Status, StateCategory: final.StateCategory,
 		AssignmentGroupID: nullUUID(final.AssignmentGroupID), AssigneeID: nullUUID(final.AssigneeID), Fields: EncodeFields(final.Fields),
-		ParentID: nullUUID(final.ParentID)})
+		ParentID: nullUUID(final.ParentID), OrganizationID: nullUUID(final.OrganizationID)})
 	if err != nil {
 		return Ticket{}, err
 	}
@@ -222,6 +222,9 @@ func changesBetween(at time.Time, cur, next Ticket) []historyEntry {
 	}
 	if !sameUUID(cur.AssignmentGroupID, next.AssignmentGroupID) {
 		add("assignment_group_id", uuidOrNil(cur.AssignmentGroupID), uuidOrNil(next.AssignmentGroupID))
+	}
+	if !sameUUID(cur.OrganizationID, next.OrganizationID) {
+		add("organization_id", uuidOrNil(cur.OrganizationID), uuidOrNil(next.OrganizationID))
 	}
 	keys := map[string]bool{}
 	for k := range cur.Fields {

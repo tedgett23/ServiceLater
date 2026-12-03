@@ -384,6 +384,12 @@ func Assign(rec *expr.Record, field string, x any) error {
 		} else {
 			rec.AssignmentGroup, rec.AssignmentGroupID = &s, nil
 		}
+	case "organization":
+		if s == "" {
+			rec.Organization, rec.OrganizationID = nil, nil
+		} else {
+			rec.Organization, rec.OrganizationID = &s, nil
+		}
 	default:
 		return fmt.Errorf("cannot set %q", a.Field)
 	}

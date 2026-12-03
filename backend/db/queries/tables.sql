@@ -1,4 +1,4 @@
--- Rows of apps' tables (00027_app_tables), as the reader may see them (data:read:<table>, by row-level security).
+-- Rows of apps' tables (00007_records), as the reader may see them (data:read:<table>, by row-level security).
 
 -- name: ListRows :many
 -- A table's rows by name, optionally those whose name contains q (any case).

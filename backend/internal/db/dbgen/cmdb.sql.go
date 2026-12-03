@@ -752,7 +752,7 @@ const quietCIChanges = `-- name: QuietCIChanges :exec
 SELECT set_config('app.ci_bulk', 'on', true)
 `
 
-// For a bulk change: the cis triggers send no event per row (migration 00036); NotifyCIBulk sends one at the end.
+// For a bulk change: the cis triggers send no event per row (00010_cmdb); NotifyCIBulk sends one at the end.
 func (q *Queries) QuietCIChanges(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, quietCIChanges)
 	return err

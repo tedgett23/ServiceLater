@@ -32,8 +32,13 @@ func (s *Service) applyDirectory(ctx context.Context, q *dbgen.Queries, a Actor,
 			return &ScriptError{Reference: r.Table + " " + r.Name, Err: err}
 		}
 	}
+	for _, o := range res.Organizations {
+		if err := s.PutOrganization(ctx, q, a, o.Name, o.Fields); err != nil {
+			return &ScriptError{Reference: "organization " + o.Name, Err: err}
+		}
+	}
 	for _, g := range res.Groups {
-		if err := putGroup(ctx, q, a, g.Name, g.Description); err != nil {
+		if err := putGroup(ctx, q, a, g); err != nil {
 			return &ScriptError{Reference: "group " + g.Name, Err: err}
 		}
 	}
@@ -109,8 +114,64 @@ func sameJSON(a, b []byte) bool {
 	return string(xa) == string(ya)
 }
 
-// putGroup adds a group of that name, or gives the one of that name (any case) the description when one is given.
-func putGroup(ctx context.Context, q *dbgen.Queries, a Actor, name string, description *string) error {
+// PutOrganization adds an organization named name, or brings the one of that name (any case) up to date with fields.
+func (s *Service) PutOrganization(ctx context.Context, q *dbgen.Queries, a Actor, name string, fields map[string]any) error {
+	if !a.Can(authz.OrganizationsManage) {
+		return Forbidden("adding organizations needs the organizations:manage permission")
+	}
+	name = strings.TrimSpace(name)
+	if name == "" || len([]rune(name)) > 200 {
+		return Invalid("an organization's name is 1 to 200 characters")
+	}
+	defs := s.Apps.OrganizationFieldList()
+	cur, err := q.GetOrganizationByName(ctx, name)
+	creating := errors.Is(err, pgx.ErrNoRows)
+	if err != nil && !creating {
+		return err
+	}
+	stored := map[string]any{}
+	if !creating {
+		stored = DecodeFields(cur.Fields)
+	}
+	next, msg := apps.ApplyFieldValues("Organizations", defs, stored, fields)
+	if msg != "" {
+		return Invalid(msg)
+	}
+	if err := CheckReferences(ctx, q, defs, stored, next); err != nil {
+		return err
+	}
+	raw := mustJSON(next)
+	if creating {
+		_, err = q.CreateOrganization(ctx, dbgen.CreateOrganizationParams{Name: name, Fields: raw})
+		return err
+	}
+	if sameJSON(cur.Fields, raw) {
+		return nil
+	}
+	_, err = q.UpdateOrganization(ctx, dbgen.UpdateOrganizationParams{ID: cur.ID, Name: cur.Name, Fields: raw})
+	return err
+}
+
+// organizationNamed is the organization a directory put names: "" the provider's (null); an unknown name is a mistake.
+func organizationNamed(ctx context.Context, q *dbgen.Queries, a Actor, name string) (uuid.NullUUID, error) {
+	if !a.Can(authz.OrganizationsManage) {
+		return uuid.NullUUID{}, Forbidden("saying which organization someone or a group belongs to needs the organizations:manage permission")
+	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return uuid.NullUUID{}, nil
+	}
+	o, err := q.GetOrganizationByName(ctx, name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.NullUUID{}, Invalid(fmt.Sprintf("there is no organization %q", name))
+	}
+	return uuid.NullUUID{UUID: o.ID, Valid: err == nil}, err
+}
+
+// putGroup adds a group of that name, or gives the one of that name (any case) the description and organization when
+// given.
+func putGroup(ctx context.Context, q *dbgen.Queries, a Actor, put script.GroupPut) error {
+	name, description := put.Name, put.Description
 	if !a.Can(authz.GroupsManage) {
 		return Forbidden("adding groups needs the groups:manage permission")
 	}
@@ -118,17 +179,35 @@ func putGroup(ctx context.Context, q *dbgen.Queries, a Actor, name string, descr
 	if name == "" || len(name) > 200 {
 		return Invalid("a group's name is 1 to 200 characters")
 	}
+	var org uuid.NullUUID
+	if put.Organization != nil {
+		var err error
+		if org, err = organizationNamed(ctx, q, a, *put.Organization); err != nil {
+			return err
+		}
+	}
 	g, err := q.GetGroupByName(ctx, name)
 	if errors.Is(err, pgx.ErrNoRows) {
 		desc := ""
 		if description != nil {
 			desc = *description
 		}
-		_, err = q.CreateGroup(ctx, dbgen.CreateGroupParams{Name: name, Description: desc, Restricted: false})
+		made, err := q.CreateGroup(ctx, dbgen.CreateGroupParams{Name: name, Description: desc, Restricted: false})
+		if err != nil || !org.Valid {
+			return err
+		}
+		return q.SetGroupOrganization(ctx, dbgen.SetGroupOrganizationParams{ID: made.ID, OrganizationID: org})
+	}
+	if err != nil {
 		return err
 	}
-	if err != nil || description == nil || g.Description == *description {
-		return err
+	if put.Organization != nil && g.OrganizationID != org {
+		if err := q.SetGroupOrganization(ctx, dbgen.SetGroupOrganizationParams{ID: g.ID, OrganizationID: org}); err != nil {
+			return err
+		}
+	}
+	if description == nil || g.Description == *description {
+		return nil
 	}
 	_, err = q.UpdateGroup(ctx, dbgen.UpdateGroupParams{ID: g.ID, Description: pgtype.Text{String: *description, Valid: true}})
 	return err
@@ -149,6 +228,13 @@ func (s *Service) putPerson(ctx context.Context, q *dbgen.Queries, a Actor, p sc
 		return Invalid("a person brought in is an end_user or an agent")
 	}
 	name := strings.TrimSpace(p.Name)
+	var org uuid.NullUUID
+	if p.Organization != nil {
+		var err error
+		if org, err = organizationNamed(ctx, q, a, *p.Organization); err != nil {
+			return err
+		}
+	}
 	u, err := q.GetUserByEmail(ctx, email)
 	creating := errors.Is(err, pgx.ErrNoRows)
 	if err != nil && !creating {
@@ -181,6 +267,11 @@ func (s *Service) putPerson(ctx context.Context, q *dbgen.Queries, a Actor, p sc
 		}
 	} else if u.AppName.Valid {
 		return Invalid("that address belongs to an app")
+	}
+	if p.Organization != nil && u.OrganizationID != org && (creating || u.Role != "admin") {
+		if err := q.SetUserOrganization(ctx, dbgen.SetUserOrganizationParams{ID: u.ID, OrganizationID: org}); err != nil {
+			return err
+		}
 	}
 	// An admin is never changed by an import, but for the fields apps add: a ServiceNow user sharing an admin's
 	// address must not rename or deactivate them.

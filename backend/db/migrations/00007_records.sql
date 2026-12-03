@@ -86,7 +86,7 @@ $$;
 -- defined again (tests do), so a sequence left behind is reused, not an error.
 -- +goose StatementBegin
 CREATE FUNCTION task_types_create_sequence() RETURNS trigger
-    LANGUAGE plpgsql
+    LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
     AS $$
 BEGIN
     EXECUTE format('CREATE SEQUENCE IF NOT EXISTS %I', 'task_number_' || NEW.type);
@@ -96,6 +96,7 @@ $$;
 -- +goose StatementEnd
 CREATE TRIGGER task_types_create_sequence AFTER INSERT ON task_types
     FOR EACH ROW EXECUTE FUNCTION task_types_create_sequence();
+REVOKE ALL ON FUNCTION task_types_create_sequence() FROM PUBLIC;
 
 -- The core types (apps.CoreRecordTypes). Apps give them their lifecycles and forms.
 INSERT INTO task_types (type, prefix, label, plural, anyone_may_file, from_catalog) VALUES
@@ -140,7 +141,9 @@ CREATE TABLE tasks (
     updated_at          timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT tasks_type_number_key UNIQUE (type, number),
     -- Lets an extension table prove its row belongs to a record of the right type.
-    CONSTRAINT tasks_id_type_key UNIQUE (id, type)
+    CONSTRAINT tasks_id_type_key UNIQUE (id, type),
+    -- The organization (customer) it belongs to: its requester's when filed; null: the provider's own.
+    organization_id     uuid REFERENCES organizations (id)
 );
 CREATE INDEX tasks_requester_idx ON tasks (requester_id);
 CREATE INDEX tasks_assignee_idx ON tasks (assignee_id) WHERE assignee_id IS NOT NULL;
@@ -148,6 +151,79 @@ CREATE INDEX tasks_assignment_group_idx ON tasks (assignment_group_id) WHERE ass
 CREATE INDEX tasks_parent_idx ON tasks (parent_id) WHERE parent_id IS NOT NULL;
 CREATE INDEX tasks_status_idx ON tasks (status);
 CREATE INDEX tasks_state_category_idx ON tasks (state_category);
+-- The queue's orders, so a page is read from an index and stops after the page instead of sorting every record
+-- (ticketIDQuery in internal/api/ticket_list.go): newest first by type (an app's list), and across types (My work),
+-- and by last change for a type. Numbers already have tasks_type_number_key.
+CREATE INDEX tasks_type_created_idx ON tasks (type, created_at DESC, id DESC);
+CREATE INDEX tasks_created_idx ON tasks (created_at DESC, id DESC);
+CREATE INDEX tasks_type_updated_idx ON tasks (type, updated_at DESC, id DESC);
+CREATE INDEX tasks_organization_idx ON tasks (organization_id, created_at DESC) WHERE organization_id IS NOT NULL;
+
+-- Sharing a record with groups (docs/apps-platform.md §9.9; the user's call 2026-12-02: generic, groups only, two
+-- levels). A share gives the members of one group one record: read (see it, comment publicly, as its requester
+-- may) or work (also change it, move it and be assigned it, as someone holding records:update for its type may,
+-- for this record only). Nothing else: no internal notes, no other records, no permissions. A customer's managers
+-- are a group shared at read, a customer's own IT people a group shared at work. Sharing is done by whoever may
+-- update records of the type (not by a work share: it cannot pass itself on).
+CREATE TABLE task_shares (
+    task_id    uuid NOT NULL REFERENCES tasks (id) ON DELETE CASCADE,
+    group_id   uuid NOT NULL REFERENCES groups (id) ON DELETE CASCADE,
+    access     text NOT NULL CONSTRAINT task_shares_access CHECK (access IN ('read', 'work')),
+    created_by uuid REFERENCES users (id) ON DELETE SET NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (task_id, group_id)
+);
+-- A group's records (the primary key covers one record's groups).
+CREATE INDEX task_shares_group_tasks_idx ON task_shares (group_id) INCLUDE (task_id);
+
+-- Someone's share of a record: work, read, or null. SECURITY DEFINER: it is part of the tasks read policy, and reading
+-- task_shares under RLS from there would recurse. Costly on purpose, so the planner tries it last.
+-- +goose StatementBegin
+CREATE FUNCTION app_user_task_share(p_user uuid, p_id uuid) RETURNS text
+    LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public COST 1000
+    AS $$
+    SELECT max(s.access) FROM task_shares s
+      JOIN group_members m ON m.group_id = s.group_id AND m.user_id = p_user
+     WHERE s.task_id = p_id
+$$;
+-- +goose StatementEnd
+-- The caller's.
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION app_task_share(p_id uuid) RETURNS text
+    LANGUAGE sql STABLE COST 1000
+    AS $$ SELECT app_user_task_share(app_current_user_id(), p_id) $$;
+-- +goose StatementEnd
+REVOKE ALL ON FUNCTION app_task_share(uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app_user_task_share(uuid, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION app_task_share(uuid) TO servicelater_app;
+GRANT EXECUTE ON FUNCTION app_user_task_share(uuid, uuid) TO servicelater_app;
+
+ALTER TABLE task_shares ENABLE ROW LEVEL SECURITY;
+CREATE POLICY task_shares_select ON task_shares FOR SELECT TO servicelater_app
+    USING (EXISTS (SELECT 1 FROM tasks t WHERE t.id = task_id));
+CREATE POLICY task_shares_insert ON task_shares FOR INSERT TO servicelater_app
+    WITH CHECK (EXISTS (SELECT 1 FROM tasks t WHERE t.id = task_id AND app_can_record('update', t.type)));
+CREATE POLICY task_shares_update ON task_shares FOR UPDATE TO servicelater_app
+    USING (EXISTS (SELECT 1 FROM tasks t WHERE t.id = task_id AND app_can_record('update', t.type)))
+    WITH CHECK (EXISTS (SELECT 1 FROM tasks t WHERE t.id = task_id AND app_can_record('update', t.type)));
+CREATE POLICY task_shares_delete ON task_shares FOR DELETE TO servicelater_app
+    USING (EXISTS (SELECT 1 FROM tasks t WHERE t.id = task_id AND app_can_record('update', t.type)));
+
+-- The queue can find candidate IDs directly by group. Reading task_shares as the app role
+-- re-enters the tasks RLS policy once per share. This owner query returns only the acting
+-- user's own shares, and the outer ticket query still runs under RLS.
+
+-- +goose StatementBegin
+CREATE FUNCTION app_shared_task_ids() RETURNS uuid[]
+    LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
+    AS $$
+    SELECT ARRAY(SELECT s.task_id FROM group_members m JOIN task_shares s ON s.group_id = m.group_id
+                 WHERE m.user_id = app_current_user_id())
+$$;
+-- +goose StatementEnd
+
+REVOKE ALL ON FUNCTION app_shared_task_ids() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION app_shared_task_ids() TO servicelater_app;
 
 -- A record the caller is saving stays visible to them until the transaction ends, even when the save routes it to a
 -- restricted group they are not in (handing a misfiled ticket to HR): without this, Postgres would refuse the save,
@@ -168,28 +244,36 @@ CREATE FUNCTION app_sees_task(p_id uuid, p_type text, p_requester uuid, p_assign
     RETURNS boolean
     LANGUAGE sql STABLE
     AS $$
-    SELECT p_requester = app_current_user_id()
-        OR (p_saving AND position(',' || p_id::text || ',' IN coalesce(current_setting('app.saving', true), ',')) > 0)
-        OR (app_can_record('read', p_type)
-            AND (p_group IS NULL
-                 OR p_assignee = app_current_user_id()
-                 OR position(',' || p_group::text || ',' IN coalesce(current_setting('app.hidden_groups', true), ',')) = 0));
+    SELECT (p_saving AND position(',' || p_id::text || ',' IN coalesce(current_setting('app.saving', true), ',')) > 0)
+        OR app_record_visible(app_current_user_id(), p_requester, p_assignee, p_group,
+                              app_can_record('read', p_type), coalesce(current_setting('app.hidden_groups', true), ','),
+                              coalesce(current_setting('app.share_groups', true), ',') <> ',' AND app_task_share(p_id) IS NOT NULL)
 $$;
 -- +goose StatementEnd
 
 -- The same, for someone other than the caller (who gets a notification, say). Works it out from scratch.
+-- Whether someone else sees a record (a notification's recipient), with its id (shares are per record).
+-- +goose StatementBegin
+CREATE FUNCTION app_user_sees_task(p_user uuid, p_type text, p_requester uuid, p_assignee uuid, p_group uuid, p_id uuid)
+    RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
+    AS $$
+    WITH actor AS MATERIALIZED (SELECT app_permissions_of(p_user) AS perms)
+    SELECT app_record_visible(p_user, p_requester, p_assignee, p_group,
+               app_record_permission(',' || array_to_string(perms, ',') || ',', 'read', p_type),
+               app_hidden_groups_of(p_user, perms), p_id IS NOT NULL AND app_user_task_share(p_user, p_id) IS NOT NULL)
+    FROM actor
+$$;
+-- +goose StatementEnd
+REVOKE ALL ON FUNCTION app_user_sees_task(uuid, text, uuid, uuid, uuid, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION app_user_sees_task(uuid, text, uuid, uuid, uuid, uuid) TO servicelater_app;
+
 -- +goose StatementBegin
 CREATE FUNCTION app_user_sees_task(p_user uuid, p_type text, p_requester uuid, p_assignee uuid, p_group uuid)
     RETURNS boolean
     LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
     AS $$
-    SELECT p_user = p_requester
-        OR (app_user_can_record(p_user, 'read', p_type)
-            AND (p_group IS NULL
-                 OR p_assignee = p_user
-                 OR NOT EXISTS (SELECT 1 FROM groups g WHERE g.id = p_group AND g.restricted)
-                 OR EXISTS (SELECT 1 FROM group_members m WHERE m.group_id = p_group AND m.user_id = p_user)
-                 OR app_user_can(p_user, 'restricted:read')));
+    SELECT app_user_sees_task(p_user, p_type, p_requester, p_assignee, p_group, NULL)
 $$;
 -- +goose StatementEnd
 
@@ -202,8 +286,9 @@ CREATE POLICY tasks_insert ON tasks FOR INSERT TO servicelater_app
     WITH CHECK ((app_can_record('create', type) OR app_anyone_may_file(type))
                 AND (requester_id = app_current_user_id() OR app_can_record('update', type)));
 CREATE POLICY tasks_update ON tasks FOR UPDATE TO servicelater_app
-    USING (app_can_record('update', type) AND app_sees_task(id, type, requester_id, assignee_id, assignment_group_id, true))
-    WITH CHECK (app_can_record('update', type));
+    USING ((app_can_record('update', type) AND app_sees_task(id, type, requester_id, assignee_id, assignment_group_id, true))
+           OR app_task_share(id) = 'work')
+    WITH CHECK (app_can_record('update', type) OR app_task_share(id) = 'work');
 CREATE POLICY tasks_delete ON tasks FOR DELETE TO servicelater_app
     USING (app_can_record('delete', type) AND app_sees_task(id, type, requester_id, assignee_id, assignment_group_id, false));
 
@@ -254,7 +339,10 @@ BEGIN
         NEW.updated_at = coalesce(given, now());
     ELSIF given IS NOT NULL THEN
         NEW.created_at = given;
-        NEW.updated_at = given;
+        -- A quiet import files a record as it ended up: last changed at its last change (app.quiet_updated_at), which
+        -- is after it was created and not in the future.
+        NEW.updated_at = greatest(given, least(coalesce(nullif(current_setting('app.quiet_updated_at', true), '')::timestamptz, given),
+                                              now() + interval '1 minute'));
     END IF;
     PERFORM pg_notify('ticket_changes', json_build_object(
         'op', TG_OP, 'id', NEW.id, 'type', NEW.type, 'number', NEW.number, 'status', NEW.status,
@@ -344,8 +432,8 @@ CREATE POLICY incidents_select ON incidents FOR SELECT TO servicelater_app
 CREATE POLICY incidents_insert ON incidents FOR INSERT TO servicelater_app
     WITH CHECK (EXISTS (SELECT 1 FROM tasks t WHERE t.id = task_id));
 CREATE POLICY incidents_update ON incidents FOR UPDATE TO servicelater_app
-    USING (app_can_record('update', 'incident') AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = task_id))
-    WITH CHECK (app_can_record('update', 'incident'));
+    USING ((app_can_record('update', 'incident') OR app_task_share(task_id) = 'work') AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = task_id))
+    WITH CHECK (app_can_record('update', 'incident') OR app_task_share(task_id) = 'work');
 CREATE TRIGGER incidents_touch_task AFTER UPDATE ON incidents
     FOR EACH ROW EXECUTE FUNCTION extension_touch_task();
 
@@ -380,8 +468,8 @@ CREATE POLICY changes_select ON changes FOR SELECT TO servicelater_app
 CREATE POLICY changes_insert ON changes FOR INSERT TO servicelater_app
     WITH CHECK (EXISTS (SELECT 1 FROM tasks t WHERE t.id = task_id));
 CREATE POLICY changes_update ON changes FOR UPDATE TO servicelater_app
-    USING (app_can_record('update', 'change') AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = task_id))
-    WITH CHECK (app_can_record('update', 'change'));
+    USING ((app_can_record('update', 'change') OR app_task_share(task_id) = 'work') AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = task_id))
+    WITH CHECK (app_can_record('update', 'change') OR app_task_share(task_id) = 'work');
 CREATE TRIGGER changes_touch_task AFTER UPDATE ON changes
     FOR EACH ROW EXECUTE FUNCTION extension_touch_task();
 
@@ -433,8 +521,8 @@ END $$;
 CREATE TRIGGER tasks_notify_problem AFTER UPDATE OF status ON tasks
     FOR EACH ROW WHEN (NEW.type IN ('incident', 'change') AND OLD.status IS DISTINCT FROM NEW.status) EXECUTE FUNCTION tasks_notify_problem();
 
--- Comments on a record, visible when the record is; internal notes only to comments:internal. Append-only (no update
--- policy). An app's comments say whom it acted for.
+-- Comments on a record, visible when the record is; internal notes only to comments:internal. Its author may correct
+-- its text (comments_update, below); an app's comments say whom it acted for.
 CREATE TABLE task_comments (
     id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     task_id      uuid NOT NULL REFERENCES tasks (id) ON DELETE CASCADE,
@@ -442,7 +530,9 @@ CREATE TABLE task_comments (
     on_behalf_of uuid REFERENCES users (id) DEFAULT app_on_behalf_of(),
     body         text NOT NULL CHECK (length(body) BETWEEN 1 AND 10000),
     internal     boolean NOT NULL DEFAULT false, -- work notes
-    created_at   timestamptz NOT NULL DEFAULT now()
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    -- Set when its author changed its text (comments_guard).
+    edited_at    timestamptz
 );
 CREATE INDEX task_comments_task_idx ON task_comments (task_id, created_at);
 ALTER TABLE task_comments ENABLE ROW LEVEL SECURITY;
@@ -600,7 +690,203 @@ END
 $$;
 -- +goose StatementEnd
 
+-- Deleting a record (docs/apps-platform.md §9.8): a hard delete, refused while other records point at it (its tasks,
+-- the incidents and changes linked to a problem), with what was deleted kept here. History, comments, links, files and
+-- clocks go with the record; this row is what remains: who deleted what, when, and the record as it was.
+CREATE TABLE record_deletions (
+    id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    task_id      uuid NOT NULL,
+    type         text NOT NULL,
+    reference    text NOT NULL,
+    title        text NOT NULL,
+    -- The record's row, with its extension row (incident, change, request) under that name.
+    record       jsonb NOT NULL,
+    -- No foreign keys: the audit outlives the people in it.
+    deleted_by   uuid,
+    on_behalf_of uuid,
+    deleted_at   timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX record_deletions_at_idx ON record_deletions (deleted_at DESC);
+CREATE INDEX record_deletions_type_idx ON record_deletions (type, deleted_at DESC);
+
+-- Read by those who may delete records of the type; written only by the trigger below.
+ALTER TABLE record_deletions ENABLE ROW LEVEL SECURITY;
+CREATE POLICY record_deletions_select ON record_deletions FOR SELECT TO servicelater_app
+    USING (app_can_record('read', type) AND app_can_record('delete', type));
+REVOKE INSERT, UPDATE, DELETE ON record_deletions FROM servicelater_app;
+
+-- Before the row goes (its extension row is still there): keep it, stop its runs, and tell those watching. The hint
+-- says whether it was routed to a restricted group, because once it is gone the hub cannot look that up.
+-- +goose StatementBegin
+CREATE FUNCTION tasks_deleted() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
+    AS $$
+DECLARE
+    snapshot jsonb := to_jsonb(OLD);
+    restricted boolean := false;
+BEGIN
+    snapshot := snapshot
+        || jsonb_strip_nulls(jsonb_build_object(
+            'incident', (SELECT to_jsonb(i) - 'task_id' - 'type' FROM incidents i WHERE i.task_id = OLD.id),
+            'change', (SELECT to_jsonb(c) - 'task_id' - 'type' FROM changes c WHERE c.task_id = OLD.id),
+            'request', (SELECT to_jsonb(r) - 'task_id' - 'type' FROM requests r WHERE r.task_id = OLD.id)));
+    INSERT INTO record_deletions (task_id, type, reference, title, record, deleted_by, on_behalf_of)
+    SELECT OLD.id, OLD.type, coalesce(tt.prefix, '') || OLD.number::text, OLD.title, snapshot,
+           app_current_user_id(), app_on_behalf_of()
+    FROM (SELECT 1) one LEFT JOIN task_types tt ON tt.type = OLD.type;
+
+    UPDATE workflow_executions
+    SET status = 'cancelled', finished_at = now(), updated_at = now(), wake_at = NULL, error = 'its record was deleted'
+    WHERE record_id = OLD.id AND status IN ('queued', 'running', 'waiting');
+
+    IF OLD.assignment_group_id IS NOT NULL THEN
+        SELECT g.restricted INTO restricted FROM groups g WHERE g.id = OLD.assignment_group_id;
+    END IF;
+    PERFORM pg_notify('ticket_changes', json_build_object(
+        'op', 'DELETE', 'id', OLD.id, 'type', OLD.type, 'number', OLD.number, 'status', OLD.status,
+        'requester_id', OLD.requester_id, 'assignee_id', OLD.assignee_id, 'restricted', coalesce(restricted, false))::text);
+    RETURN OLD;
+END
+$$;
+-- +goose StatementEnd
+CREATE TRIGGER tasks_deleted BEFORE DELETE ON tasks FOR EACH ROW EXECUTE FUNCTION tasks_deleted();
+
+-- Comments can be corrected and removed (docs/apps-platform.md §6.5): its author edits a comment's text, which marks
+-- it edited; those holding comments:delete remove one (comments_delete, 00007_records). Nothing else about a comment
+-- changes: not who wrote it, its record, nor whether it is internal.
+
+CREATE POLICY comments_update ON task_comments FOR UPDATE TO servicelater_app
+    USING (author_id = app_current_user_id() AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = task_id)
+           AND (NOT internal OR app_can('comments:internal')))
+    WITH CHECK (author_id = app_current_user_id());
+
+-- +goose StatementBegin
+CREATE FUNCTION comments_guard() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NEW.task_id IS DISTINCT FROM OLD.task_id OR NEW.author_id IS DISTINCT FROM OLD.author_id
+       OR NEW.on_behalf_of IS DISTINCT FROM OLD.on_behalf_of OR NEW.internal IS DISTINCT FROM OLD.internal
+       OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
+        RAISE EXCEPTION 'only a comment''s text can be changed' USING ERRCODE = 'check_violation',
+            CONSTRAINT = 'task_comments_text_only';
+    END IF;
+    IF NEW.body IS DISTINCT FROM OLD.body THEN
+        NEW.edited_at := now();
+    END IF;
+    RETURN NEW;
+END
+$$;
+-- +goose StatementEnd
+CREATE TRIGGER comments_guard BEFORE UPDATE ON task_comments FOR EACH ROW EXECUTE FUNCTION comments_guard();
+
+-- Those reading the record hear of an edit or a removal as of a new comment: they fetch the comments again.
+-- +goose StatementBegin
+CREATE FUNCTION comments_notify_change() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
+    AS $$
+DECLARE
+    c task_comments := coalesce(NEW, OLD);
+BEGIN
+    -- No hint when the record itself is being deleted (its comments go with it): there is nothing left to fetch.
+    PERFORM pg_notify('comment_changes', json_build_object(
+        'op', TG_OP, 'id', c.id, 'ticket_id', c.task_id, 'internal', c.internal,
+        'requester_id', t.requester_id, 'type', t.type)::text)
+    FROM tasks t WHERE t.id = c.task_id;
+    RETURN NULL;
+END
+$$;
+-- +goose StatementEnd
+CREATE TRIGGER comments_notify_change AFTER UPDATE OR DELETE ON task_comments
+    FOR EACH ROW EXECUTE FUNCTION comments_notify_change();
+
+-- Apps' tables (docs/apps-platform.md §8.5): reference data an app defines (tables/<name>.yaml), such as the customers
+-- app's companies. Every row of every table lives here, named by its table, its fields as JSON (checked by the table's
+-- definition in Go, as a CMDB item's are by its class), so an app never changes the schema. A row is named by its
+-- display field, unique in its table (case aside). Reading takes data:read:<table>, changing data:write:<table> (or
+-- data:<verb>:* for every table). No foreign key to the table's definition: rows outlive an uninstall, as records of
+-- a retired type do, and come back with a reinstall.
+CREATE TABLE app_rows (
+    id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    table_name text NOT NULL CHECK (table_name ~ '^[a-z][a-z0-9_]{1,39}$'),
+    display    text NOT NULL CHECK (length(btrim(display)) BETWEEN 1 AND 200),
+    fields     jsonb NOT NULL DEFAULT '{}'::jsonb
+        CONSTRAINT app_rows_fields_object CHECK (jsonb_typeof(fields) = 'object' AND pg_column_size(fields) <= 65536),
+    created_by uuid REFERENCES users (id) ON DELETE SET NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX app_rows_display_key ON app_rows (table_name, lower(display));
+CREATE INDEX app_rows_display_trgm_idx ON app_rows USING gin (display gin_trgm_ops);
+ALTER TABLE app_rows ENABLE ROW LEVEL SECURITY;
+CREATE POLICY app_rows_select ON app_rows FOR SELECT TO servicelater_app USING (app_can_data('read', table_name));
+CREATE POLICY app_rows_insert ON app_rows FOR INSERT TO servicelater_app WITH CHECK (app_can_data('write', table_name));
+CREATE POLICY app_rows_update ON app_rows FOR UPDATE TO servicelater_app USING (app_can_data('write', table_name))
+    WITH CHECK (app_can_data('write', table_name));
+CREATE POLICY app_rows_delete ON app_rows FOR DELETE TO servicelater_app USING (app_can_data('write', table_name));
+
+-- +goose StatementBegin
+CREATE FUNCTION app_rows_touch() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    NEW.updated_at = now();
+    RETURN NEW;
+END $$;
+-- +goose StatementEnd
+CREATE TRIGGER app_rows_touch BEFORE UPDATE ON app_rows FOR EACH ROW EXECUTE FUNCTION app_rows_touch();
+
+-- Reference fields (docs/apps-platform.md §8.1, "Reference fields"): a field of a form, a table or a CMDB class that
+-- points at a person, a group or a row of an app's table, holding its id. Two SECURITY DEFINER functions, so a
+-- reference works for whoever may see what holds it, not only for those who may read what it points at: whether the
+-- one it points at exists (a save refuses a reference to nothing), and the names to show for references a reader has.
+-- Names only, by id: nothing is listed, so nothing new is found this way.
+
+-- +goose StatementBegin
+CREATE FUNCTION app_reference_exists(p_to text, p_id uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
+    AS $$
+    SELECT CASE
+        WHEN p_to = 'person' THEN EXISTS (SELECT 1 FROM users u WHERE u.id = p_id AND u.app_name IS NULL AND u.deactivated_at IS NULL)
+        WHEN p_to = 'group' THEN EXISTS (SELECT 1 FROM groups g WHERE g.id = p_id)
+        WHEN p_to = 'organization' THEN EXISTS (SELECT 1 FROM organizations o WHERE o.id = p_id)
+        WHEN p_to LIKE 'table:%' THEN EXISTS (SELECT 1 FROM app_rows r WHERE r.id = p_id AND r.table_name = substr(p_to, 7))
+        ELSE false
+    END
+$$;
+-- +goose StatementEnd
+
+-- The name of each person, group and row given by id (those that no longer exist are left out), and the key a CSV
+-- file names it by: a person's email (everyone signed in reads the directory already), a group's or row's name.
+-- +goose StatementBegin
+CREATE FUNCTION app_reference_labels(p_people uuid[], p_groups uuid[], p_rows uuid[]) RETURNS TABLE (id uuid, label text, key text)
+    LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
+    AS $$
+    SELECT u.id, u.name, u.email FROM users u WHERE u.id = ANY(p_people) AND u.app_name IS NULL
+    UNION ALL SELECT g.id, g.name, g.name FROM groups g WHERE g.id = ANY(p_groups)
+    UNION ALL SELECT r.id, r.display, r.display FROM app_rows r WHERE r.id = ANY(p_rows)
+    UNION ALL SELECT o.id, o.name, o.name FROM organizations o WHERE o.id = ANY(p_rows)
+$$;
+-- +goose StatementEnd
+REVOKE ALL ON FUNCTION app_reference_exists(text, uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app_reference_labels(uuid[], uuid[], uuid[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION app_reference_exists(text, uuid) TO servicelater_app;
+GRANT EXECUTE ON FUNCTION app_reference_labels(uuid[], uuid[], uuid[]) TO servicelater_app;
+
 -- +goose Down
+DROP FUNCTION app_shared_task_ids();
+DROP FUNCTION app_reference_labels(uuid[], uuid[], uuid[]);
+DROP FUNCTION app_reference_exists(text, uuid);
+DROP TABLE app_rows;
+DROP FUNCTION app_rows_touch();
+DROP TRIGGER comments_notify_change ON task_comments;
+DROP FUNCTION comments_notify_change();
+DROP TRIGGER comments_guard ON task_comments;
+DROP FUNCTION comments_guard();
+DROP POLICY comments_update ON task_comments;
+DROP TRIGGER tasks_deleted ON tasks;
+DROP FUNCTION tasks_deleted();
+DROP TABLE record_deletions;
 DROP FUNCTION app_form_field_ids(text, text, text, integer);
 DROP FUNCTION app_task_ids_matching(text, jsonb[]);
 DROP FUNCTION app_form_field_condition(text, text, text, integer);
@@ -611,7 +897,11 @@ DROP FUNCTION comments_notify();
 DROP TABLE requests;
 DROP TABLE changes;
 DROP TABLE incidents;
+DROP TABLE task_shares;
 DROP TABLE tasks;
+DROP FUNCTION app_task_share(uuid);
+DROP FUNCTION app_user_task_share(uuid, uuid);
+DROP FUNCTION app_user_sees_task(uuid, text, uuid, uuid, uuid, uuid);
 DROP FUNCTION tasks_notify_problem();
 DROP FUNCTION problem_link_notify();
 DROP FUNCTION extension_touch_task();

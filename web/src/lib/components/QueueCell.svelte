@@ -39,6 +39,8 @@
 	<span class="text">{lifecycle.typeLabel(t.type)}</span>
 {:else if c.id === 'requester'}
 	<span class="text who"><span class="sr-only">Requested by </span>{t.requester_name}</span>
+{:else if c.id === 'organization'}
+	{#if t.organization_name}<span class="text"><span class="sr-only">Organization </span>{t.organization_name}</span>{/if}
 {:else if c.id === 'group'}
 	{#if t.assignment_group_name}<span class="text group"><span class="sr-only">Group </span>{t.assignment_group_name}</span>{/if}
 {:else if c.id === 'assignee'}

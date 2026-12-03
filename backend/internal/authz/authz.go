@@ -22,29 +22,32 @@ const (
 	CommentsInternal = "comments:internal" // read and write internal notes
 	CommentsDelete   = "comments:delete"   // delete a comment
 	WorkflowsReadAll = "workflows:read_all"
-	WorkflowsRun     = "workflows:run"     // start, cancel and advance workflow runs on any ticket
-	WorkflowsEdit    = "workflows:edit"    // change, add and reset workflows in the builder
-	CatalogManage    = "catalog:manage"    // change, add and reset service catalog items in the editor
-	FormsManage      = "forms:manage"      // change record types' forms in the form editor
-	ScriptsEdit      = "scripts:edit"      // change scripts in workflows and rules, and test-run them
-	RulesEdit        = "rules:edit"        // change, add and reset apps' rules (the rule editor, MCP)
-	SLAsManage       = "slas:manage"       // choose which hours each SLA counts
-	ReportsRead      = "reports:read"      // read reports (the SLA report)
-	QueryRun         = "query:run"         // run read-only SQL queries over the query views
-	InstanceBackup   = "instance:backup"   // take, download and restore snapshots of the instance
-	InstanceClone    = "instance:clone"    // clone profiles and packages: copies of this instance for UAT or development
-	AppsManage       = "apps:manage"       // install, update and remove apps from the admin UI or its API
-	UsersRead        = "users:read"        // the people directory and pickers
-	UsersManage      = "users:manage"      // add, edit, deactivate and delete people, and set passwords
-	GroupsManage     = "groups:manage"     // create and change groups and who is in them
-	RolesManage      = "roles:manage"      // grant and revoke roles
-	FreezesManage    = "freezes:manage"    // declare, change and lift change freeze windows
-	CalendarsManage  = "calendars:manage"  // add, change and remove the business calendars SLAs count by
-	CMDBRead         = "cmdb:read"         // see configuration items, how they relate, and which records they are linked to
-	CMDBManage       = "cmdb:manage"       // add, change and remove configuration items and their relationships
-	SettingsManage   = "settings:manage"   // change instance settings (email) and set the secrets they use
-	KnowledgeWrite   = "knowledge:write"   // draft articles, edit drafts and send them for review
-	KnowledgePublish = "knowledge:publish" // publish, change, retire and delete articles
+	WorkflowsRun     = "workflows:run"   // start, cancel and advance workflow runs on any ticket
+	WorkflowsEdit    = "workflows:edit"  // change, add and reset workflows in the builder
+	CatalogManage    = "catalog:manage"  // change, add and reset service catalog items in the editor
+	FormsManage      = "forms:manage"    // change record types' forms in the form editor
+	ScriptsEdit      = "scripts:edit"    // change scripts in workflows and rules, and test-run them
+	RulesEdit        = "rules:edit"      // change, add and reset apps' rules (the rule editor, MCP)
+	SLAsManage       = "slas:manage"     // choose which hours each SLA counts
+	ReportsRead      = "reports:read"    // read reports (the SLA report)
+	QueryRun         = "query:run"       // run read-only SQL queries over the query views
+	InstanceBackup   = "instance:backup" // take, download and restore snapshots of the instance
+	InstanceClone    = "instance:clone"  // clone profiles and packages: copies of this instance for UAT or development
+	AppsManage       = "apps:manage"     // install, update and remove apps from the admin UI or its API
+	UsersRead        = "users:read"      // the people directory and pickers
+	UsersManage      = "users:manage"    // add, edit, deactivate and delete people, and set passwords
+	// OrganizationsManage adds, renames and removes organizations (customers), and moves people and groups between
+	// them: who sees whom in the directory.
+	OrganizationsManage = "organizations:manage"
+	GroupsManage        = "groups:manage"     // create and change groups and who is in them
+	RolesManage         = "roles:manage"      // grant and revoke roles
+	FreezesManage       = "freezes:manage"    // declare, change and lift change freeze windows
+	CalendarsManage     = "calendars:manage"  // add, change and remove the business calendars SLAs count by
+	CMDBRead            = "cmdb:read"         // see configuration items, how they relate, and which records they are linked to
+	CMDBManage          = "cmdb:manage"       // add, change and remove configuration items and their relationships
+	SettingsManage      = "settings:manage"   // change instance settings (email) and set the secrets they use
+	KnowledgeWrite      = "knowledge:write"   // draft articles, edit drafts and send them for review
+	KnowledgePublish    = "knowledge:publish" // publish, change, retire and delete articles
 	// KnowledgeReadInternal reads published articles meant for staff (audience internal).
 	KnowledgeReadInternal = "knowledge:read_internal"
 	// RestrictedRead sees records routed to restricted groups the person is not in (still only types they may read).
@@ -197,6 +200,7 @@ var Catalog = []Permission{
 	{AppsManage, "Install, update and remove apps; approving the permissions an app asks for also needs roles:manage"},
 	{UsersRead, "Look people up in the directory and pickers"},
 	{UsersManage, "Add, edit, deactivate and delete people, and set their passwords"},
+	{OrganizationsManage, "Add and change organizations (customers), and say which one people and groups belong to"},
 	{GroupsManage, "Create and change groups and their members"},
 	{RolesManage, "Grant and revoke roles"},
 	{FreezesManage, "Declare, change and lift change freezes"},

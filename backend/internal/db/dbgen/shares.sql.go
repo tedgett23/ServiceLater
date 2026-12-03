@@ -27,7 +27,7 @@ type ListTaskSharesRow struct {
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
-// Sharing records with groups (00030_record_shares).
+// Sharing records with groups (00007_records).
 func (q *Queries) ListTaskShares(ctx context.Context, taskID uuid.UUID) ([]ListTaskSharesRow, error) {
 	rows, err := q.db.Query(ctx, listTaskShares, taskID)
 	if err != nil {

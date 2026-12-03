@@ -63,9 +63,9 @@ CREATE FUNCTION app_seed_builtin_roles() RETURNS void
     AS $$
     INSERT INTO roles (name, label, description, permissions) VALUES
         ('admin', 'Admin', 'Everything, including people, groups and roles.',
-         '{apps:manage,calendars:manage,catalog:manage,cmdb:manage,cmdb:read,comments:delete,comments:internal,forms:manage,freezes:manage,groups:manage,instance:backup,instance:clone,knowledge:publish,knowledge:read_internal,knowledge:write,query:run,records:create:*,records:delete:*,records:read:*,records:update:*,reports:read,restricted:read,roles:manage,rules:edit,scripts:edit,slas:manage,settings:manage,users:manage,users:read,workflows:edit,workflows:read_all,workflows:run}'),
+         '{apps:manage,calendars:manage,catalog:manage,cmdb:manage,cmdb:read,comments:delete,comments:internal,data:read:*,data:write:*,forms:manage,freezes:manage,groups:manage,instance:backup,instance:clone,knowledge:publish,knowledge:read_internal,knowledge:write,organizations:manage,query:run,records:create:*,records:delete:*,records:read:*,records:update:*,reports:read,restricted:read,roles:manage,rules:edit,scripts:edit,slas:manage,settings:manage,users:manage,users:read,workflows:edit,workflows:read_all,workflows:run}'),
         ('agent', 'Agent', 'Works tickets of every type: sees, files and edits them, writes internal notes, runs workflows.',
-         '{cmdb:read,comments:internal,knowledge:read_internal,knowledge:write,records:create:*,records:read:*,records:update:*,reports:read,users:read,workflows:read_all,workflows:run}'),
+         '{cmdb:read,comments:internal,data:read:*,knowledge:read_internal,knowledge:write,records:create:*,records:read:*,records:update:*,reports:read,users:read,workflows:read_all,workflows:run}'),
         ('end_user', 'End user', 'Files tickets and follows their own.', '{}')
     ON CONFLICT (name) DO UPDATE SET label = EXCLUDED.label, description = EXCLUDED.description,
         permissions = EXCLUDED.permissions, updated_at = now();
@@ -124,20 +124,52 @@ CREATE FUNCTION app_user_can(p_user uuid, p_permission text) RETURNS boolean
 
 -- The check every record policy uses: the exact permission, or the same verb for every type unless the type is one
 -- the wildcard does not cover for this person (a !private:<type> marker, see app_record_access in 00007_records).
+-- Permission matching and ordinary record reads are scalar SQL expressions so Postgres can inline them: the caller
+-- supplies the identity; these read no session settings or tables.
+-- +goose StatementBegin
+CREATE FUNCTION app_record_permission(p_perms text, p_verb text, p_type text) RETURNS boolean
+    LANGUAGE sql IMMUTABLE PARALLEL SAFE
+    AS $$
+    SELECT position(',records:' || p_verb || ':' || p_type || ',' IN p_perms) > 0
+        OR (position(',records:' || p_verb || ':*,' IN p_perms) > 0
+            AND position(',!private:' || p_type || ',' IN p_perms) = 0)
+$$;
+-- +goose StatementEnd
+
 -- +goose StatementBegin
 CREATE FUNCTION app_can_record(p_verb text, p_type text) RETURNS boolean
     LANGUAGE sql STABLE
-    AS $$ SELECT app_can('records:' || p_verb || ':' || p_type)
-              OR (app_can('records:' || p_verb || ':*') AND NOT app_can('!private:' || p_type)) $$;
+    AS $$
+    SELECT app_record_permission(coalesce(current_setting('app.permissions', true), ''), p_verb, p_type)
+$$;
+-- +goose StatementEnd
+
+-- Apps' tables (§8.5): data:read|write:<table>, or data:<verb>:* for every table.
+-- +goose StatementBegin
+CREATE FUNCTION app_can_data(p_verb text, p_table text) RETURNS boolean
+    LANGUAGE sql STABLE
+    AS $$ SELECT app_can('data:' || p_verb || ':' || p_table) OR app_can('data:' || p_verb || ':*') $$;
 -- +goose StatementEnd
 
 -- +goose StatementBegin
 CREATE FUNCTION app_user_can_record(p_user uuid, p_verb text, p_type text) RETURNS boolean
     LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
     AS $$
-    SELECT ('records:' || p_verb || ':' || p_type) = ANY (perms)
-        OR (('records:' || p_verb || ':*') = ANY (perms) AND NOT (('!private:' || p_type) = ANY (perms)))
-    FROM (SELECT app_permissions_of(p_user) AS perms) x
+    SELECT app_record_permission(',' || array_to_string(app_permissions_of(p_user), ',') || ',', p_verb, p_type)
+$$;
+-- +goose StatementEnd
+
+-- Who sees a record, given who asks: its requester, readers of its type unless it is routed to a restricted group they
+-- are not in (p_hidden), or members of a group it is shared with (p_shared).
+-- +goose StatementBegin
+CREATE FUNCTION app_record_visible(p_user uuid, p_requester uuid, p_assignee uuid, p_group uuid,
+                                   p_reads_type boolean, p_hidden text, p_shared boolean) RETURNS boolean
+    LANGUAGE sql IMMUTABLE PARALLEL SAFE
+    AS $$
+    SELECT p_requester = p_user
+        OR (p_reads_type AND (p_group IS NULL OR p_assignee = p_user
+                              OR position(',' || p_group::text || ',' IN p_hidden) = 0))
+        OR p_shared
 $$;
 -- +goose StatementEnd
 
@@ -150,15 +182,23 @@ CREATE FUNCTION app_user_can_record_any(p_user uuid, p_verb text) RETURNS boolea
 
 -- The restricted groups a person cannot see into: those they are not in, unless they hold restricted:read. Worked out
 -- once per transaction by app_begin, like the permissions, so the read policy reads a setting rather than joining groups.
+-- The restricted groups hidden from someone, from the permissions already loaded for them (a narrowed key's too).
+-- +goose StatementBegin
+CREATE FUNCTION app_hidden_groups_of(p_user uuid, p_perms text[]) RETURNS text
+    LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
+    AS $$
+    SELECT CASE WHEN 'restricted:read' = ANY (p_perms) THEN ','
+        ELSE ',' || coalesce((SELECT string_agg(g.id::text, ',') FROM groups g WHERE g.restricted
+            AND NOT EXISTS (SELECT FROM group_members m WHERE m.group_id = g.id AND m.user_id = p_user)), '') || ',' END
+$$;
+-- +goose StatementEnd
+REVOKE ALL ON FUNCTION app_hidden_groups_of(uuid, text[]) FROM PUBLIC;
+
 -- +goose StatementBegin
 CREATE FUNCTION app_hidden_groups_of(p_user uuid) RETURNS text
     LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
     AS $$
-    SELECT CASE WHEN app_user_can(p_user, 'restricted:read') THEN ','
-                ELSE ',' || coalesce(string_agg(g.id::text, ','), '') || ',' END
-    FROM groups g
-    WHERE g.restricted
-      AND NOT EXISTS (SELECT 1 FROM group_members m WHERE m.group_id = g.id AND m.user_id = p_user);
+    SELECT app_hidden_groups_of(p_user, app_permissions_of(p_user))
 $$;
 -- +goose StatementEnd
 
@@ -170,11 +210,7 @@ CREATE FUNCTION app_begin(p_user uuid) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
     AS $$
 BEGIN
-    PERFORM set_config('app.current_user_id', p_user::text, true);
-    PERFORM set_config('app.permissions', ',' || array_to_string(app_permissions_of(p_user), ',') || ',', true);
-    PERFORM set_config('app.on_behalf_of', '', true);
-    PERFORM set_config('app.hidden_groups', app_hidden_groups_of(p_user), true);
-    PERFORM set_config('app.saving', ',', true);
+    PERFORM app_begin_key(p_user, NULL);
 END
 $$;
 -- +goose StatementEnd
@@ -206,6 +242,11 @@ CREATE FUNCTION users_guard() RETURNS trigger
     AS $$
 BEGIN
     IF current_user = 'servicelater_app' THEN
+        IF NEW.email IS DISTINCT FROM OLD.email
+           AND OLD.id IS DISTINCT FROM app_current_user_id()
+           AND NOT app_can('roles:manage') AND NOT app_covers_user(OLD.id) THEN
+            RAISE EXCEPTION 'changing the email of someone who may do more than you needs roles:manage' USING ERRCODE = '42501';
+        END IF;
         IF NOT app_can('users:manage')
            AND (NEW.role IS DISTINCT FROM OLD.role OR NEW.deactivated_at IS DISTINCT FROM OLD.deactivated_at) THEN
             RAISE EXCEPTION 'only an admin may change a role or deactivate someone' USING ERRCODE = '42501';
@@ -254,6 +295,7 @@ CREATE TRIGGER groups_guard_restricted BEFORE INSERT OR UPDATE ON groups
     FOR EACH ROW EXECUTE FUNCTION groups_guard_restricted();
 
 -- +goose Down
+DROP FUNCTION app_can_data(text, text);
 DROP TRIGGER groups_guard_restricted ON groups;
 DROP FUNCTION groups_guard_restricted();
 DROP TRIGGER users_guard_insert ON users;
@@ -263,9 +305,12 @@ DROP FUNCTION users_guard();
 DROP FUNCTION app_begin_as(uuid, uuid);
 DROP FUNCTION app_begin(uuid);
 DROP FUNCTION app_hidden_groups_of(uuid);
+DROP FUNCTION app_hidden_groups_of(uuid, text[]);
 DROP FUNCTION app_user_can_record_any(uuid, text);
 DROP FUNCTION app_user_can_record(uuid, text, text);
 DROP FUNCTION app_can_record(text, text);
+DROP FUNCTION app_record_visible(uuid, uuid, uuid, uuid, boolean, text, boolean);
+DROP FUNCTION app_record_permission(text, text, text);
 DROP FUNCTION app_user_can(uuid, text);
 DROP FUNCTION app_permissions_of(uuid);
 DROP FUNCTION app_roles_of(uuid);

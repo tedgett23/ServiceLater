@@ -33,13 +33,14 @@ CREATE POLICY attachments_select ON attachments FOR SELECT TO servicelater_app
 CREATE POLICY attachments_insert ON attachments FOR INSERT TO servicelater_app
     WITH CHECK (created_by = app_current_user_id() AND status = 'pending'
                 AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = task_id
-                            AND (t.requester_id = app_current_user_id() OR app_can_record('update', t.type))));
+                            AND (t.requester_id = app_current_user_id() OR app_can_record('update', t.type)
+                                 OR app_task_share(t.id) = 'work')));
 CREATE POLICY attachments_update ON attachments FOR UPDATE TO servicelater_app
     USING (created_by = app_current_user_id() AND status = 'pending')
     WITH CHECK (created_by = app_current_user_id());
 CREATE POLICY attachments_delete ON attachments FOR DELETE TO servicelater_app
     USING (EXISTS (SELECT 1 FROM tasks t WHERE t.id = task_id
-                   AND (created_by = app_current_user_id() OR app_can_record('update', t.type))));
+                   AND (created_by = app_current_user_id() OR app_can_record('update', t.type) OR app_task_share(t.id) = 'work')));
 
 -- A finished upload is in the record's history and tells its watchers; so is removing one. However a row goes (a
 -- person, an expired upload, the record's deletion), its file is removed by a job, so storage never keeps a file

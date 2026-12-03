@@ -1,22 +1,21 @@
 apiVersion: 1
 name: customers
-version: 0.1.0
+version: 0.2.0
 author: ServiceLater
-description: "Customer companies: each person and record belongs to one, and a company's groups see or work its records."
-ServiceLater_min_version: 0.8.0
+description: "Customers on the platform's organizations: each organization's managers see its records, its IT team works them."
+ServiceLater_min_version: 0.9.0
 dependencies:
   - core-itsm: ">=0.1.0"
-# What the app itself does (its async rules run as the app): read incidents and requests, fill in their company, read
-# companies, and share records with a company's groups.
+# What the app itself does (its async rules and workflow run as the app): read incidents and requests and share them
+# with their organization's groups.
 permissions:
   - records:read:incident
   - records:read:request
   - records:update:incident
   - records:update:request
-  - data:read:companies
 section:
   label: Customers
   icon: building
   order: 40
   links:
-    - { label: Companies, href: /data/companies, permission: "data:read:companies" }
+    - { label: Organizations, href: /admin/organizations, permission: "organizations:manage" }

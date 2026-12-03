@@ -17,6 +17,9 @@ import (
 // record.requester_fields.<name>.
 type PersonFields struct {
 	Name string `json:"name"`
+	// Of is what the fields are on: people (people/<name>.yaml, kind person_fields) or organizations
+	// (organizations/<name>.yaml, kind organization_fields).
+	Of string `json:"of"`
 	// Section is the heading the fields are shown under on a person's page.
 	Section string      `json:"section"`
 	Fields  []FormField `json:"fields"`
@@ -26,7 +29,23 @@ type PersonFields struct {
 }
 
 // userColumns are a person's own columns: no added field may take one of these names.
-var userColumns = []string{"id", "email", "name", "role", "manager_id", "theme", "fields", "created_at", "deactivated_at"}
+var userColumns = []string{"id", "email", "name", "role", "manager_id", "theme", "fields", "created_at", "deactivated_at", "organization_id"}
+
+// orgColumns are an organization's own columns.
+var orgColumns = []string{"id", "name", "fields", "created_at", "updated_at"}
+
+// What added fields are on (PersonFields.Of).
+const (
+	OfPeople        = "people"
+	OfOrganizations = "organizations"
+)
+
+func (pf *PersonFields) kindName() string {
+	if pf.Of == OfOrganizations {
+		return "organization_fields"
+	}
+	return "person_fields"
+}
 
 type personFieldsFile struct {
 	Kind    string        `yaml:"kind"`
@@ -34,17 +53,17 @@ type personFieldsFile struct {
 	Fields  orderedFields `yaml:"fields"`
 }
 
-func parsePersonFields(file, name string, data []byte, p *Problems) *PersonFields {
+func parsePersonFields(file, name, of string, data []byte, p *Problems) *PersonFields {
 	var f personFieldsFile
 	if err := decodeStrict(data, &f); err != nil {
 		p.add(file, "%v", err)
 		return nil
 	}
-	if f.Kind != "person_fields" {
-		p.add(file, "kind must be person_fields in this folder, got %q", f.Kind)
+	pf := &PersonFields{Name: name, Of: of, Section: strings.TrimSpace(f.Section), Fields: f.Fields}
+	if f.Kind != pf.kindName() {
+		p.add(file, "kind must be %s in this folder, got %q", pf.kindName(), f.Kind)
 		return nil
 	}
-	pf := &PersonFields{Name: name, Section: strings.TrimSpace(f.Section), Fields: f.Fields}
 	before := len(*p)
 	pf.validate(file, p)
 	if len(*p) > before {
@@ -58,7 +77,7 @@ func (pf *PersonFields) validate(file string, p *Problems) {
 		p.add(file, "the file's name %q must be 2-40 characters: lowercase letters, digits and underscores, starting with a letter", pf.Name)
 	}
 	if n := utf8.RuneCountInString(pf.Section); n < 1 || n > maxLabel {
-		p.add(file, "section: give the heading the fields are shown under on a person's page (at most %d characters)", maxLabel)
+		p.add(file, "section: give the heading the fields are shown under on a person's or an organization's page (at most %d characters)", maxLabel)
 	}
 	switch n := len(pf.Fields); {
 	case n == 0:
@@ -74,12 +93,16 @@ func (pf *PersonFields) validate(file string, p *Problems) {
 			p.add(file, "%s: listed twice", at)
 		}
 		seen[fd.Name] = true
-		fd.validateExtra("people", func(n string) bool { return slices.Contains(userColumns, n) }, at, file, p)
+		reserved := userColumns
+		if pf.Of == OfOrganizations {
+			reserved = orgColumns
+		}
+		fd.validateExtra(pf.Of, func(n string) bool { return slices.Contains(reserved, n) }, at, file, p)
 		if fd.Required || fd.RequiredWhen != "" {
-			p.add(file, "%s: a field added to people cannot be required: it would hold up every change to a person", at)
+			p.add(file, "%s: a field added to %s cannot be required: it would hold up every change to one", at, pf.Of)
 		}
 		if fd.VisibleWhen != "" || fd.ReadOnlyWhen != "" || slices.ContainsFunc(fd.Options, func(o Option) bool { return o.When != "" }) {
-			p.add(file, "%s: fields added to people have no conditions (visible_when, read_only_when or an option's when)", at)
+			p.add(file, "%s: fields added to %s have no conditions (visible_when, read_only_when or an option's when)", at, pf.Of)
 		}
 		if utf8.RuneCountInString(fd.Label) > maxLabel {
 			p.add(file, "%s: label is longer than %d characters", at, maxLabel)
@@ -102,7 +125,7 @@ func checkPersonFields(m *Manifest, defs []Definition, p *Problems) {
 		}
 		for _, fd := range d.PersonFields.Fields {
 			if !strings.HasPrefix(fd.Name, prefix) {
-				p.add(d.File, "fields: %s: a field added to people starts with the app's name, %s (%s%s)", fd.Name, prefix, prefix, fd.Name)
+				p.add(d.File, "fields: %s: a field added to %s starts with the app's name, %s (%s%s)", fd.Name, d.PersonFields.Of, prefix, prefix, fd.Name)
 			}
 		}
 	}
@@ -111,7 +134,7 @@ func checkPersonFields(m *Manifest, defs []Definition, p *Problems) {
 // PersonFieldsYAML is the file of fields an app adds to people.
 func PersonFieldsYAML(pf *PersonFields) ([]byte, error) {
 	m := &yaml.Node{Kind: yaml.MappingNode}
-	addScalar(m, "kind", "person_fields")
+	addScalar(m, "kind", pf.kindName())
 	addScalar(m, "section", pf.Section)
 	fn, err := fieldsNode(pf.Fields)
 	if err != nil {

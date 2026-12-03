@@ -705,7 +705,7 @@ their incident is put on hold (`notify-requester-on-hold`) and when it is resolv
 (`notify-requester-resolved`). An operator rewords a template or changes who is told in `local/`, like any other
 definition.
 
-**Correcting and removing comments** (2026-12-01, `00022_comment_edits`): a comment's author changes its text
+**Correcting and removing comments** (2026-12-01, `00007_records`): a comment's author changes its text
 (`PATCH /tickets/{id}/comments/{commentId}` with `body`; `edited_at` marks it, shown as "edited"); nothing else about it
 changes (`comments_guard`), and nobody is told again. `comments:delete` (admins) removes one (`DELETE`). Open records
 refetch their comments on either (`comments_notify_change`). Tests: `internal/api/comment_edit_test.go`.
@@ -916,11 +916,13 @@ to looping and record editing**; HTTP is the dedicated `http.request` step, neve
   `fields` (a dict), or `None` (none, or whoever the script runs as lacks `data:read:<table>`); `share(record, group,
   access="read")` shares a record with a group (its id or name) to `"read"` or `"work"` on, or with `access=None` stops
   sharing it (§9.9), queued like `update()` and applied after the comments; whoever it runs as needs
-  `records:update:<type>`. Not in before rules (the record may not exist yet). The customers app uses them.
+  `records:update:<type>`. Not in before rules (the record may not exist yet). The customers app uses them, with
+  `organization(id)` and `find_organization(name)` for organizations (§8.8).
   Directory data (built 2026-12-03, for servicenow-sync's companies, users and groups), in workflow steps and async
   rules: `put_row(table, name, fields={})` adds a row by its name or brings the one of that name (any case) up to date
-  (`data:write:<table>`); `put_group(name, description=None)` adds a group or sets its description (`groups:manage`);
-  `put_person(email, name=None, active=None, role=None, fields={}, password=None)` adds a person by email or brings
+  (`data:write:<table>`); `put_organization(name, fields={})` the same for an organization (`organizations:manage`);
+  `put_group(name, description=None, organization=None)` adds a group or sets its description (`groups:manage`);
+  `put_person(email, name=None, active=None, role=None, fields={}, password=None, organization=None)` adds a person by email or brings
   them up to date (`users:manage`): `role` is `end_user` or `agent` and only raises an end user to agent (never
   lowers anyone, never touches an admin); `active` deactivates or reactivates; `fields` are the fields apps add to
   people; `password` is set only for someone it creates (hashed once per run); `add_member(group, email)` puts a person
@@ -1264,7 +1266,7 @@ Agreed with the user 2026-11-18, alongside scripts (§6.7). Each runs in the ste
   10,000, at most 1,000,000); the pass after it fails the run. The graph stays a DAG, so validation and the builder
   are unchanged; unlike a foreach, each pass can depend on the last, and there is no list to know up front and no
   child run. Each pass is its own run of steps (the per-run backstop of 1,000 steps counts one pass:
-  `workflow_executions.iteration` and `iteration_seq`, `00019_workflow_repeat`), and the run viewer shows the last 500
+  `workflow_executions.iteration` and `iteration_seq`, `00008_workflows`), and the run viewer shows the last 500
   steps and the pass. Overwrite variables rather than accumulate them: the run's variables are capped as always.
   Pair it with a foreach for parallelism: a foreach over shards, a repeat inside each.
 
@@ -1364,7 +1366,7 @@ Agreed with the user 2026-11-18, alongside scripts (§6.7). Each runs in the ste
     records:create, records:update and records:backdate for the type; lengths, priority, assignee (who may work the
     type, active, in the group); every status is one the lifecycle has (moves are not checked against its
     transitions); the form, once, on the record as it ended up. An update() to a quiet record cannot carry a comment.
-    In the database (`00026_quiet_import`): `app_import_history` writes history only for a record with none yet (a
+    In the database (`00013_history`): `app_import_history` writes history only for a record with none yet (a
     record being filed), as someone holding records:backdate; while it is written, `app.quiet_task` keeps the usual
     history triggers quiet for that record alone (never for one that already has history), and `app.quiet_updated_at`
     gives its `updated_at`. An incident is inserted with its resolution, so nothing touches the task twice. Meant for
@@ -1435,7 +1437,7 @@ look at the runs. Redesigned 2026-12-01 after n8n (the user chose option B of tw
   in and going out, visit by visit or pass by pass), every step in order (with its pass when the run repeats), the
   variables now, and the runs it started. A failed run opens on the step that failed.
 
-**Step data** (`00020_step_data`): every step row keeps what the step changed (`workflow_steps.vars_out`, a removed
+**Step data** (`00008_workflows`): every step row keeps what the step changed (`workflow_steps.vars_out`, a removed
 variable as null), and the first step of each pass (the run's first, and the first after each repeat) every
 variable (`vars_in`), so what any step started with is that snapshot plus the changes since (`stepData` in
 `internal/api/step_data.go`). Values over 16 KB keep their first part, wrapped as `{"$trimmed": {bytes, items or
@@ -1443,7 +1445,7 @@ chars}, "$value": part}`, and past 256 KB for one step only the note (`workflowe
 was given and left as it was is not counted as a change (compared by identity, then by JSON). APIs:
 `GET /workflow-runs/{id}/steps/{seq}` and `GET /workflows/{app}/{name}/steps/{step}/last` (the newest visit among the
 workflow's 50 newest runs, 404 for none), both for `workflows:read_all`; a single run carries `definition` (its steps
-and layout as it started) to be drawn. Visits from before 00020 answer `recorded: false`. Tests:
+and layout as it started) to be drawn. Visits without step data answer `recorded: false`. Tests:
 `internal/api/step_data_test.go`, `internal/workflowengine/stepdata_internal_test.go`, e2e `builder.spec.ts` ("a step
 shows what the last run worked with").
 
@@ -1482,7 +1484,7 @@ encrypted and only ever sent by `http.request` steps (§7.8); every other settin
 - workflow scripts and the script files they load, even at their top level: `config.instance`, None while unset,
   an error for a key the app does not declare (`hasattr(config, "token")` is False for secrets).
 
-Values live in `app_config` (`00024_app_config`; no foreign key, so they outlive an uninstall like secrets; never
+Values live in `app_config` (`00005_settings`; no foreign key, so they outlive an uninstall like secrets; never
 copied by a clone: a UAT instance talks to its own systems). The registry loads them with the definitions
 (`apps.ConfigValues`, `Registry.Config`) and every server reloads on `app_changes`, so reading one costs nothing and a
 change counts from the next step. Rules and their scripts do not see `config` yet. servicenow-sync 0.7.0 names its
@@ -1664,7 +1666,7 @@ may be `type: reference` with `to:` naming what it points at: `person`, `group`,
 - **Stored as the id** (text in `fields`), so a rename shows everywhere and rules and workflows compare ids
   (`record.fields.company == "<id>"`; lookups and finds filter it like text: eq, ne, in). No default, no options.
 - **Checked on every save** (`records.CheckReferences`, for records, rows and items alike): a changed value must point
-  at an active person, a group, or a row of that table (`app_reference_exists`, `00028_references`, SECURITY
+  at an active person, a group, or a row of that table (`app_reference_exists`, `00007_records`, SECURITY
   DEFINER, so whoever may save the record may set it without reading the table). Unchanged values are left alone, so
   deleting a row (or deactivating a person) never blocks other saves of what points at it.
 - **Names come from the server** (the API is the display source): single records, rows and items carry `ref_labels`
@@ -1889,7 +1891,7 @@ and no lifecycle, numbering or SLAs (what separates them from record types, §9.
   `plural`, `description`, `display` (the text field that names each row: required, unique in the table case aside,
   what pickers show and imports match on) and `fields` in the form field syntax with no conditions (a row is not a
   record). One app per table name. Editable in Admin → Tables (the definition editor, kind `table`, apps:manage).
-- **Rows** are core data in one table, `app_rows` (`00027_app_tables`: `table_name`, `display`, `fields` jsonb ≤ 64 KB),
+- **Rows** are core data in one table, `app_rows` (`00007_records`: `table_name`, `display`, `fields` jsonb ≤ 64 KB),
   so an app never changes the schema; no foreign key to the definition, so rows outlive an uninstall like a retired
   type's records. Fields are checked in Go against the table (`apps.ApplyFieldValues`, shared with CMDB items).
   History as for CMDB items (record_history subject `row`: created and deleted with the name, each field as it
@@ -1920,7 +1922,7 @@ adds fields to another app's record type (§8.1), without people becoming an app
   apps' fields never meet; none may be required (it would hold up every change to a person) and none has conditions.
   References (§8.1) are the usual type: a company is `type: reference, to: "table:companies"`. Editable in Admin →
   People fields (definition editor kind `person_fields`, apps:manage).
-- **Values** live beside the person in `person_fields` (`00029_person_fields`: one row per person, fields as JSON,
+- **Values** live beside the person in `person_fields` (`00002_people`: one row per person, fields as JSON,
   deleted with the person), checked in Go against the installed definitions (`apps.ApplyFieldValues`,
   `records.CheckReferences`). RLS: a person reads their own, `users:read` reads anyone's, `users:manage` changes them.
   History subject `person`, each field as it changes. Clones copy them with their people, but leave them out when
@@ -1937,17 +1939,58 @@ adds fields to another app's record type (§8.1), without people becoming an app
 - Not yet: guards do not see them; a person does not see their own on /account; scripts have no person built-in.
 - Tests: `internal/api/person_fields_test.go`, e2e `tables.spec.ts`.
 
-### 8.7 The customers app (built 2026-12-03)
+### 8.7 The customers app (built 2026-12-03; on organizations since 0.2.0)
 
-Phase E: companies as an app, not core (the user's call), first-party but optional (`apps/customers`, not in
-`DefaultBundled`; installed from Admin → Apps → Available from ServiceLater, then upgraded with ServiceLater at every
-start). It is only definitions over the generic pieces: a `companies` table (§8.5) with a Managers group and an IT team
-group (references to groups, §8.1); a company on people (§8.6) and on incidents and requests (added fields); a before
-rule per type filling the company from `record.requester_fields`; and an async rule per type whose script
-(`scripts/sharing.star`, `row()` and `share()`) shares the record with its company's groups, managers to read and the IT
-team to work on it (§9.9), and moves the sharing when the company changes (the hidden `customers_shared_for` field
-remembers which company it was shared for). Customers in neither group see only their own records; agents see all.
-Changing a company's groups applies to records filed or moved from then on. See `apps/customers/README.md`.
+First-party but optional (`apps/customers`, not in `DefaultBundled`; installed from Admin → Apps → Available from
+ServiceLater, then upgraded with ServiceLater at every start). Since 0.2.0 it builds on the core's organizations
+(§8.8) instead of a companies table of its own: an `organization_fields` set adds a Customer section to each organization
+(email domains, a Managers group and an IT team group, references to groups, §8.1), and an async rule per type (incident,
+request) whose script (`scripts/sharing.star`, `organization()` and `share()`) shares the record with its
+organization's groups, managers to read and the IT team to work on it (§9.9), and moves the sharing when the record moves
+to another organization (the hidden `customers_shared_for` field remembers which one it was shared for). Customers in
+neither group see only their own records; agents see all. Changing an organization's groups applies to records filed
+or moved from then on; the workflow `share-organization-records` (`{"organization": "Acme"}`) brings the rest in line.
+See `apps/customers/README.md`.
+
+### 8.8 Organizations (built 2026-12-03)
+
+The user's call (2026-12-03), after the security review's M4 showed a customer could still learn other companies'
+people: the boundary between customers is core, like ServiceNow's domain separation but simpler; what a customer
+relationship adds (who reads and works a customer's records) stays app content (§8.7). An instance with one
+organization (a company's own desk) never sees any of this: it adds no organizations.
+
+- **Data** (`00002_people`): `organizations` (name, unique in any case; `fields` jsonb for what apps add), and
+  `organization_id` on `users`, `groups` and `tasks` (`00007_records`). None means the provider: the instance's own
+  people, groups and records. An organization anyone or anything belongs to cannot be removed (no `ON DELETE`, 409).
+- **The directory** (RLS): `app_begin_key` sets `app.organization` from the person (`app_current_org()`; none for the
+  provider's people and app principals). Someone in an organization sees only its people, groups and memberships and the
+  provider's (`app_org_visible` in `users_select`, `groups_select`, `group_members_select`; themselves always), and only
+  their own organization (`organizations_select`). The provider's people see everyone. Customers see staff (the user's
+  call). Queries that join a record's requester do it with `LEFT JOIN`, so a record shared across organizations still
+  shows, without the name of someone the reader may not see.
+- **Records** take their requester's organization as they are filed (`records.draftCreate`, `RequesterOrganization`);
+  staff who may update the type file into another (`organization_id` on `POST /tickets`) or move them (`PATCH`;
+  `Patch.SetOrganization`; a work share is not enough). Rules and scripts set `organization` by name, like
+  `assignment_group` (`apps.SettableFields`, `rules.Assign`, `records.FromRecord`). It is in the history (field
+  `organization_id`, named by `ReferenceLabels`), in expressions (`record.organization_id`, `record.organization`), in
+  lookups and query steps (`organization_id`, id), and in the queue (`?organization=<id>|none`, `sort=organization`,
+  column and filter). Who sees a record is unchanged (requester, type readers, shares): an app shares by organization.
+- **Permission** `organizations:manage` (admins): adding, renaming and removing organizations, and putting people and
+  groups in them (`PATCH /users/{id}` and `/groups/{id}` with `organization_id`; users:manage or groups:manage alone
+  may not).
+- **API**: `GET|POST /organizations`, `GET|PATCH|DELETE /organizations/{id}` (members for users:read, groups),
+  `GET /organizations/fields`; reference fields may point at `organization` (`GET /references?to=organization`).
+  MCP `list_organizations`, `get_organization`, `create_organization`, `update_organization`, and `organization_id` on
+  the record and group tools. Query views `organizations` and `record_organizations` (`00017_query`).
+- **Apps** add fields to organizations with kind `organization_fields` (`organizations/<name>.yaml`, the person fields'
+  rules: app-prefixed names, never required, no conditions; Admin → Organization fields). Scripts: `organization(id)` and
+  `find_organization(name)` (id, name, fields, or None), `put_organization(name, fields={})` (organizations:manage), and
+  `organization=` on `put_person` and `put_group` (a name, `""` for the provider's own). servicenow-sync 0.10.0 brings
+  ServiceNow's companies in as organizations.
+- **Web**: Admin → Organizations (list, page with the apps' fields, people, groups, remove), the Organization choice on
+  a person's and a group's page, the record's Organization in its side panel, the queue's column and filter.
+- Tests: `internal/api/organizations_test.go`, `customers_test.go`, `TestAScriptBringsInOrganizations`, e2e
+  `customers.spec.ts`.
 
 ## 9. Data model and ownership
 
@@ -2240,7 +2283,7 @@ known error comments the workaround on them (`rules/share-workaround.yaml`), bot
   `records:delete:<type>` (admins hold `records:delete:*`) goes through `records.Service.Delete`: 409 while other
   records point at it (its tasks; incidents or changes linked to it as a problem), naming them. Comments, links,
   files (purged by the attachment trigger), clocks and notifications go with it. The trigger `tasks_deleted`
-  (`00021_record_deletions`) keeps the record as it was, with its extension row, in `record_deletions` (read by those
+  (`00007_records`) keeps the record as it was, with its extension row, in `record_deletions` (read by those
   who may delete the type: `GET /record-deletions`, Admin → Deleted records), cancels its runs, and sends
   `ticket.changed` with `deleted: true` (a restricted record's hint only to its requester, assignee and
   `restricted:read`), so lists drop it and an open page says so. Rules do not run on a delete. Web: "Delete record"
@@ -2265,10 +2308,10 @@ record can be shared with any number of groups, each at one of two levels:
 Neither level opens internal notes (`comments:internal`), other records or any permission. A customer's managers are a
 group shared at read; a customer's own IT people a group shared at work.
 
-- **Data**: `task_shares` (record, group, access; `00030_record_shares`), deleted with the record or the group.
+- **Data**: `task_shares` (record, group, access; `00007_records`), deleted with the record or the group.
   Shared, changed and unshared by whoever holds `records:update` for the record's type (RLS and Go). Each change is in
   the record's history (field `share`, "Shared with Acme IT (to work on)").
-- **Ordinary reads** use `app_record_visible` (migration 00031). Row-level security supplies the transaction's
+- **Ordinary reads** use `app_record_visible` (`00004_access`). Row-level security supplies the transaction's
   identity, `query.records` supplies the signed query identity, and mentions and notifications supply the recipient.
   Each uses the effective permissions for that identity. The transaction-local saving exception belongs to
   `app_sees_task`. Record writes use `records.WorksBy` and the update policies. The WebSocket hub fetches the

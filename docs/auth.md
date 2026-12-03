@@ -88,7 +88,7 @@ the identity provider; API keys are not people signing in.
   `POST /auth/mfa` (a code or a recovery code), or `POST /auth/mfa/setup` and `/auth/mfa/setup/confirm`. The token
   lasts ten minutes and is signed with its own key (never an access token). Code attempts count against the sign-in
   limit per person.
-- **Storage**: `user_mfa` (`00035_mfa`), owner-only like `user_credentials`; the secret is sealed with the server's
+- **Storage**: `user_mfa` (`00016_sign_in`), owner-only like `user_credentials`; the secret is sealed with the server's
   secrets key (`SL_SECRETS_KEY`; without it two-step sign-in cannot be set up). Clones leave it out (another
   instance's key); snapshots keep it.
 - **Resetting**: an admin's `DELETE /users/{id}/mfa` (the person's page), under the same rule as passwords: only for

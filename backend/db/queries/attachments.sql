@@ -5,11 +5,11 @@ RETURNING *;
 
 -- name: GetAttachment :one
 -- An attachment the reader may see (an upload in flight only by its uploader).
-SELECT a.*, u.name AS created_by_name FROM attachments a JOIN users u ON u.id = a.created_by WHERE a.id = $1;
+SELECT a.*, COALESCE(u.name, '')::text AS created_by_name FROM attachments a LEFT JOIN users u ON u.id = a.created_by WHERE a.id = $1;
 
 -- name: ListTaskAttachments :many
 -- The finished attachments of a record, in the order they arrived.
-SELECT a.*, u.name AS created_by_name FROM attachments a JOIN users u ON u.id = a.created_by
+SELECT a.*, COALESCE(u.name, '')::text AS created_by_name FROM attachments a LEFT JOIN users u ON u.id = a.created_by
 WHERE a.task_id = $1 AND a.status = 'ready' ORDER BY a.ready_at, a.id;
 
 -- name: CountMyPendingAttachments :one

@@ -176,7 +176,7 @@ func marshalDoc(m *yaml.Node) ([]byte, error) {
 
 // EditableKinds are the definition kinds DefinitionYAML writes and DecodeDefinition reads, which the definition
 // editor edits.
-var EditableKinds = []string{"lifecycle", "role", "notification", "record_type", "relationship", "class", "fields", "sla", "table", "person_fields"}
+var EditableKinds = []string{"lifecycle", "role", "notification", "record_type", "relationship", "class", "fields", "sla", "table", "person_fields", "organization_fields"}
 
 // Value is the definition's own struct, the shape the editor's form edits (nil for a kind not editable).
 func (d *Definition) Value() any {
@@ -199,7 +199,7 @@ func (d *Definition) Value() any {
 		return d.SLA
 	case "table":
 		return d.Table
-	case "person_fields":
+	case "person_fields", "organization_fields":
 		return d.PersonFields
 	}
 	return nil
@@ -226,7 +226,7 @@ func DefinitionYAML(d *Definition) ([]byte, error) {
 		return SLAYAML(d.SLA)
 	case "table":
 		return TableYAML(d.Table)
-	case "person_fields":
+	case "person_fields", "organization_fields":
 		return PersonFieldsYAML(d.PersonFields)
 	}
 	return nil, fmt.Errorf("%s definitions are not edited this way", d.Kind)
@@ -274,10 +274,14 @@ func DecodeDefinition(kind, name string, raw []byte) (*Definition, error) {
 		d.Table = &Table{}
 		err = json.Unmarshal(raw, d.Table)
 		d.Table.Name = name
-	case "person_fields":
+	case "person_fields", "organization_fields":
 		d.PersonFields = &PersonFields{}
 		err = json.Unmarshal(raw, d.PersonFields)
 		d.PersonFields.Name = name
+		d.PersonFields.Of = OfPeople
+		if kind == "organization_fields" {
+			d.PersonFields.Of = OfOrganizations
+		}
 	default:
 		return nil, fmt.Errorf("%s definitions are not edited this way", kind)
 	}

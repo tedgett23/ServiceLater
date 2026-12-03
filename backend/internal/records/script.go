@@ -125,6 +125,32 @@ func (r scriptReader) FindRow(ctx context.Context, table, name string) (*expr.Ro
 	return &expr.Row{ID: row.ID.String(), Name: row.Display, Fields: DecodeFields(row.Fields)}, nil
 }
 
+func (r scriptReader) Organization(ctx context.Context, id string) (*expr.Row, error) {
+	oid, err := uuid.Parse(strings.TrimSpace(id))
+	if err != nil {
+		return nil, nil
+	}
+	return orgRow(r.q.GetOrganization(ctx, oid))
+}
+
+func (r scriptReader) FindOrganization(ctx context.Context, name string) (*expr.Row, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil, nil
+	}
+	return orgRow(r.q.GetOrganizationByName(ctx, name))
+}
+
+func orgRow(o dbgen.Organization, err error) (*expr.Row, error) {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &expr.Row{ID: o.ID.String(), Name: o.Name, Fields: DecodeFields(o.Fields)}, nil
+}
+
 func (r scriptReader) Get(ctx context.Context, ref string) (*expr.Record, error) {
 	id, err := r.resolve(ctx, ref)
 	if err != nil || id == uuid.Nil {

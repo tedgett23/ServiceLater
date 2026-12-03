@@ -34,7 +34,7 @@ const LAYOUT_KEY = 'queue.layout';
 export type QueueFilter =
 	| { kind: 'priority'; values: (1 | 2 | 3 | 4)[] }
 	| { kind: 'state'; values: Category[] }
-	| { kind: 'assignee' | 'group' | 'requester'; value: string; name: string }
+	| { kind: 'assignee' | 'group' | 'requester' | 'organization'; value: string; name: string }
 	| { kind: 'breached' }
 	| { kind: 'created' | 'updated'; after?: string; before?: string }
 	| { kind: 'field'; name: string; label: string; value: string; text: string };
@@ -253,6 +253,9 @@ class Queue {
 					break;
 				case 'requester':
 					p.set('requester', f.value);
+					break;
+				case 'organization':
+					p.set('organization', f.value);
 					break;
 				case 'breached':
 					p.set('breached', 'true');

@@ -1,22 +1,22 @@
-# Sharing a record with its company's groups (docs/apps-platform.md §9.9).
+# Sharing a record with its organization's groups (docs/apps-platform.md §9.9).
 
-def _groups(company_id):
-    """The company's groups as (group id, access) pairs; none when it is gone or unreadable."""
-    if not company_id:
+def _groups(org_id):
+    """The organization's groups as (group id, access) pairs; none when it is gone."""
+    if not org_id:
         return []
-    c = row("companies", company_id)
-    if not c:
+    o = organization(org_id)
+    if not o:
         return []
     out = []
-    if c.fields.get("managers_group"):
-        out.append((c.fields["managers_group"], "read"))
-    if c.fields.get("it_group"):
-        out.append((c.fields["it_group"], "work"))
+    if o.fields.get("customers_managers_group"):
+        out.append((o.fields["customers_managers_group"], "read"))
+    if o.fields.get("customers_it_group"):
+        out.append((o.fields["customers_it_group"], "work"))
     return out
 
-def share_with_company(record):
-    """Moves the record's sharing from the company it was shared for to the one it belongs to now."""
-    now = record.fields.get("customers_company", "")
+def share_with_organization(record):
+    """Moves the record's sharing from the organization it was shared for to the one it belongs to now."""
+    now = record.organization_id or ""
     before = record.fields.get("customers_shared_for", "")
     keep = {}
     for g, access in _groups(now):

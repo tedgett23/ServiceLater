@@ -57,7 +57,7 @@ func TestDefinitionYAMLRoundTrips(t *testing.T) {
 	// No first-party app ships a record type, added fields or a table of its own (the customers app will ship a
 	// table; TestATableDefinitionReadsAndWritesBack covers it until then).
 	for _, k := range EditableKinds {
-		if seen[k] == 0 && k != "record_type" && k != "fields" && k != "table" && k != "person_fields" {
+		if seen[k] == 0 && k != "record_type" && k != "fields" && k != "table" && k != "person_fields" && k != "organization_fields" {
 			t.Errorf("no shipped %s was tried", k)
 		}
 	}

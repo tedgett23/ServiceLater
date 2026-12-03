@@ -23,7 +23,7 @@ func TestExprRecordSetsEveryField(t *testing.T) {
 		CIs: []records.CI{{ID: id, Class: "server", Name: "db-1", Status: "active", SupportGroupID: &other, SupportGroup: &name,
 			OwnerGroupID: &other, OwnerGroup: &name}},
 		ParentID: &other, OpenTasks: 2, RequesterManagerID: &other, CatalogItem: "new-laptop", ProblemID: &other, OpenIncidents: 3,
-		RequesterFields: map[string]any{"customers_company": "x"},
+		RequesterFields: map[string]any{"customers_company": "x"}, OrganizationID: &other, Organization: &name,
 	}.ExprRecord()
 	v := reflect.ValueOf(*r)
 	for i := 0; i < v.NumField(); i++ {

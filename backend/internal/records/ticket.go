@@ -52,8 +52,12 @@ type Ticket struct {
 	// AssignmentGroupID is the team the ticket is routed to. An assignee, if there is one, is a member of it.
 	AssignmentGroupID *uuid.UUID `json:"assignment_group_id"`
 	AssignmentGroup   *string    `json:"assignment_group_name"`
-	CreatedAt         time.Time  `json:"created_at"`
-	UpdatedAt         time.Time  `json:"updated_at"`
+	// OrganizationID is the organization (customer) it belongs to, null for the provider's own; a new record takes
+	// its requester's. Organization is its name.
+	OrganizationID *uuid.UUID `json:"organization_id"`
+	Organization   *string    `json:"organization_name"`
+	CreatedAt      time.Time  `json:"created_at"`
+	UpdatedAt      time.Time  `json:"updated_at"`
 	// Resolution is how an incident was fixed. It lives in the incident's own table; other types have none.
 	Resolution string `json:"resolution"`
 	// Change is a change's own fields; absent for other types.
@@ -189,6 +193,18 @@ func FromParts(t dbgen.Task, prefix, reference, requesterName string, assigneeNa
 		id := t.ParentID.UUID
 		d.ParentID = &id
 	}
+	if t.OrganizationID.Valid {
+		id := t.OrganizationID.UUID
+		d.OrganizationID = &id
+	}
+	return d
+}
+
+// WithOrganization sets the organization's name, as a query joined it.
+func (d Ticket) WithOrganization(name pgtype.Text) Ticket {
+	if name.Valid {
+		d.Organization = &name.String
+	}
 	return d
 }
 
@@ -279,7 +295,7 @@ func Load(ctx context.Context, q *dbgen.Queries, id uuid.UUID) (Ticket, error) {
 	if err != nil {
 		return Ticket{}, err
 	}
-	t := FromParts(v.Task, v.TypePrefix, v.Reference, v.RequesterName, v.AssigneeName, v.AssignmentGroupName, v.Resolution)
+	t := FromParts(v.Task, v.TypePrefix, v.Reference, v.RequesterName, v.AssigneeName, v.AssignmentGroupName, v.Resolution).WithOrganization(v.OrganizationName)
 	if v.ChangeType.Valid {
 		t.Change = &Change{ChangeType: v.ChangeType.String, Risk: v.Risk, Impact: v.Impact,
 			PlannedStart: timePtr(v.PlannedStart), PlannedEnd: timePtr(v.PlannedEnd),
@@ -335,6 +351,10 @@ func (d Ticket) ExprRecord() *expr.Record {
 	if d.AssignmentGroupID != nil {
 		id := d.AssignmentGroupID.String()
 		r.AssignmentGroupID = &id
+	}
+	if d.OrganizationID != nil {
+		id := d.OrganizationID.String()
+		r.OrganizationID, r.Organization = &id, d.Organization
 	}
 	if len(d.CIs) > 0 {
 		r.CIs = make([]expr.CI, len(d.CIs))

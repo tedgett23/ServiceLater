@@ -59,6 +59,20 @@ func (f fakeReader) FindRow(_ context.Context, table, name string) (*expr.Row, e
 	return nil, nil
 }
 
+func (f fakeReader) Organization(_ context.Context, id string) (*expr.Row, error) {
+	if id == "org-1" {
+		return &expr.Row{ID: "org-1", Name: "Acme", Fields: map[string]any{"customers_managers": "g-2"}}, nil
+	}
+	return nil, nil
+}
+
+func (f fakeReader) FindOrganization(ctx context.Context, name string) (*expr.Row, error) {
+	if strings.EqualFold(name, "Acme") {
+		return f.Organization(ctx, "org-1")
+	}
+	return nil, nil
+}
+
 func (f fakeReader) InGroup(_ context.Context, name, userID string) (bool, error) {
 	return strings.EqualFold(name, "Service Desk") && userID == "u1", nil
 }

@@ -142,7 +142,7 @@ func TestReferenceFieldsPointAtRowsPeopleAndGroups(t *testing.T) {
 // A reference field must say what it points at.
 func TestAReferenceFieldNamesWhatItPointsAt(t *testing.T) {
 	for _, tc := range []struct{ field, want string }{
-		{`{ type: reference, label: X }`, "a reference needs to: person, group or table:<name>"},
+		{`{ type: reference, label: X }`, "a reference needs to: person, group, organization or table:<name>"},
 		{`{ type: reference, to: things, label: X }`, `got "things"`},
 		{`{ type: text, to: person, label: X }`, "only a reference has to:"},
 	} {

@@ -317,6 +317,14 @@ func NewRouter(d Deps) http.Handler {
 			// Apps' tables and their rows (docs/apps-platform.md §8.5): data:read:<table> and data:write:<table>.
 			r.Get("/references", h.listReferenceOptions)
 			r.Get("/people/fields", h.listPersonFields)
+			r.Route("/organizations", func(r chi.Router) {
+				r.Get("/", h.listOrganizations)
+				r.Get("/fields", h.listOrganizationFields)
+				r.With(auth.RequirePermission(authz.OrganizationsManage)).Post("/", h.createOrganization)
+				r.Get("/{id}", h.getOrganization)
+				r.With(auth.RequirePermission(authz.OrganizationsManage)).Patch("/{id}", h.updateOrganization)
+				r.With(auth.RequirePermission(authz.OrganizationsManage)).Delete("/{id}", h.deleteOrganization)
+			})
 			r.Route("/tables", func(r chi.Router) {
 				r.Get("/", h.listTables)
 				r.Get("/{table}", h.getTable)

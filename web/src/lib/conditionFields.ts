@@ -20,6 +20,7 @@ export function recordConditionFields(type: string, groups: Group[]): SimpleFiel
 		{ name: 'title', label: 'Title', type: 'text', path: 'record.title', optional: false },
 		{ name: 'assignee', label: 'Assignee', type: 'person', path: 'record.assignee_id' },
 		{ name: 'requester', label: 'Requester', type: 'person', path: 'record.requester_id', optional: false },
+		{ name: 'organization', label: 'Organization', type: 'text', path: 'record.organization' },
 		{ name: 'created', label: 'Created', type: 'datetime', path: 'record.created_at', optional: false },
 		{ name: 'updated', label: 'Last changed', type: 'datetime', path: 'record.updated_at', optional: false },
 		{ name: 'items', label: 'Linked items', type: 'items', path: 'record.cis' }

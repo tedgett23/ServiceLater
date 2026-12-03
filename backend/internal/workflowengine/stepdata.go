@@ -7,7 +7,7 @@ import (
 	"slices"
 )
 
-// What each step saw and did is kept with its row (workflow_steps.vars_in and vars_out, migration 00020_step_data) for
+// What each step saw and did is kept with its row (workflow_steps.vars_in and vars_out, migration 00008_workflows) for
 // the builder's step window and the run viewer: the variables a step changed, and on the first step of each pass all of
 // them. A run's variables may come to a megabyte (an HTTP answer), so values are trimmed: past valueBudget a value keeps
 // its first items or characters, wrapped as {"$trimmed": {...}, "$value": part}; past stepBudget for one step, only the

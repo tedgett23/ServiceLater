@@ -1,0 +1,15 @@
+# An incident is shared with its organization's groups (managers to read, IT team to work on it), as the app. When it
+# moves to another organization, the old one's groups lose it.
+kind: rule
+name: share-with-organization-incident
+record_type: incident
+timing: async
+on: [create, update]
+when: >-
+  (has(record.organization_id) ? record.organization_id : "") !=
+  (has(record.fields.customers_shared_for) ? record.fields.customers_shared_for : "")
+run:
+  - action: script
+    script: |
+      load("sharing.star", "share_with_organization")
+      share_with_organization(record)

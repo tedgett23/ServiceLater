@@ -117,6 +117,7 @@ var policies = map[string]policy{
 	"task_types":          {where: all},
 	"roles":               {where: all},
 	"groups":              {where: all},
+	"organizations":       {where: all},
 	"business_calendars":  {where: all, cols: cols("created_by", clearUser("created_by"))},
 	"freeze_windows":      {where: all, cols: cols("created_by", clearUser("created_by"))},
 	"freeze_window_cis":   {where: all},

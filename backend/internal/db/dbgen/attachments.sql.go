@@ -182,7 +182,7 @@ func (q *Queries) FinishAttachment(ctx context.Context, id uuid.UUID) (Attachmen
 }
 
 const getAttachment = `-- name: GetAttachment :one
-SELECT a.id, a.task_id, a.filename, a.content_type, a.size, a.backend, a.key, a.upload_id, a.part_size, a.status, a.created_by, a.created_at, a.ready_at, u.name AS created_by_name FROM attachments a JOIN users u ON u.id = a.created_by WHERE a.id = $1
+SELECT a.id, a.task_id, a.filename, a.content_type, a.size, a.backend, a.key, a.upload_id, a.part_size, a.status, a.created_by, a.created_at, a.ready_at, COALESCE(u.name, '')::text AS created_by_name FROM attachments a LEFT JOIN users u ON u.id = a.created_by WHERE a.id = $1
 `
 
 type GetAttachmentRow struct {
@@ -264,7 +264,7 @@ func (q *Queries) GetSystemSetting(ctx context.Context, name string) ([]byte, er
 }
 
 const listTaskAttachments = `-- name: ListTaskAttachments :many
-SELECT a.id, a.task_id, a.filename, a.content_type, a.size, a.backend, a.key, a.upload_id, a.part_size, a.status, a.created_by, a.created_at, a.ready_at, u.name AS created_by_name FROM attachments a JOIN users u ON u.id = a.created_by
+SELECT a.id, a.task_id, a.filename, a.content_type, a.size, a.backend, a.key, a.upload_id, a.part_size, a.status, a.created_by, a.created_at, a.ready_at, COALESCE(u.name, '')::text AS created_by_name FROM attachments a LEFT JOIN users u ON u.id = a.created_by
 WHERE a.task_id = $1 AND a.status = 'ready' ORDER BY a.ready_at, a.id
 `
 

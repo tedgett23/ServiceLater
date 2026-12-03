@@ -17,6 +17,7 @@
 	import { forms } from '$lib/forms.svelte';
 	import { groups } from '$lib/groups.svelte';
 	import { lifecycle } from '$lib/lifecycle.svelte';
+	import { organizations } from '$lib/organizations.svelte';
 	import { queue } from '$lib/queue.svelte';
 	import { realtime } from '$lib/realtime.svelte';
 	import { session } from '$lib/session.svelte';
@@ -122,6 +123,7 @@
 		if (worksType) {
 			void staff.ensure(ticket.type);
 			void groups.ensure();
+			void organizations.ensure().catch(() => {});
 		}
 	});
 	$effect(() => {
@@ -262,6 +264,16 @@
 			{ assignment_group_id: id, assignment_group_name: name, ...(keep ? {} : { assignee_id: null, assignee_name: null }) },
 			() => api<Ticket>(path, { method: 'PATCH', body: { assignment_group_id: id } }),
 			id ? `Routed to ${name}` : 'Removed from its group'
+		);
+	}
+
+	/** Move it to another organization (a customer), or to your own: staff who work its type. */
+	function setOrganization(id: string | null) {
+		const name = id ? organizations.name(id) : null;
+		return change(
+			{ organization_id: id, organization_name: name },
+			() => api<Ticket>(path, { method: 'PATCH', body: { organization_id: id } }),
+			id ? `Now ${name}'s` : 'Now your own'
 		);
 	}
 
@@ -589,6 +601,25 @@
 								</select>
 							{:else}
 								{ticket.assignment_group_name}
+							{/if}
+						</dd>
+					</div>
+				{/if}
+
+				{#if ticket.organization_name || (worksType && organizations.list.length > 0)}
+					<div>
+						<dt>Organization</dt>
+						<dd>
+							{#if worksType}
+								<select class="select" value={ticket.organization_id ?? ''} onchange={(e) => setOrganization(e.currentTarget.value || null)} aria-label="Organization">
+									<option value="">None (your own)</option>
+									{#if ticket.organization_id && !organizations.list.some((o) => o.id === ticket.organization_id)}
+										<option value={ticket.organization_id}>{ticket.organization_name}</option>
+									{/if}
+									{#each organizations.list as o (o.id)}<option value={o.id}>{o.name}</option>{/each}
+								</select>
+							{:else}
+								{ticket.organization_name}
 							{/if}
 						</dd>
 					</div>

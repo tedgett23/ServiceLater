@@ -245,3 +245,43 @@ func TestEveryQueryViewCanBeRead(t *testing.T) {
 		}
 	}
 }
+
+// Someone in an organization sees its people and groups and the provider's, never another organization's, as the API
+// shows them; records and people carry their organization.
+func TestQueryViewsKeepOrganizationsApart(t *testing.T) {
+	w := newViewWorld(t)
+	ctx := context.Background()
+	var acme, globex uuid.UUID
+	for name, dst := range map[string]*uuid.UUID{"Acme": &acme, "Globex": &globex} {
+		if err := w.pool.QueryRow(ctx, `INSERT INTO organizations (name) VALUES ($1) RETURNING id`, name).Scan(dst); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, q := range []string{
+		`INSERT INTO roles (name, label, permissions) VALUES ('test-directory', 'Directory', '{users:read,query:run}')`,
+		`INSERT INTO role_grants (role, user_id) VALUES ('test-directory', '` + w.ron.String() + `')`,
+		`UPDATE users SET organization_id = '` + acme.String() + `' WHERE id = '` + w.ron.String() + `'`,
+		`UPDATE users SET organization_id = '` + globex.String() + `' WHERE id = '` + w.hal.String() + `'`,
+		`INSERT INTO groups (name, organization_id) VALUES ('Globex IT', '` + globex.String() + `')`,
+	} {
+		if _, err := w.pool.Exec(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	people := strings.Join(w.rows(t, w.ron, `SELECT name FROM people ORDER BY name`), ",")
+	if strings.Contains(people, "Hal") || !strings.Contains(people, "Ron") || !strings.Contains(people, "Ann") {
+		t.Errorf("Ron (Acme) sees people %s", people)
+	}
+	if groups := strings.Join(w.rows(t, w.ron, `SELECT name FROM groups ORDER BY name`), ","); strings.Contains(groups, "Globex") || !strings.Contains(groups, "HR") {
+		t.Errorf("Ron sees groups %s", groups)
+	}
+	if orgs := strings.Join(w.rows(t, w.ron, `SELECT name FROM organizations ORDER BY name`), ","); orgs != "Acme" {
+		t.Errorf("Ron sees organizations %s", orgs)
+	}
+	if orgs := strings.Join(w.rows(t, w.ada, `SELECT name FROM organizations ORDER BY name`), ","); orgs != "Acme,Globex" {
+		t.Errorf("Ada (the provider's) sees organizations %s", orgs)
+	}
+	if hal := strings.Join(w.rows(t, w.ada, `SELECT count(*) FROM people WHERE organization_id IS NOT NULL`), ","); hal != "2" {
+		t.Errorf("Ada sees people in organizations: %s", hal)
+	}
+}

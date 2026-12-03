@@ -1,4 +1,4 @@
--- Sharing records with groups (00030_record_shares).
+-- Sharing records with groups (00007_records).
 
 -- name: ListTaskShares :many
 SELECT s.group_id, g.name AS group_name, s.access, s.created_at
