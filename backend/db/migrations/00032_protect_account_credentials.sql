@@ -1,6 +1,17 @@
 -- +goose Up
--- Passwords and sign-in addresses can grant control of another account. Require
--- authority over roles in addition to the existing user management permission.
+-- Passwords and sign-in addresses grant control of an account (security review M1). Besides users:manage, changing
+-- another person's needs roles:manage, or every permission they hold (app_covers_user): a people manager cannot take
+-- over an admin, while an import app can still give the end users it creates a password.
+
+-- +goose StatementBegin
+CREATE FUNCTION app_covers_user(p_user uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
+    AS $$
+    SELECT NOT EXISTS (SELECT 1 FROM unnest(app_permissions_of(p_user)) AS p(perm) WHERE NOT app_can_cover(p.perm))
+$$;
+-- +goose StatementEnd
+REVOKE ALL ON FUNCTION app_covers_user(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION app_covers_user(uuid) TO servicelater_app;
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION app_set_password(p_user_id uuid, p_hash text) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
@@ -9,8 +20,8 @@ BEGIN
     IF NOT app_can('users:manage') THEN
         RAISE EXCEPTION 'only an admin may set a password' USING ERRCODE = '42501';
     END IF;
-    IF p_user_id IS DISTINCT FROM app_current_user_id() AND NOT app_can('roles:manage') THEN
-        RAISE EXCEPTION 'changing another person''s password needs roles:manage' USING ERRCODE = '42501';
+    IF p_user_id IS DISTINCT FROM app_current_user_id() AND NOT app_can('roles:manage') AND NOT app_covers_user(p_user_id) THEN
+        RAISE EXCEPTION 'changing the password of someone who may do more than you needs roles:manage' USING ERRCODE = '42501';
     END IF;
     IF EXISTS (SELECT 1 FROM service_accounts WHERE user_id = p_user_id) THEN
         RAISE EXCEPTION 'a service account signs in with API keys, not a password' USING ERRCODE = '22023';
@@ -28,8 +39,8 @@ BEGIN
     IF current_user = 'servicelater_app' THEN
         IF NEW.email IS DISTINCT FROM OLD.email
            AND OLD.id IS DISTINCT FROM app_current_user_id()
-           AND NOT app_can('roles:manage') THEN
-            RAISE EXCEPTION 'changing another person''s email needs roles:manage' USING ERRCODE = '42501';
+           AND NOT app_can('roles:manage') AND NOT app_covers_user(OLD.id) THEN
+            RAISE EXCEPTION 'changing the email of someone who may do more than you needs roles:manage' USING ERRCODE = '42501';
         END IF;
         IF NOT app_can('users:manage')
            AND (NEW.role IS DISTINCT FROM OLD.role OR NEW.deactivated_at IS DISTINCT FROM OLD.deactivated_at) THEN
@@ -83,3 +94,5 @@ BEGIN
     ON CONFLICT (user_id) DO UPDATE SET password_hash = EXCLUDED.password_hash, updated_at = now();
 END $$;
 -- +goose StatementEnd
+
+DROP FUNCTION app_covers_user(uuid);

@@ -632,40 +632,23 @@ type QueryPerson struct {
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
-// Records of every type that you can see: incidents, changes, requests, problems, tasks and app types. Join incidents, changes or requests on record_id for their own columns.
 type QueryRecord struct {
-	// The record's id; other views name it record_id.
-	ID uuid.UUID `json:"id"`
-	// How people name it: the type's prefix and the number (INC42).
-	Reference interface{} `json:"reference"`
-	// Its record type (see record_types).
-	Type string `json:"type"`
-	// Its number within its type.
-	Number int64 `json:"number"`
-	// Its title.
-	Title string `json:"title"`
-	// Its description.
-	Description string `json:"description"`
-	// Its status, a name from its type's lifecycle (new, in_progress, resolved...).
-	Status string `json:"status"`
-	// What the status means: open, waiting, done or closed. Open work is open or waiting.
-	StateCategory string `json:"state_category"`
-	// Priority, 1 (critical) to 4 (low).
-	Priority int16 `json:"priority"`
-	// Who it is for (people.id).
-	RequesterID uuid.UUID `json:"requester_id"`
-	// Who is working it (people.id); null when nobody is.
-	AssigneeID uuid.NullUUID `json:"assignee_id"`
-	// The team it is routed to (groups.id); null when none.
-	AssignmentGroupID uuid.NullUUID `json:"assignment_group_id"`
-	// For a task, the request it is part of (records.id).
-	ParentID uuid.NullUUID `json:"parent_id"`
-	// The extra fields its form declares, as a JSON object: fields->>'category'.
-	Fields []byte `json:"fields"`
-	// When it was filed.
-	CreatedAt pgtype.Timestamptz `json:"created_at"`
-	// When it last changed.
-	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+	ID                uuid.UUID          `json:"id"`
+	Reference         interface{}        `json:"reference"`
+	Type              string             `json:"type"`
+	Number            int64              `json:"number"`
+	Title             string             `json:"title"`
+	Description       string             `json:"description"`
+	Status            string             `json:"status"`
+	StateCategory     string             `json:"state_category"`
+	Priority          int16              `json:"priority"`
+	RequesterID       uuid.UUID          `json:"requester_id"`
+	AssigneeID        uuid.NullUUID      `json:"assignee_id"`
+	AssignmentGroupID uuid.NullUUID      `json:"assignment_group_id"`
+	ParentID          uuid.NullUUID      `json:"parent_id"`
+	Fields            []byte             `json:"fields"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
 }
 
 // Which articles answer which records, where you can see both.

@@ -34985,7 +34985,7 @@
     },
     "/api/v1/sso-providers/{id}": {
       "delete": {
-        "description": "(settings:manage): remove a provider. People who signed in with it keep their accounts; they sign in another way.\n\nRequires the `roles:manage` permission.",
+        "description": "(settings:manage and roles:manage): remove a provider. People who signed in with it keep their accounts; they sign in another way.\n\nRequires the `roles:manage` permission.",
         "operationId": "deleteSSOProvider",
         "parameters": [
           {
@@ -35090,7 +35090,7 @@
         ]
       },
       "put": {
-        "description": "(settings:manage): add or change a provider. client_secret sets the secret (null clears it, leaving it out keeps it; a provider without one is a public client, which PKCE still protects). group_maps replaces the group mappings. The id appears in the redirect address and cannot be changed.\n\nRequires the `roles:manage` permission.",
+        "description": "(settings:manage and roles:manage): add or change a provider. client_secret sets the secret (null clears it, leaving it out keeps it; a provider without one is a public client, which PKCE still protects). group_maps replaces the group mappings. The id appears in the redirect address and cannot be changed.\n\nRequires the `roles:manage` permission.",
         "operationId": "putSSOProvider",
         "parameters": [
           {

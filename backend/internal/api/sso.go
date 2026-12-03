@@ -293,7 +293,7 @@ var (
 	groupsClaimRE = regexp.MustCompile(`^[A-Za-z0-9_.:/-]{0,100}$`)
 )
 
-// PUT /sso-providers/{id} (settings:manage): add or change a provider. client_secret sets the secret (null clears it,
+// PUT /sso-providers/{id} (settings:manage and roles:manage): add or change a provider. client_secret sets the secret (null clears it,
 // leaving it out keeps it; a provider without one is a public client, which PKCE still protects). group_maps
 // replaces the group mappings. The id appears in the redirect address and cannot be changed.
 func (h *handlers) putSSOProvider(w http.ResponseWriter, r *http.Request) {
@@ -392,7 +392,7 @@ func (h *handlers) putSSOProvider(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// DELETE /sso-providers/{id} (settings:manage): remove a provider. People who signed in with it keep their accounts;
+// DELETE /sso-providers/{id} (settings:manage and roles:manage): remove a provider. People who signed in with it keep their accounts;
 // they sign in another way.
 func (h *handlers) deleteSSOProvider(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
