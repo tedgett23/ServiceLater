@@ -45,7 +45,8 @@ func build(t *testing.T, accessTTL time.Duration, hub *realtime.Hub) (http.Handl
 		t.Fatal(err)
 	}
 	if hub != nil {
-		hub.Audience = realtime.AudienceFrom(pool) // as server.Run wires it
+		hub.Audience = realtime.AudienceFrom(pool) // as server.Run wires them
+		hub.OrganizationOf = realtime.OrganizationFrom(pool)
 	}
 	tk, _ := auth.NewTokens("0123456789abcdef0123456789abcdef", accessTTL)
 	tk.Keys = &auth.APIKeys{Pool: pool}

@@ -324,7 +324,7 @@ WHERE tt.retired_at IS NULL AND t.state_category IN ('open', 'waiting')
 -- system): the group's members and the assignee. restricted is false for every other record, and nothing more is
 -- needed then.
 -- name: TaskAudience :one
-SELECT COALESCE(g.restricted, false)::bool AS restricted, t.assignee_id,
+SELECT COALESCE(g.restricted, false)::bool AS restricted, t.assignee_id, t.organization_id,
        COALESCE(ARRAY(SELECT m.user_id FROM group_members m WHERE g.restricted AND m.group_id = g.id), '{}')::uuid[] AS members,
        COALESCE(ARRAY(SELECT DISTINCT m.user_id FROM task_shares s JOIN group_members m ON m.group_id = s.group_id
                       WHERE s.task_id = t.id), '{}')::uuid[] AS shared_with

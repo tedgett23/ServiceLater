@@ -68,7 +68,7 @@ kept too. People read their own (`GET /api/v1/query/runs`); `settings:manage` re
 
 | View | Rows | Who sees them |
 |---|---|---|
-| `records` | every record (incidents, changes, requests, problems, tasks, app types), with `reference`, status, `state_category`, priority, people and group ids, `fields` (jsonb), `organization_id` | the requester, or `records:read:<type>` unless it is routed to a restricted group hidden from them (`app_sees_task`) |
+| `records` | every record (incidents, changes, requests, problems, tasks, app types), with `reference`, status, `state_category`, priority, people and group ids, `fields` (jsonb), `organization_id` | the requester, a share, or `records:read:<type>` (someone in an organization: only its records) unless it is routed to a restricted group hidden from them (`app_sees_task`) |
 | `incidents`, `changes`, `requests` | each type's own columns, by `record_id` | as `records` |
 | `comments` | comments by `record_id` | as `records`; internal notes only with `comments:internal` |
 | `attachments` | finished uploads' names, types and sizes (not the files) | as `records` |

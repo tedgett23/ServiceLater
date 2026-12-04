@@ -24,8 +24,11 @@ export function queueViews(staff: boolean): { id: Filter; label: string }[] {
 			];
 }
 
+// Kept per person (`<key>.<user id>`): whoever signs in next on this browser starts from their own layout, never the
+// filters of the person before (which name their organizations, people and groups). The unscoped keys were shared.
 const STORE_KEY = 'sl.filter';
 const LAYOUT_KEY = 'queue.layout';
+const forUser = (key: string, user: string) => `${key}.${user}`;
 
 /**
  * A filter a person put on the queue, on top of the view. One of each kind (one per extra field). Dates are local
@@ -50,10 +53,10 @@ interface Layout {
 	filters: QueueFilter[];
 }
 
-function rememberedLayout(): Layout {
+function rememberedLayout(key: string): Layout {
 	const fallback: Layout = { sort: 'created', desc: true, columns: [...defaultColumns], line: [...defaultLine], filters: [] };
 	try {
-		const v = JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? 'null');
+		const v = JSON.parse(localStorage.getItem(key) ?? 'null');
 		if (!v || typeof v !== 'object') return fallback;
 		return {
 			sort: typeof v.sort === 'string' ? v.sort : fallback.sort,
@@ -73,9 +76,9 @@ function dayStart(day: string, days = 0): string {
 	return new Date(y, m - 1, d + days).toISOString();
 }
 
-function remembered(): Filter | null {
+function remembered(key: string): Filter | null {
 	try {
-		const v = localStorage.getItem(STORE_KEY);
+		const v = localStorage.getItem(key);
 		return v === 'mine' || v === 'groups' || v === 'unassigned' || v === 'due' || v === 'open' || v === 'all' ? v : null;
 	} catch {
 		return null; // storage blocked: fine, use the default
@@ -105,6 +108,9 @@ class Queue {
 	private beforeDue: { sort: string; desc: boolean } | null = null;
 	types = $state<string[]>([]);
 	private started = false;
+	/** Where this person's view and layout are kept; null until start (nothing is kept before). */
+	private viewKey: string | null = null;
+	private layoutKey: string | null = null;
 	private generation = 0;
 	private countTickets = new Latest();
 
@@ -112,8 +118,16 @@ class Queue {
 	start(user: User) {
 		if (this.started) return;
 		this.started = true;
-		Object.assign(this, rememberedLayout());
-		const saved = remembered();
+		this.viewKey = forUser(STORE_KEY, user.id);
+		this.layoutKey = forUser(LAYOUT_KEY, user.id);
+		try {
+			localStorage.removeItem(STORE_KEY);
+			localStorage.removeItem(LAYOUT_KEY);
+		} catch {
+			/* storage blocked */
+		}
+		Object.assign(this, rememberedLayout(this.layoutKey));
+		const saved = remembered(this.viewKey);
 		const staff = canRecordAny(user, 'read');
 		const allowed: Filter[] = staff ? ['mine', 'groups', 'unassigned', 'due', 'open', 'all'] : ['open', 'all'];
 		this.filter = saved && allowed.includes(saved) ? saved : staff ? 'mine' : 'open';
@@ -135,21 +149,22 @@ class Queue {
 
 	private remember(f: Filter) {
 		this.applyView(f);
-		try {
-			localStorage.setItem(STORE_KEY, f);
-		} catch {
-			/* ignore */
-		}
+		this.keepView(f);
 	}
 
 	setFilter(f: Filter) {
 		this.applyView(f);
+		this.keepView(f);
+		void this.load();
+	}
+
+	private keepView(f: Filter) {
+		if (!this.viewKey) return;
 		try {
-			localStorage.setItem(STORE_KEY, f);
+			localStorage.setItem(this.viewKey, f);
 		} catch {
 			/* ignore */
 		}
-		void this.load();
 	}
 
 	/** The Due view lists by SLA; leaving it goes back to the order there was before. */
@@ -166,9 +181,10 @@ class Queue {
 	}
 
 	private saveLayout() {
+		if (!this.layoutKey) return;
 		try {
 			const { sort, desc, columns, line, filters } = this;
-			localStorage.setItem(LAYOUT_KEY, JSON.stringify({ sort, desc, columns, line, filters }));
+			localStorage.setItem(this.layoutKey, JSON.stringify({ sort, desc, columns, line, filters }));
 		} catch {
 			/* ignore */
 		}

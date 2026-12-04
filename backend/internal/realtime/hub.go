@@ -81,6 +81,8 @@ type ticketNote struct {
 	// On a delete: the assignee, and whether it was routed to a restricted group (gone now, so not looked up).
 	AssigneeID *uuid.UUID `json:"assignee_id"`
 	Restricted bool       `json:"restricted"`
+	// On a delete: the organization it belonged to.
+	OrganizationID uuid.NullUUID `json:"organization_id"`
 }
 
 type commentNote struct {
@@ -105,6 +107,9 @@ type Hub struct {
 	// restricted:read may hear about it (the group's members and the assignee). Without a lookup every ordinary hint is
 	// restricted to its requester.
 	Audience func(ctx context.Context, taskID uuid.UUID) (Audience, error)
+	// OrganizationOf looks up a person's organization as they connect (none for the provider's people). Without it,
+	// everyone counts as the provider's.
+	OrganizationOf func(ctx context.Context, userID uuid.UUID) (uuid.NullUUID, error)
 
 	mu      sync.Mutex
 	clients map[*client]struct{}
@@ -217,9 +222,16 @@ func (h *Hub) DefinitionsChanged() {
 }
 
 // Routing mirrors the tasks_select policy: whoever has records:read for the record's type (or every type) sees it,
-// everyone else only their own. It is only a routing hint; the data itself is always read through RLS.
-func visibleTo(c *client, recordType string, requester uuid.UUID) bool {
-	return c.perms.CanRecord(authz.Read, recordType) || c.userID == requester
+// if it is in their organization (app_record_in_reach), everyone else only their own. It is only a routing hint; the
+// data itself is always read through RLS.
+func visibleTo(c *client, recordType string, requester uuid.UUID, org uuid.NullUUID) bool {
+	return c.readsType(recordType, org) || c.userID == requester
+}
+
+// readsType is whether the client's type permission reaches a record: records:read for its type, and for the
+// provider's people any record, for someone in an organization only its records (app_record_in_reach).
+func (c *client) readsType(recordType string, org uuid.NullUUID) bool {
+	return c.perms.CanRecord(authz.Read, recordType) && (!c.org.Valid || org == c.org)
 }
 
 // Audience is who may hear about a record routed to a restricted group.
@@ -228,6 +240,8 @@ type Audience struct {
 	Allowed    map[uuid.UUID]bool // the group's members and the assignee
 	// Shared are the members of the groups the record is shared with: they hear of it whatever they may read.
 	Shared map[uuid.UUID]bool
+	// Organization is the record's (none: the provider's).
+	Organization uuid.NullUUID
 }
 
 // recordAudience is visibleTo plus restricted groups and shares, mirroring tasks_select (app_sees_task): a record
@@ -252,7 +266,7 @@ func (h *Hub) recordAudience(taskID uuid.UUID, recordType string, requester uuid
 	}
 	return func(c *client) bool {
 		return c.userID == requester || a.Shared[c.userID] ||
-			(c.perms.CanRecord(authz.Read, recordType) && (!a.Restricted || a.Allowed[c.userID] || c.perms.Has(authz.RestrictedRead)))
+			(c.readsType(recordType, a.Organization) && (!a.Restricted || a.Allowed[c.userID] || c.perms.Has(authz.RestrictedRead)))
 	}
 }
 
@@ -265,10 +279,10 @@ func (h *Hub) onTicket(payload string) {
 	if n.Op == "DELETE" {
 		// The record is gone, so its audience cannot be looked up: a restricted one is told only to its requester, its
 		// assignee and those who hold restricted:read (the group's other members see it go when they next look).
-		sees := func(c *client) bool { return visibleTo(c, n.Type, n.RequesterID) }
+		sees := func(c *client) bool { return visibleTo(c, n.Type, n.RequesterID, n.OrganizationID) }
 		if n.Restricted {
 			sees = func(c *client) bool {
-				return c.userID == n.RequesterID || (c.perms.CanRecord(authz.Read, n.Type) &&
+				return c.userID == n.RequesterID || (c.readsType(n.Type, n.OrganizationID) &&
 					((n.AssigneeID != nil && c.userID == *n.AssigneeID) || c.perms.Has(authz.RestrictedRead)))
 			}
 		}
@@ -347,6 +361,7 @@ func AudienceFrom(pool *pgxpool.Pool) func(context.Context, uuid.UUID) (Audience
 			if err != nil {
 				return err
 			}
+			out.Organization = row.OrganizationID
 			if len(row.SharedWith) > 0 {
 				out.Shared = map[uuid.UUID]bool{}
 				for _, m := range row.SharedWith {
@@ -367,5 +382,18 @@ func AudienceFrom(pool *pgxpool.Pool) func(context.Context, uuid.UUID) (Audience
 			return nil
 		})
 		return out, err
+	}
+}
+
+// OrganizationFrom looks a person's organization up in the database, as the system (none for the provider's people).
+func OrganizationFrom(pool *pgxpool.Pool) func(context.Context, uuid.UUID) (uuid.NullUUID, error) {
+	return func(ctx context.Context, userID uuid.UUID) (uuid.NullUUID, error) {
+		var org uuid.NullUUID
+		err := db.WithSystem(ctx, pool, func(tx pgx.Tx) error {
+			row, err := dbgen.New(tx).RequesterOrganization(ctx, userID)
+			org = row.ID
+			return err
+		})
+		return org, err
 	}
 }

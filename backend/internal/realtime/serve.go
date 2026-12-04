@@ -25,9 +25,11 @@ const (
 )
 
 type client struct {
-	userID   uuid.UUID
-	perms    authz.Set // records:read:<type> decides which records' events, as tasks_select does
-	internal bool      // comments:internal: internal notes too
+	userID uuid.UUID
+	perms  authz.Set // records:read:<type> decides which records' events, as tasks_select does
+	// org is the person's organization (none for the provider's people): their type permissions reach only its records.
+	org      uuid.NullUUID
+	internal bool // comments:internal: internal notes too
 	send     chan []byte
 
 	kicked   chan struct{}
@@ -69,6 +71,16 @@ func (h *Hub) Serve(w http.ResponseWriter, r *http.Request, p auth.Principal) {
 	c := &client{
 		userID: p.UserID, perms: p.Perms, internal: p.Can(authz.CommentsInternal),
 		send: make(chan []byte, sendBuffer), kicked: make(chan struct{}), down: make(chan struct{}),
+	}
+	if h.OrganizationOf != nil {
+		org, err := h.OrganizationOf(r.Context(), p.UserID)
+		if err != nil {
+			// Without it the hub cannot tell which organizations' records the person may hear of.
+			slog.Error("refused a live connection: cannot look up the person's organization", "user", p.UserID, "err", err)
+			http.Error(w, "live updates are unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		c.org = org
 	}
 	if !h.add(c) {
 		slog.Warn("refused a live connection: the person already has the most allowed", "user", c.userID, "limit", h.max())

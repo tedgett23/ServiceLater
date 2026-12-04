@@ -142,6 +142,7 @@ func Run(ctx context.Context, cfg config.Config) error {
 				slog.Warn("SL_MAX_LIVE_CONNS is no longer read: set live connections under Admin → Rate limits")
 			}
 			deps.Hub.Audience = realtime.AudienceFrom(pool)
+			deps.Hub.OrganizationOf = realtime.OrganizationFrom(pool)
 			deps.Apps.OnChange(deps.Hub.DefinitionsChanged)
 			go deps.Hub.Run(ctx, cfg.DatabaseURL)
 			deps.Query = query.NewRunner(pool)

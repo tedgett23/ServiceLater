@@ -1975,7 +1975,15 @@ organization (a company's own desk) never sees any of this: it adds no organizat
   `assignment_group` (`apps.SettableFields`, `rules.Assign`, `records.FromRecord`). It is in the history (field
   `organization_id`, named by `ReferenceLabels`), in expressions (`record.organization_id`, `record.organization`), in
   lookups and query steps (`organization_id`, id), and in the queue (`?organization=<id>|none`, `sort=organization`,
-  column and filter). Who sees a record is unchanged (requester, type readers, shares): an app shares by organization.
+  column and filter).
+- **Records are bounded too** (`00019_record_organizations`, 2026-12-04, after a customer's agent filtered the queue to
+  another customer and read its incidents): a type-wide permission (`records:<verb>:<type>`) held by someone in an
+  organization reaches only that organization's records, not another's and not the provider's
+  (`app_record_in_reach`, in `app_sees_task`, the `tasks` policies for read, file, change and delete,
+  `app_user_sees_task`, `query.records`, and the realtime hub's `readsType`). Being the requester and a share still reach
+  any record: that is how a customer sees their own tickets and how an app shares across organizations. The
+  provider's people and app principals are unchanged. The queue keeps its view and filters per person in the browser
+  (`queue.layout.<user id>`), never for whoever signs in next.
 - **Permission** `organizations:manage` (admins): adding, renaming and removing organizations, and putting people and
   groups in them (`PATCH /users/{id}` and `/groups/{id}` with `organization_id`; users:manage or groups:manage alone
   may not).
@@ -1990,7 +1998,7 @@ organization (a company's own desk) never sees any of this: it adds no organizat
   ServiceNow's companies in as organizations.
 - **Web**: Admin → Organizations (list, page with the apps' fields, people, groups, remove), the Organization choice on
   a person's and a group's page, the record's Organization in its side panel, the queue's column and filter.
-- Tests: `internal/api/organizations_test.go`, `org_sharing_test.go` (an inline app sharing by organization, as the
+- Tests: `internal/api/organizations_test.go`, `TestOrganizationsBoundTypeReaders`, `org_sharing_test.go` (an inline app sharing by organization, as the
   customers app does), `TestAScriptBringsInOrganizations`, e2e `organizations.spec.ts`.
 
 ## 9. Data model and ownership

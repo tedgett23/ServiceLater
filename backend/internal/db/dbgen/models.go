@@ -557,7 +557,7 @@ type QueryComment struct {
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
-// Groups (teams) records are routed to.
+// Groups (teams) records are routed to (someone in an organization: its groups and the provider's).
 type QueryGroup struct {
 	// The group's id.
 	ID uuid.UUID `json:"id"`
@@ -569,9 +569,11 @@ type QueryGroup struct {
 	Restricted bool `json:"restricted"`
 	// When it was made.
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	// The organization (customer) it belongs to (organizations.id); null for the provider's own.
+	OrganizationID uuid.NullUUID `json:"organization_id"`
 }
 
-// Who is in which group.
+// Who is in which group, of the groups and people you can see.
 type QueryGroupMember struct {
 	// The group (groups.id).
 	GroupID uuid.UUID `json:"group_id"`
@@ -623,7 +625,7 @@ type QueryKey struct {
 
 // Organizations (customers): all of them for the provider's people, otherwise only your own. People, groups and records belong to one; none means the provider.
 type QueryOrganization struct {
-	// Its id; record_organizations.organization_id names it.
+	// Its id; records, people and groups name it as organization_id.
 	ID uuid.UUID `json:"id"`
 	// Its name.
 	Name string `json:"name"`
@@ -633,7 +635,7 @@ type QueryOrganization struct {
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
-// People: everyone if you may read the directory, otherwise only you. Records name them by id (requester_id, assignee_id...).
+// People: everyone if you may read the directory (someone in an organization: its people and your provider's), otherwise only you. Records name them by id (requester_id, assignee_id...).
 type QueryPerson struct {
 	// Their id.
 	ID uuid.UUID `json:"id"`
@@ -651,42 +653,28 @@ type QueryPerson struct {
 	ServiceAccount bool `json:"service_account"`
 	// When they were added.
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	// The organization (customer) they belong to (organizations.id); null for the provider's own people.
+	OrganizationID uuid.NullUUID `json:"organization_id"`
 }
 
-// Records of every type that you can see: incidents, changes, requests, problems, tasks and app types. Join incidents, changes or requests on record_id for their own columns.
 type QueryRecord struct {
-	// The record's id; other views name it record_id.
-	ID uuid.UUID `json:"id"`
-	// How people name it: the type's prefix and the number (INC42).
-	Reference interface{} `json:"reference"`
-	// Its record type (see record_types).
-	Type string `json:"type"`
-	// Its number within its type.
-	Number int64 `json:"number"`
-	// Its title.
-	Title string `json:"title"`
-	// Its description.
-	Description string `json:"description"`
-	// Its status, a name from its type's lifecycle (new, in_progress, resolved...).
-	Status string `json:"status"`
-	// What the status means: open, waiting, done or closed. Open work is open or waiting.
-	StateCategory string `json:"state_category"`
-	// Priority, 1 (critical) to 4 (low).
-	Priority int16 `json:"priority"`
-	// Who it is for (people.id).
-	RequesterID uuid.UUID `json:"requester_id"`
-	// Who is working it (people.id); null when nobody is.
-	AssigneeID uuid.NullUUID `json:"assignee_id"`
-	// The team it is routed to (groups.id); null when none.
-	AssignmentGroupID uuid.NullUUID `json:"assignment_group_id"`
-	// For a task, the request it is part of (records.id).
-	ParentID uuid.NullUUID `json:"parent_id"`
-	// The extra fields its form declares, as a JSON object: fields->>'category'.
-	Fields []byte `json:"fields"`
-	// When it was filed.
-	CreatedAt pgtype.Timestamptz `json:"created_at"`
-	// When it last changed.
-	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+	ID                uuid.UUID          `json:"id"`
+	Reference         interface{}        `json:"reference"`
+	Type              string             `json:"type"`
+	Number            int64              `json:"number"`
+	Title             string             `json:"title"`
+	Description       string             `json:"description"`
+	Status            string             `json:"status"`
+	StateCategory     string             `json:"state_category"`
+	Priority          int16              `json:"priority"`
+	RequesterID       uuid.UUID          `json:"requester_id"`
+	AssigneeID        uuid.NullUUID      `json:"assignee_id"`
+	AssignmentGroupID uuid.NullUUID      `json:"assignment_group_id"`
+	ParentID          uuid.NullUUID      `json:"parent_id"`
+	Fields            []byte             `json:"fields"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	OrganizationID    uuid.NullUUID      `json:"organization_id"`
 }
 
 // Which articles answer which records, where you can see both.
@@ -707,14 +695,6 @@ type QueryRecordCi struct {
 	CiID uuid.UUID `json:"ci_id"`
 	// When it was linked.
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
-}
-
-// The organization each record you can see belongs to (records with none, the provider's, are left out). Join records on records.id = record_organizations.record_id.
-type QueryRecordOrganization struct {
-	// The record (records.id).
-	RecordID uuid.UUID `json:"record_id"`
-	// Its organization (organizations.id).
-	OrganizationID uuid.NullUUID `json:"organization_id"`
 }
 
 // Every record type: incidents, changes, requests, problems, tasks and the types apps define. A retired type's records can still be queried.

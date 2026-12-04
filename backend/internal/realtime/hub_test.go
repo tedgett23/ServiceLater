@@ -37,18 +37,31 @@ func TestSlowClientIsKickedNotBlocking(t *testing.T) {
 
 func TestVisibleTo(t *testing.T) {
 	me, other := uuid.New(), uuid.New()
-	if !visibleTo(&client{userID: me}, "change", me) {
+	if !visibleTo(&client{userID: me}, "change", me, uuid.NullUUID{}) {
 		t.Error("requester should see their own ticket, whatever its type")
 	}
-	if visibleTo(&client{userID: me}, "incident", other) {
+	if visibleTo(&client{userID: me}, "incident", other, uuid.NullUUID{}) {
 		t.Error("end user must not see another user's ticket")
 	}
-	if !visibleTo(&client{userID: me, perms: authz.Set{"records:read:*"}}, "change", other) {
+	if !visibleTo(&client{userID: me, perms: authz.Set{"records:read:*"}}, "change", other, uuid.NullUUID{}) {
 		t.Error("records:read:* sees every ticket")
 	}
 	changes := &client{userID: me, perms: authz.Set{"records:read:change"}}
-	if !visibleTo(changes, "change", other) || visibleTo(changes, "incident", other) {
+	if !visibleTo(changes, "change", other, uuid.NullUUID{}) || visibleTo(changes, "incident", other, uuid.NullUUID{}) {
 		t.Error("records:read:change sees changes, and only changes")
+	}
+
+	// Someone in an organization: their type permission reaches only its records (app_record_in_reach).
+	acme, globex := uuid.NullUUID{UUID: uuid.New(), Valid: true}, uuid.NullUUID{UUID: uuid.New(), Valid: true}
+	acmeAgent := &client{userID: me, perms: authz.Set{"records:read:*"}, org: acme}
+	if !visibleTo(acmeAgent, "incident", other, acme) {
+		t.Error("an organization's agent hears of its own organization's records")
+	}
+	if visibleTo(acmeAgent, "incident", other, globex) || visibleTo(acmeAgent, "incident", other, uuid.NullUUID{}) {
+		t.Error("an organization's agent must not hear of another organization's records, nor the provider's")
+	}
+	if !visibleTo(acmeAgent, "incident", me, globex) {
+		t.Error("the requester hears of their own record wherever it is")
 	}
 }
 
